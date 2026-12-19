@@ -1,0 +1,135 @@
+# Design notes
+
+Why things are built the way they are. Useful if you are about to change something and want to
+know what it was holding up.
+
+## Everything is generated
+
+There are no art assets. Terrain, buildings, trees, crops, cars, aeroplanes, people and every
+sound are produced by code at startup.
+
+This was partly a constraint and mostly a choice. It means:
+
+- the repository is source only, and clones in seconds;
+- the palette in `Util/Palette.cs` is effectively the art direction — change a value there and
+  the whole city re-skins;
+- variation is free. Every building takes a seed, so a street of forty houses is forty houses
+  rather than one house forty times;
+- there is nothing to keep in sync. A new crop needs a database entry and a mesh recipe, not an
+  artist.
+
+The cost is that nothing can look hand-authored, and the mesh factories are long. `MeshBuilder`
+exists to keep them readable: a transform stack plus a dozen primitives, with triangles
+deliberately never sharing vertices so every face is flat-shaded. That hard faceting *is* the
+low-poly look; smooth normals would wash it out.
+
+## The grid is the contract
+
+One tile is one world unit. Tile `(x, z)` spans `x..x+1` by `z..z+1`, so its centre is
+`(x + 0.5, y, z + 0.5)`. Heights live on tile *corners*, in a `(W+1) × (D+1)` array, and a tile's
+height is the average of its four.
+
+Everything agrees on this — the terrain mesh, the road geometry, the pathfinder, the agents and
+the minimap — which is the only reason they never disagree about where the ground is.
+
+`Tile` is a struct in a flat array rather than a class. The simulation sweeps the whole grid
+several times a second; chasing pointers across 37,000 heap objects would cost more than all the
+rest of the simulation put together.
+
+## Utilities follow the roads
+
+Power, water and sewage all propagate the same way: a breadth-first spread from each producer
+along road tiles, bounded by that producer's radius, spilling one tile either side of the street.
+
+This is not how real infrastructure works, and that is the point. It gives the player one legible
+rule — *no road means no services* — and it makes a substation or a water tower placed to extend
+reach do something visible on the overlay. A separate pipe-laying layer would be more accurate
+and much less fun.
+
+Shortfalls brown out **deterministically**: which buildings lose service is a hash of their id
+against the available ratio, so the same ones go dark each tick. Random rationing flickers, and a
+flickering overlay teaches the player nothing.
+
+## Zones are intent, not buildings
+
+The player paints a zone; `ZoneSystem` grows buildings in it when four things line up — demand for
+that zone, road access, service coverage and land value.
+
+Growth is *sampled* rather than swept: a few hundred random tiles per day, with demand throttling
+how often a tile is even considered. The cost stays flat however large the city gets, and the
+visual result — buildings appearing in no particular order across a district — is what you want
+anyway.
+
+The density ladder (`BuildingDatabase.GrowablesFor`) means a well-served city centre grows upwards
+on its own. The player never places an apartment tower; they make a place worth building one.
+
+## Coverage fields are where placement gets its meaning
+
+`CoverageFields` stamps radial contributions for every service building, diffuses pollution and
+noise, and lets land value chase desirability over roughly a season.
+
+That lag matters. A refinery does not instantly ruin a neighbourhood — it ruins it over the next
+few months, by which time you have built housing nearby. A park does not instantly lift one. The
+delay is what turns placement into a decision with consequences rather than a lookup.
+
+## Agents are evidence, not simulation
+
+`CityPopulation` knows there are 4,000 residents. `AgentManager` does not try to render 4,000
+people — it keeps a budgeted sample alive, weighted towards the camera, because that is the only
+place the player can count them.
+
+The honest version of this: the numbers are the truth, the agents are the illustration. Citizens
+have homes, jobs and loose daily routines because a street where everyone leaves at exactly 8am
+looks mechanical, not because the economy depends on their commute.
+
+Emergency vehicles are the exception that is deliberately *not* abstracted: a fire engine really
+is dispatched from the nearest station, really does path across the city, and really does put the
+fire out when it arrives. That is the one journey the player watches.
+
+## Weather is a system input
+
+Rainfall waters crops and dampens fires. Drought raises fire risk. Frost kills tender crops. Wind
+drives the turbines, the windmill sails and the slant of the rain. Storms cut solar output.
+Surfaces wet quickly and dry slowly.
+
+If the weather only changed the sky it would be a screensaver. Wiring it into the farming and
+utility maths is what makes a wet summer something you notice in the food stores.
+
+## Accessibility is structural
+
+The three decisions that mattered more than any individual toggle:
+
+1. **One theme file.** Every panel, button and label is built through `UiTheme`, so `UiScale` and
+   `FontScale` genuinely resize the whole interface. A UI built from prefabs would resize the
+   parts someone remembered to anchor.
+
+2. **One button class.** `UiButton` carries the tooltip, the screen-reader announcement, the focus
+   ring and hold-to-confirm. Building that once is why every control has all four, instead of the
+   twelve that someone got round to.
+
+3. **Two input paths to everything.** The radial wheel and the toolbar are peers, not a feature
+   and a fallback. Anything you can flick to, you can also browse, tab to, and trigger by
+   shortcut.
+
+Colour handling is worth spelling out: the game does **not** apply a colour-blindness simulation
+filter over the screen. Instead, colours that carry meaning are remapped onto axes the player can
+still separate, *and* pushed apart in lightness, so they remain distinct in greyscale. Scenery is
+never touched, because recolouring grass helps nobody.
+
+## Things that are deliberately missing
+
+- **No save system yet.** The hooks are there (`XpSystem.SerialiseAchieved`, settings in
+  `PlayerPrefs`) but nothing serialises the grid. It is the obvious next job.
+- **No mod support, no localisation.** All strings are inline. A real project would pull them out.
+- **No LOD or instancing.** Buildings are individual `MeshRenderer`s. Fine for a few thousand;
+  a large city would want `Graphics.DrawMeshInstanced`.
+- **Pathfinder uses a linear open set.** Fine at these grid sizes and honest about it; swap in a
+  binary heap if profiling says so.
+- **Traffic has no lanes or signals.** Vehicles offset right of the centre line and slow in
+  congestion. It reads correctly and costs almost nothing.
+
+## Where to start reading
+
+`Core/GameBootstrap.cs`. It builds every system in order and then wires them together with small
+delegates, so the dependency graph is written down in one readable sequence rather than implied by
+what happens to be dragged into which inspector field.

@@ -1,0 +1,154 @@
+# Cityscape
+
+A city builder in the Manor Lords / SimCity tradition, written in C# for Unity. Low-poly 3D,
+generated entirely from code: there is not a single imported mesh, texture, font or audio file
+in this repository. Terrain, buildings, crops, vehicles, aeroplanes, people and every sound are
+produced procedurally at runtime.
+
+Grow a settlement from one dirt track and a farmhouse into a metropolis with airports, nuclear
+power and ten thousand residents — while keeping it fed, watered, powered, policed and happy.
+
+---
+
+## Running it
+
+1. Open the folder in **Unity 2022.3 LTS or newer** (built-in render pipeline, no extra packages).
+2. **Cityscape → Create play scene** from the menu bar.
+3. Press **Play**.
+
+That is the whole setup. There are no prefabs to place and nothing to wire up in the inspector —
+`GameBootstrap` builds the world, the systems and the entire interface at runtime, and a
+`[RuntimeInitializeOnLoadMethod]` spawns it even in an empty scene.
+
+> **Note:** this project has never been compiled. It was written without a Unity install to hand,
+> and every file is verified only as far as a C# parser can verify it (all 62 parse clean). Expect
+> to fix a handful of compile errors on first open — missing usings or an API that moved between
+> Unity versions — rather than a clean first build.
+
+---
+
+## Controls
+
+| | |
+|---|---|
+| Move camera | `W A S D` or arrow keys, or drag with the middle mouse button |
+| Zoom | Mouse wheel (zooms towards the cursor), or `Page Up` / `Page Down` |
+| Rotate | `,` and `.` — `[` and `]` snap in 45° steps |
+| **Build wheel** | hold **`Q`**, aim, release |
+| **Data views** | hold **`Tab`** |
+| **Crop picker** | hold **`F`** |
+| Place / drag | Left mouse. Right mouse cancels |
+| Rotate building | `R` and `T` |
+| Sow the field under the cursor | `Enter` |
+| Speed | `Space` pauses, `1` `2` `3` |
+| Read the city's state aloud | `H` |
+| List every control | `/` |
+| Options | `Escape` |
+| Resize the interface | `Ctrl` `+` / `Ctrl` `-` |
+
+### Two ways to build, on purpose
+
+The **radial wheel** is the Red Dead-style one: hold a key, time slows, the wheel blooms out of
+the cursor, flick towards what you want and release. Categories open into nested wheels without
+breaking the gesture.
+
+The **bottom toolbar** is the SimCity one: twelve categories, every tool listed and browsable,
+tooltips on everything.
+
+They drive the same tool state. Neither is a fallback for the other — some players want the fast
+gesture, some want to read every option, and some physically cannot flick-and-release.
+
+---
+
+## Accessibility
+
+Built in from the start rather than bolted on. **Escape → Options** opens it, and it leads with
+one-click presets (`Low vision`, `Colour blind`, `One-handed`, `No flashing`, `Deaf or HoH`)
+because the usual failure is not missing settings but not knowing which six of thirty you need.
+
+- **Colour vision** — four modes. Colours that *carry meaning* (zones, overlays, valid/blocked)
+  are remapped onto axes the player can still separate, and pushed apart in lightness too, so
+  they differ even in greyscale. Scenery keeps its natural colours.
+- **Scalable interface** — `UI scale` and a separate `Text scale`, 0.8× to 2.2×. Every panel is
+  built through one theme file, so the whole interface genuinely resizes.
+- **High contrast** — solid fills, double-thickness borders, outlined text.
+- **Screen-reader live region** — what the cursor is over, why a placement was refused, what just
+  happened. `H` reads out the whole city. A `SpeechHook` is there for platform TTS.
+- **Sound captions** — sirens, thunder and alarms as text, *with the direction they came from*.
+- **Sticky menus** — the wheel opens on a click instead of needing a hold. One-handed play.
+- **Wheel time scale** — down to a full freeze rather than slow motion.
+- **Reduce motion** and **No flashing** — kills camera sway, UI bounce, flame flicker, and
+  lightning.
+- **Hold-to-confirm**, adjustable camera speed, stick dead zone, large cursor, strong grid snap,
+  mono audio, pause-on-warning.
+- Every overlay and alert is readable without colour: severity carries a glyph, utility coverage
+  carries a word and a percentage, and overlays can add stripe patterns.
+
+---
+
+## What's in it
+
+**World** — noise-generated terrain with a wandering coastline, inland lakes, and rivers carved
+from the highlands to the sea. Soil fertility is derived from fresh water and flat ground, so the
+best farmland is in the river valleys, which is what pulls you there.
+
+**Farming** — 24 crops (wheat, barley, rye, oats, corn, onions, potatoes, carrots, turnips,
+beetroot, cabbage, lettuce, tomatoes, pumpkins, strawberries, sunflowers, soybeans, flax, hops,
+rice, grapes, orchards, pasture, fallow). Each has its own growing time, water demand, sowing
+season, soil requirement and silhouette — you can tell onions from cabbages from across the
+valley. Frost kills tender crops, drought starves everything, legumes put nitrogen back.
+
+**Zoning** — you paint intent; the simulation grows the buildings when demand, roads, services
+and land value allow. A zone with no water main stays a field until you work out why.
+
+**~55 placeable buildings** across twelve categories, plus 15 that grow on their own, gated behind
+12 progression levels.
+
+**Utilities** — power, water and sewage all travel out from producers *along the roads*, because
+the mains run under the streets. Shortfalls brown out deterministically, so you can see which
+district went dark.
+
+**Services** — police, fire, health, education, leisure and transit as radial coverage fields.
+Pollution persists, drifts, and is scrubbed by trees and parks. Land value chases desirability
+over a season, which is how a refinery sinks a neighbourhood and a park lifts one.
+
+**Life** — citizens with homes, jobs and daily routines; cars, buses, lorries and tractors on
+pathfound routes; fire engines that cut through the jam; aeroplanes that taxi, rotate, climb,
+circle and land; boats that navigate real water.
+
+**Weather** — season-weighted patterns from clear to storm to snow to fog. Rain waters crops and
+puts out fires, drought raises fire risk, wind drives the turbines and the windmill sails, storms
+cut solar output, and surfaces visibly wet and dry.
+
+**Audio** — every sound synthesised from oscillators and filtered noise. Four ambience beds (wind,
+countryside, traffic, surf) mix themselves from what is under the camera.
+
+---
+
+## How it's laid out
+
+```
+Assets/Cityscape/
+  Scripts/
+    Core/           bootstrap, clock, camera, input, placement
+    World/          grid, noise, terrain generation, chunked renderer
+    Meshes/         the mesh builder and every model factory
+    Buildings/      catalogue, registry, roads, zoning
+    Farming/        crop database and the growing simulation
+    Simulation/     utilities, coverage fields, economy, population, incidents
+    Agents/         pathfinder, citizens, vehicles, aircraft, boats
+    Weather/        weather, sky, precipitation
+    Audio/          synthesiser and mixer
+    Progression/    XP, levels, milestones
+    UI/             theme, radial picker, toolbar, HUD, minimap, panels
+    Accessibility/  settings, colour vision, announcer, captions
+  Shaders/          four hand-written shaders
+  Editor/           menu items and a custom inspector
+docs/design.md      why things are built the way they are
+```
+
+Roughly 20,500 lines of C#.
+
+## Licence
+
+MIT. See `LICENSE`.
