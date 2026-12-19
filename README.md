@@ -13,12 +13,33 @@ power and ten thousand residents — while keeping it fed, watered, powered, pol
 ## Running it
 
 1. Open the folder in **Unity 2022.3 LTS or newer** (built-in render pipeline, no extra packages).
-2. **Cityscape → Create play scene** from the menu bar.
-3. Press **Play**.
+   Unity Hub → *Add* → pick this folder. First open takes a minute while it generates meta files.
+2. **Cityscape → Apply recommended project settings** from the menu bar.
+3. **Cityscape → Create play scene**.
+4. Press **Play**.
 
 That is the whole setup. There are no prefabs to place and nothing to wire up in the inspector —
 `GameBootstrap` builds the world, the systems and the entire interface at runtime, and a
 `[RuntimeInitializeOnLoadMethod]` spawns it even in an empty scene.
+
+### There is no `.sln` or `.csproj` in the repository
+
+Unity generates those itself from `Assets/`, and they hold absolute paths to your Unity install,
+so they are in `.gitignore`. Open the project in **Unity first**; then `Assets → Open C# Project`
+launches Visual Studio or Rider with the generated solution. Opening the folder in an IDE before
+Unity has run gives you no `UnityEngine` resolution and a wall of red.
+
+For the same reason `ProjectSettings/` holds only `ProjectVersion.txt`. Step 2 above applies the
+settings the game assumes through Unity's own API — linear colour space, shadows, and keeping the
+fog shader variant that the weather system needs in player builds — rather than this repository
+carrying generated YAML that conflicts on every merge.
+
+### If it will not compile
+
+The two `.asmdef` files (`Scripts/Cityscape.asmdef` and `Editor/Cityscape.Editor.asmdef`) exist for
+faster recompiles and to keep editor code out of player builds. They also tighten references: if
+the first compile fails on something in `UnityEngine.UI`, **delete both `.asmdef` files** and Unity
+falls back to auto-referencing everything, which always works.
 
 > **Note:** this project has never been compiled. It was written without a Unity install to hand,
 > and every file is verified only as far as a C# parser can verify it (all 62 parse clean). Expect

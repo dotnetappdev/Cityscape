@@ -58,6 +58,81 @@ namespace Cityscape.EditorTools
             EditorBuildSettings.scenes = scenes.ToArray();
         }
 
+        /// <summary>
+        /// Applies the project settings the game assumes.
+        ///
+        /// These are set through Unity's own API rather than by committing hand-written
+        /// ProjectSettings YAML: the API cannot produce a malformed asset, and it means the
+        /// repository does not carry a pile of generated files that conflict on every merge.
+        /// </summary>
+        [MenuItem("Cityscape/Apply recommended project settings", false, 3)]
+        public static void ApplyRecommendedSettings()
+        {
+            PlayerSettings.productName = "Cityscape";
+            if (string.IsNullOrEmpty(PlayerSettings.companyName) || PlayerSettings.companyName == "DefaultCompany")
+                PlayerSettings.companyName = "dotnetappdev";
+
+            // Linear colour space, because the day/night cycle and the sun are the whole look and
+            // gamma lighting makes dusk muddy. MeshBuilder converts the palette to match.
+            PlayerSettings.colorSpace = ColorSpace.Linear;
+
+            PlayerSettings.runInBackground = true;
+            PlayerSettings.defaultScreenWidth = 1600;
+            PlayerSettings.defaultScreenHeight = 900;
+            PlayerSettings.resizableWindow = true;
+            PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+
+            // Shadows carry the low-poly silhouettes, so they are worth the cost.
+            QualitySettings.shadows = ShadowQuality.All;
+            QualitySettings.shadowResolution = ShadowResolution.High;
+            QualitySettings.shadowDistance = 220f;
+            QualitySettings.shadowCascades = 4;
+            QualitySettings.antiAliasing = 4;
+            QualitySettings.vSyncCount = 1;
+
+            KeepFogShaderVariants();
+
+            AssetDatabase.SaveAssets();
+
+            Debug.Log("[Cityscape] Applied recommended settings: linear colour, shadows on, " +
+                      "fog variants kept. Unity will reimport shaders if the colour space changed.");
+        }
+
+        /// <summary>
+        /// Unity strips unused fog shader variants from player builds by default, which would
+        /// leave the weather system fogless in a build while looking right in the editor. This
+        /// pins the mode the sky controller actually uses.
+        ///
+        /// The flags are not exposed through a public API, so they are set through a
+        /// SerializedObject on the settings asset. It fails softly if Unity renames the fields.
+        /// </summary>
+        private static void KeepFogShaderVariants()
+        {
+            Object[] assets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset");
+            if (assets == null || assets.Length == 0)
+            {
+                Debug.LogWarning("[Cityscape] Could not open GraphicsSettings.asset; set Fog Modes " +
+                                 "to keep Exponential Squared by hand in Project Settings > Graphics.");
+                return;
+            }
+
+            var serialized = new SerializedObject(assets[0]);
+
+            SerializedProperty stripping = serialized.FindProperty("m_FogStripping");
+            SerializedProperty keepExp2 = serialized.FindProperty("m_FogKeepExp2");
+
+            if (stripping == null || keepExp2 == null)
+            {
+                Debug.LogWarning("[Cityscape] Fog stripping fields not found in this Unity version; " +
+                                 "set them by hand in Project Settings > Graphics if builds look fogless.");
+                return;
+            }
+
+            stripping.intValue = 1;          // Custom, rather than Automatic
+            keepExp2.boolValue = true;       // the mode SkyController sets
+            serialized.ApplyModifiedProperties();
+        }
+
         [MenuItem("Cityscape/Regenerate map with a new seed", false, 20)]
         public static void NewSeed()
         {

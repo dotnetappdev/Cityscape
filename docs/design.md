@@ -23,6 +23,21 @@ exists to keep them readable: a transform stack plus a dozen primitives, with tr
 deliberately never sharing vertices so every face is flat-shaded. That hard faceting *is* the
 low-poly look; smooth normals would wash it out.
 
+## Colour space
+
+The project runs in **linear** colour space, because the day/night cycle and the moving sun are
+most of the look and gamma lighting makes dusk muddy.
+
+That has one consequence worth knowing about. Unity converts material and UI colours for you, but
+*not* mesh vertex colours — those reach the shader exactly as written. Since every colour in the
+game is an sRGB hex value in `Palette`, feeding them straight into a linear-space mesh would render
+the whole city washed out. `MeshBuilder.ToRenderSpace` does the conversion once on the way into the
+vertex buffer, and caches the colour-space check because it runs across hundreds of thousands of
+vertices at startup.
+
+Vertex *alpha* is deliberately left alone: it carries the emissive mask for lit windows, not a
+colour.
+
 ## The grid is the contract
 
 One tile is one world unit. Tile `(x, z)` spans `x..x+1` by `z..z+1`, so its centre is

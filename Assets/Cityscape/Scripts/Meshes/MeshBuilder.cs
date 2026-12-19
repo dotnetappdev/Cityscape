@@ -113,7 +113,7 @@ namespace Cityscape.Meshes
             float len = n.magnitude;
             n = len > 1e-6f ? n / len : Vector3.up;
 
-            Color shaded = ApplyFaceShading(color, n);
+            Color shaded = ToRenderSpace(ApplyFaceShading(color, n));
 
             int baseIndex = _verts.Count;
             _verts.Add(a); _verts.Add(b); _verts.Add(c);
@@ -400,6 +400,43 @@ namespace Cityscape.Meshes
         }
 
         // ---- Output ---------------------------------------------------------------------
+
+        /// <summary>
+        /// Vertex colours are handed to the shader untouched, so in a linear-colour-space project
+        /// an sRGB-authored palette would render noticeably washed out. Unity converts material
+        /// and UI colours automatically but not mesh vertex colours, so the conversion happens
+        /// here, once, on the way into the buffer.
+        ///
+        /// Cached because <see cref="QualitySettings.activeColorSpace"/> is a property call and
+        /// this runs per vertex across hundreds of thousands of vertices at startup.
+        /// </summary>
+        private static int _linearSpace = -1;
+
+        private static bool IsLinearColorSpace
+        {
+            get
+            {
+                if (_linearSpace < 0)
+                    _linearSpace = QualitySettings.activeColorSpace == ColorSpace.Linear ? 1 : 0;
+                return _linearSpace == 1;
+            }
+        }
+
+        /// <summary>Call if the project's colour space changes at runtime, which only the editor does.</summary>
+        public static void InvalidateColorSpaceCache()
+        {
+            _linearSpace = -1;
+        }
+
+        private static Color ToRenderSpace(Color color)
+        {
+            if (!IsLinearColorSpace) return color;
+
+            // Keep alpha as-is: it carries the emissive mask, not a colour.
+            Color linear = color.linear;
+            linear.a = color.a;
+            return linear;
+        }
 
         private Color ApplyFaceShading(Color color, Vector3 normal)
         {
