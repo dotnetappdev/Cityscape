@@ -133,8 +133,9 @@ never touched, because recolouring grass helps nobody.
 
 ## Things that are deliberately missing
 
-- **No save system yet.** The hooks are there (`XpSystem.SerialiseAchieved`, settings in
-  `PlayerPrefs`) but nothing serialises the grid. It is the obvious next job.
+- **No new-game screen.** Map settings are fields on `GameBootstrap`; there is no in-game UI for
+  starting a fresh city with chosen dimensions, which is awkward because a save can only be loaded
+  into a map of matching size.
 - **No mod support, no localisation.** All strings are inline. A real project would pull them out.
 - **No LOD or instancing.** Buildings are individual `MeshRenderer`s. Fine for a few thousand;
   a large city would want `Graphics.DrawMeshInstanced`.
@@ -142,6 +143,31 @@ never touched, because recolouring grass helps nobody.
   binary heap if profiling says so.
 - **Traffic has no lanes or signals.** Vehicles offset right of the centre line and slow in
   congestion. It reads correctly and costs almost nothing.
+
+## Saving stores facts, not conclusions
+
+The save format holds three kinds of thing: the heightmap, what the player built, and what they
+sowed. Everything else is left out and recomputed on load — coverage fields, pollution, land value,
+desirability, housing and job counts, road connection masks, and every agent in the world.
+
+That is not only about file size, though it does take a full city from megabytes to a couple of
+hundred kilobytes. It is mostly about consistency. A stored pollution map can disagree with the
+factories standing on it; a derived one cannot. A stored road connection mask can describe a
+junction that is not there; a recomputed one cannot. Every value that *can* be derived is a value
+that can go stale, and loading is exactly the moment stale values would slip through unnoticed.
+
+Two consequences worth knowing about:
+
+- `BuildingRegistry.Place` takes a `levelGround` switch, and loading passes `false`. Placing a
+  building normally flattens the ground under it; doing that again on every load would nudge the
+  terrain a little flatter each time, so a city would slowly melt over a dozen save/load cycles.
+- `GameBootstrap.RecomputeDerivedState` runs the coverage fields six times rather than once,
+  because land value *chases* desirability over about a season. One pass would leave a freshly
+  loaded city looking uniformly mediocre until it caught up.
+
+Buildings are stored by name through a string table, not by catalogue index. Indices are cheaper,
+but they mean that inserting one building into the middle of `BuildingDatabase` silently turns
+every old save's houses into power stations.
 
 ## Where to start reading
 

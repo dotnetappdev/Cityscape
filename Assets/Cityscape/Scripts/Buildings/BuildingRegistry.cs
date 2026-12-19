@@ -221,7 +221,7 @@ namespace Cityscape.Buildings
         /// Creates the building. Assumes <see cref="Validate"/> already passed - the caller is
         /// responsible for charging the player and awarding XP.
         /// </summary>
-        public BuildingInstance Place(BuildingDef def, Coord origin, int rotation, int seed, bool instant = false)
+        public BuildingInstance Place(BuildingDef def, Coord origin, int rotation, int seed, bool instant = false, bool levelGround = true)
         {
             int sx = (rotation % 2 == 0) ? def.SizeX : def.SizeZ;
             int sz = (rotation % 2 == 0) ? def.SizeZ : def.SizeX;
@@ -235,10 +235,16 @@ namespace Cityscape.Buildings
                 BuildProgress = instant ? 1f : 0f
             };
 
-            // Flatten the ground first so nothing floats or buries itself in a slope.
-            float groundY = def.PlaceOnWater
-                ? _grid.GetWaterLevel(origin.X, origin.Z)
-                : _grid.LevelFootprint(origin, sx, sz);
+            // Flatten the ground first so nothing floats or buries itself in a slope. Skipped
+            // when restoring a save: the heightmap already holds the levelled ground, and
+            // flattening it again would nudge it further every time the game was loaded.
+            float groundY;
+            if (def.PlaceOnWater)
+                groundY = _grid.GetWaterLevel(origin.X, origin.Z);
+            else if (levelGround)
+                groundY = _grid.LevelFootprint(origin, sx, sz);
+            else
+                groundY = AverageCornerHeight(origin, sx, sz);
 
             int id;
             if (_freeIds.Count > 0)
@@ -477,6 +483,54 @@ namespace Cityscape.Buildings
             // Only part-built things refund proportionally - finished ones refund the flat rate.
             float fraction = b.IsComplete ? refundFraction : refundFraction + (1f - b.BuildProgress) * 0.4f;
             return Mathf.RoundToInt(b.Def.Cost * Mathf.Clamp01(fraction));
+        }
+
+        /// <summary>Mean corner height under a footprint, without altering it.</summary>
+        private float AverageCornerHeight(Coord origin, int sizeX, int sizeZ)
+        {
+            float sum = 0f;
+            int count = 0;
+            for (int z = origin.Z; z <= origin.Z + sizeZ; z++)
+            {
+                for (int x = origin.X; x <= origin.X + sizeX; x++)
+                {
+                    sum += _grid.GetCorner(x, z);
+                    count++;
+                }
+            }
+            return count > 0 ? sum / count : 0f;
+        }
+
+        /// <summary>
+        /// Removes every building and frees its tiles, refunding nothing. Used when a save is
+        /// loaded into a game that is already running.
+        /// </summary>
+        public void ClearAll()
+        {
+            for (int i = 0; i < _buildings.Count; i++)
+            {
+                BuildingInstance b = _buildings[i];
+                if (b == null) continue;
+
+                foreach (Coord c in GridMath.Footprint(b.Origin, b.SizeX, b.SizeZ))
+                {
+                    if (!_grid.InBounds(c)) continue;
+                    ref Tile t = ref _grid.At(c.X, c.Z);
+                    if (t.BuildingId == b.Id)
+                    {
+                        t.BuildingId = -1;
+                        t.Flags &= ~TileFlags.Occupied;
+                    }
+                }
+
+                if (b.Root != null) Destroy(b.Root);
+            }
+
+            _buildings.Clear();
+            _freeIds.Clear();
+
+            _terrain.MarkAllDirty();
+            if (BuildingsChanged != null) BuildingsChanged();
         }
 
         /// <summary>Total of a stat across every completed building - used all over the simulation.</summary>

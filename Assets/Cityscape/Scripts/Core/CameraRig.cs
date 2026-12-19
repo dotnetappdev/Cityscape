@@ -245,6 +245,28 @@ namespace Cityscape.Core
             Apply();
         }
 
+        /// <summary>Restores the view from a save, so loading puts you back where you were looking.</summary>
+        public void RestoreView(float x, float z, float yaw, float distance)
+        {
+            _targetFocus = new Vector3(x, 0f, z);
+            if (_grid != null) _targetFocus.y = _grid.SampleHeight(x, z);
+            _focus = _targetFocus;
+
+            _targetYaw = yaw;
+            _targetDistance = Mathf.Clamp(distance, MinDistance, MaxDistance);
+            ClampFocus();
+            ApplyImmediately();
+        }
+
+        /// <summary>Current view, for the save system.</summary>
+        public void CaptureView(out float x, out float z, out float yaw, out float distance)
+        {
+            x = _focus.x;
+            z = _focus.z;
+            yaw = _yaw;
+            distance = _distance;
+        }
+
         // ---- Picking -------------------------------------------------------------------
 
         /// <summary>

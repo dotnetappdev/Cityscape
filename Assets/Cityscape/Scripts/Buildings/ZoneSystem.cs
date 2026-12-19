@@ -96,6 +96,25 @@ namespace Cityscape.Buildings
                 _zoneTileCounts[zone] = Mathf.Max(0, count - 1);
         }
 
+        /// <summary>
+        /// Recounts the painted tiles from the grid. Zones live in <see cref="Tile.Zone"/>, so a
+        /// loaded save restores them with the grid itself - but the running totals this class
+        /// keeps for the statistics panel have to be rebuilt.
+        /// </summary>
+        public void RecountZones()
+        {
+            _zoneTileCounts.Clear();
+
+            for (int z = 0; z < _grid.Depth; z++)
+            {
+                for (int x = 0; x < _grid.Width; x++)
+                {
+                    ZoneType zone = _grid.Get(x, z).Zone;
+                    if (zone != ZoneType.None) Increment(zone);
+                }
+            }
+        }
+
         // ---- Growth -------------------------------------------------------------------------
 
         /// <summary>

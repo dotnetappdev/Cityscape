@@ -378,6 +378,46 @@ namespace Cityscape.Farming
             DestroyVisual(i);
         }
 
+        /// <summary>Removes every crop on the map. Used before loading a save.</summary>
+        public void ClearAll()
+        {
+            for (int i = 0; i < _farm.Length; i++)
+            {
+                _farm[i].Crop = CropType.Fallow;
+                _farm[i].Growth = 0f;
+                _farm[i].Health = 1f;
+                _farm[i].DaysSown = 0f;
+                _farm[i].RenderedStage = 255;
+                DestroyVisual(i);
+            }
+        }
+
+        /// <summary>
+        /// Restores one sown tile from a save and rebuilds its mesh. Only tiles that actually
+        /// carry a crop are stored, so this is called a few hundred times rather than 37,000.
+        /// </summary>
+        public void RestoreTile(int tileIndex, CropType crop, float growth, float health, float daysSown)
+        {
+            if (tileIndex < 0 || tileIndex >= _farm.Length) return;
+
+            _farm[tileIndex].Crop = crop;
+            _farm[tileIndex].Growth = Mathf.Clamp01(growth);
+            _farm[tileIndex].Health = Mathf.Clamp01(health);
+            _farm[tileIndex].DaysSown = daysSown;
+            _farm[tileIndex].RenderedStage = 255;
+
+            var c = new Coord(tileIndex % _grid.Width, tileIndex / _grid.Width);
+            RefreshCropVisual(c, true);
+        }
+
+        /// <summary>Every sown tile, for the save system.</summary>
+        public void ForEachSownTile(System.Action<int, FarmTile> visit)
+        {
+            if (visit == null) return;
+            for (int i = 0; i < _farm.Length; i++)
+                if (_farm[i].Crop != CropType.Fallow) visit(i, _farm[i]);
+        }
+
         // ---- Reporting -------------------------------------------------------------------
 
         /// <summary>Tiles under cultivation, for the statistics panel.</summary>

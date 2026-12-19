@@ -3,6 +3,7 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using Cityscape.Accessibility;
 using Cityscape.Buildings;
+using Cityscape.Persistence;
 using Cityscape.UI;
 using Cityscape.Util;
 
@@ -25,6 +26,10 @@ namespace Cityscape.Core
         private OptionsPanel _options;
         private GameClock _clock;
         private HudPanel _hud;
+
+        /// <summary>Set by the bootstrap. Both may be null if saving is unavailable.</summary>
+        public SaveLoadPanel SavePanel;
+        public SaveSystem Saves;
 
         /// <summary>Builds the wheel's contents on demand - set by the bootstrap.</summary>
         public System.Func<List<RadialOption>> BuildWheelProvider;
@@ -171,7 +176,8 @@ namespace Cityscape.Core
             // ---- Panels -----------------------------------------------------
             if (Input.GetKeyDown(KeyCode.Escape))
             {
-                if (_options != null && _options.IsOpen) _options.Hide();
+                if (SavePanel != null && SavePanel.IsOpen) SavePanel.Hide();
+                else if (_options != null && _options.IsOpen) _options.Hide();
                 else if (_placement.ActiveTool != null)
                 {
                     _placement.Cancel();
@@ -182,6 +188,17 @@ namespace Cityscape.Core
 
             if (Input.GetKeyDown(KeyCode.O) && Input.GetKey(KeyCode.LeftControl))
                 if (_options != null) _options.Toggle();
+
+            // ---- Saving -------------------------------------------------------
+            if (Input.GetKeyDown(KeyCode.F5) && Saves != null)
+            {
+                if (Saves.QuickSave()) Announcer.Say("Quick-saved", AnnouncePriority.Normal);
+            }
+
+            if (Input.GetKeyDown(KeyCode.F9) && Saves != null) Saves.QuickLoad();
+
+            if (Input.GetKeyDown(KeyCode.S) && Input.GetKey(KeyCode.LeftControl) && SavePanel != null)
+                SavePanel.Toggle();
 
             // ---- Accessibility shortcuts -------------------------------------------
             // A spoken summary of the city on demand, which is how a screen-reader player
@@ -304,6 +321,7 @@ namespace Cityscape.Core
                 "Left click places, drag to lay roads and paint zones, right click cancels. " +
                 "R and T rotate the building. Enter sows the field under the cursor. " +
                 "Space pauses, 1 2 and 3 set speed. " +
+                "F5 quick-saves and F9 quick-loads; Control S opens the save screen. " +
                 "H reads out the state of the city. Escape opens options. " +
                 "Control plus and Control minus resize the interface.";
         }

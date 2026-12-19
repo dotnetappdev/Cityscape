@@ -75,6 +75,19 @@ namespace Cityscape.Simulation
             FoodStores = Mathf.Clamp(FoodStores + amount, 0f, Mathf.Max(100f, FoodCapacity));
         }
 
+        /// <summary>
+        /// Restores the headline figures from a save. Housing, jobs and per-building occupancy
+        /// are deliberately not stored - they are recounted from the standing buildings on the
+        /// first tick, so they can never disagree with what is actually on the map.
+        /// </summary>
+        public void RestoreFrom(int population, float happiness, float educationLevel, float foodStores)
+        {
+            Population = Mathf.Max(0, population);
+            Happiness = Mathf.Clamp01(happiness);
+            EducationLevel = Mathf.Clamp01(educationLevel);
+            FoodStores = Mathf.Max(0f, foodStores);
+        }
+
         public void TickDay(float days, CityEconomy economy, UtilityNetworks utilities, RoadNetwork roads)
         {
             RecountStock();

@@ -269,6 +269,31 @@ namespace Cityscape.Weather
             Announcer.Say(text, AnnouncePriority.Polite);
         }
 
+        /// <summary>Restores the weather from a save, so loading does not reset a storm to a clear day.</summary>
+        public void RestoreFrom(WeatherKind current, WeatherKind next, float transition,
+                                float wind, float windDirection, float dryness, float wetness)
+        {
+            Current = current;
+            Next = next;
+            Transition = Mathf.Clamp01(transition);
+            Wind = Mathf.Clamp01(wind);
+            WindDirection = Mathf.Repeat(windDirection, 360f);
+            Dryness = Mathf.Clamp01(dryness);
+            Wetness = Mathf.Clamp01(wetness);
+            _daysUntilChange = 1.5f;
+
+            // Push the restored values straight into the shaders and the sky rather than waiting
+            // for the next frame, so there is no flash of clear weather on load.
+            WeatherProfile a = ProfileFor(Current);
+            WeatherProfile b = ProfileFor(Next);
+            float t = Easing.SmoothStep(Transition);
+            Rainfall = Mathf.Lerp(a.Rain, b.Rain, t);
+            CloudCover = Mathf.Lerp(a.Cloud, b.Cloud, t);
+            Fogginess = Mathf.Lerp(a.Fog, b.Fog, t);
+
+            ApplyToWorld();
+        }
+
         /// <summary>Human-readable summary for the HUD.</summary>
         public string Describe()
         {

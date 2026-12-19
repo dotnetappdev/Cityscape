@@ -62,6 +62,8 @@ falls back to auto-referencing everything, which always works.
 | Rotate building | `R` and `T` |
 | Sow the field under the cursor | `Enter` |
 | Speed | `Space` pauses, `1` `2` `3` |
+| Quick-save / quick-load | `F5` / `F9` |
+| Save and load screen | `Ctrl` `S` |
 | Read the city's state aloud | `H` |
 | List every control | `/` |
 | Options | `Escape` |
@@ -80,6 +82,26 @@ They drive the same tool state. Neither is a fallback for the other — some pla
 gesture, some want to read every option, and some physically cannot flick-and-release.
 
 ---
+
+## Saving
+
+Five manual slots, three rotating autosaves (every 30 in-game days) and a quick-save, all under
+`%AppData%/../LocalLow/<company>/Cityscape/Saves` — the path is shown in the save screen.
+
+Saves are packed binary under gzip, around 150–250 kB for a full 192×192 city. A 37,000-tile map
+as JSON would be several megabytes of text to parse. The format is versioned with a magic number,
+so a file from a newer build is refused with a clear message instead of being read as garbage, and
+buildings are stored by *name* through a string table rather than by catalogue index — so adding or
+reordering buildings later does not silently corrupt old saves.
+
+Only facts are stored. The heightmap, what you built and what you sowed cannot be recomputed, so
+they go in the file. Coverage fields, pollution, land value, housing and job counts, road
+connection masks and every agent are derived from those facts and rebuilt on load — which keeps the
+file small and, more usefully, makes it impossible for a save to hold a pollution map that
+disagrees with the factories standing on it.
+
+Writes go to a temporary file and are moved into place, so a crash mid-save cannot destroy the
+previous one.
 
 ## Accessibility
 

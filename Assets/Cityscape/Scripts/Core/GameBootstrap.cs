@@ -8,6 +8,7 @@ using Cityscape.Audio;
 using Cityscape.Buildings;
 using Cityscape.Farming;
 using Cityscape.Meshes;
+using Cityscape.Persistence;
 using Cityscape.Progression;
 using Cityscape.Simulation;
 using Cityscape.UI;
@@ -58,6 +59,7 @@ namespace Cityscape.Core
         public UtilityNetworks Utilities { get; private set; }
         public IncidentSystem Incidents { get; private set; }
         public Pathfinder Finder { get; private set; }
+        public SaveSystem Save { get; private set; }
 
         // ---- UI -------------------------------------------------------------------
         private Canvas _canvas;
@@ -68,6 +70,7 @@ namespace Cityscape.Core
         private NotificationFeed _feed;
         private Tooltip _tooltip;
         private OptionsPanel _options;
+        private SaveLoadPanel _savePanel;
         private AnnouncerView _announcerView;
 
         private PlacementController _placement;
@@ -244,6 +247,10 @@ namespace Cityscape.Core
             _options.Audio = Audio;
             _options.Build(canvasGo.transform);
 
+            _savePanel = canvasGo.AddComponent<SaveLoadPanel>();
+            _savePanel.Audio = Audio;
+            _savePanel.Build(canvasGo.transform);
+
             _announcerView = canvasGo.AddComponent<AnnouncerView>();
             _announcerView.Build(canvasGo.transform);
         }
@@ -273,9 +280,16 @@ namespace Cityscape.Core
             _placement.Alert = PushAlert;
             _placement.CurrentSeason = () => Clock.Season;
 
+            // ---- Saving ------------------------------------------------------------
+            Save = gameObject.AddComponent<SaveSystem>();
+            Save.Initialise(this, Audio);
+            _savePanel.Saves = Save;
+
             // ---- Input -----------------------------------------------------------
             _input = gameObject.AddComponent<InputRouter>();
             _input.Initialise(CameraRig, _placement, _picker, _toolbar, _options, Clock, _hud);
+            _input.SavePanel = _savePanel;
+            _input.Saves = Save;
             _input.BuildWheelProvider = BuildBuildWheel;
             _input.OverlayWheelProvider = BuildOverlayWheel;
             _input.CropWheelProvider = BuildCropWheel;
@@ -403,6 +417,26 @@ namespace Cityscape.Core
                         });
                 }
             }
+        }
+
+        /// <summary>
+        /// Recomputes everything that is derived rather than stored: the utility networks, the
+        /// coverage and pollution fields, the zone totals and the UI. Called after loading a save,
+        /// where the facts have changed wholesale and nothing downstream knows yet.
+        /// </summary>
+        public void RecomputeDerivedState()
+        {
+            Utilities.Recalculate();
+
+            // Several passes, because land value chases desirability rather than snapping to it -
+            // one pass would leave a loaded city looking uniformly mediocre for its first season.
+            for (int i = 0; i < 6; i++) Fields.Recalculate(1f);
+
+            Population.TickDay(0.0001f, Economy, Utilities, Roads);
+
+            if (_toolbar != null) _toolbar.Refresh();
+            if (_hud != null) _hud.Refresh();
+            if (_minimap != null) _minimap.Redraw();
         }
 
         /// <summary>Utility networks and coverage, a couple of times a second.</summary>

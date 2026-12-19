@@ -159,6 +159,20 @@ namespace Cityscape.Simulation
             }
         }
 
+        /// <summary>Restores the books from a save. Last-day figures are left at zero until the
+        /// first tick recomputes them, which happens within a fraction of a second.</summary>
+        public void RestoreFrom(int funds, float residentialTax, float commercialTax,
+                                float industrialTax, float agriculturalTax, int loanPrincipal)
+        {
+            Funds = funds;
+            ResidentialTax = Mathf.Clamp(residentialTax, 0f, 0.25f);
+            CommercialTax = Mathf.Clamp(commercialTax, 0f, 0.25f);
+            IndustrialTax = Mathf.Clamp(industrialTax, 0f, 0.25f);
+            AgriculturalTax = Mathf.Clamp(agriculturalTax, 0f, 0.25f);
+            LoanPrincipal = Mathf.Max(0, loanPrincipal);
+            _consecutiveDeficitDays = 0;
+        }
+
         public bool TakeLoan(int amount)
         {
             amount = Mathf.Clamp(amount, 0, MaxLoan - LoanPrincipal);

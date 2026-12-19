@@ -524,6 +524,71 @@ namespace Cityscape.Buildings
             return _grid.Get(c).Height + SurfaceLift;
         }
 
+        // ---- Persistence -----------------------------------------------------------------
+
+        /// <summary>Raw class per tile, for the save system. Index with <c>WorldGrid.Index</c>.</summary>
+        public RoadClass[] RawClasses { get { return _class; } }
+
+        /// <summary>Wear quantised to a byte. Purely cosmetic, so a byte is plenty.</summary>
+        public byte[] WearAsBytes()
+        {
+            var result = new byte[_wear.Length];
+            for (int i = 0; i < _wear.Length; i++)
+                result[i] = (byte)Mathf.Clamp(Mathf.RoundToInt(_wear[i] * 255f), 0, 255);
+            return result;
+        }
+
+        /// <summary>
+        /// Rebuilds the whole network from saved data. Connection masks are *not* stored - they
+        /// are derived from which neighbours have road, so recomputing them here means a save can
+        /// never contain a mask that disagrees with the roads around it.
+        /// </summary>
+        public void RestoreFrom(byte[] classes, byte[] wear)
+        {
+            if (classes == null) return;
+
+            TileCount = 0;
+
+            for (int i = 0; i < _class.Length; i++)
+            {
+                RoadClass rc = i < classes.Length ? (RoadClass)classes[i] : RoadClass.None;
+                _class[i] = rc;
+                _wear[i] = (wear != null && i < wear.Length) ? wear[i] / 255f : 0f;
+                _traffic[i] = 0f;
+
+                int x = i % _grid.Width;
+                int z = i / _grid.Width;
+                ref Tile tile = ref _grid.At(x, z);
+
+                if (rc == RoadClass.None)
+                {
+                    tile.Flags &= ~(TileFlags.Road | TileFlags.Bridge);
+                    tile.RoadId = -1;
+                }
+                else
+                {
+                    tile.Flags |= TileFlags.Road;
+                    if (rc == RoadClass.Bridge) tile.Flags |= TileFlags.Bridge;
+                    tile.RoadId = i;
+                    TileCount++;
+                }
+            }
+
+            // Second pass, once every tile knows whether it has road.
+            for (int z = 0; z < _grid.Depth; z++)
+                for (int x = 0; x < _grid.Width; x++)
+                    RefreshMask(new Coord(x, z));
+
+            for (int i = 0; i < _chunkObjects.Length; i++)
+                if (_dirtySet.Add(i)) _dirty.Enqueue(i);
+        }
+
+        /// <summary>Removes every road. Called before loading into a running game.</summary>
+        public void ClearAll()
+        {
+            RestoreFrom(new byte[_class.Length], null);
+        }
+
         public static RoadClass ClassForTool(string buildingId)
         {
             switch (buildingId)

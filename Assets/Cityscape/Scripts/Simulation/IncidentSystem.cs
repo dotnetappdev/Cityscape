@@ -305,6 +305,23 @@ namespace Cityscape.Simulation
             _fires.RemoveAt(index);
         }
 
+        /// <summary>Puts out everything and clears the effects. Used before loading a save.</summary>
+        public void ClearAll()
+        {
+            for (int i = _fires.Count - 1; i >= 0; i--)
+            {
+                Fire fire = _fires[i];
+                if (fire.Building != null)
+                {
+                    fire.Building.OnFire = false;
+                    fire.Building.FireIntensity = 0f;
+                }
+                if (fire.Effect != null) Object.Destroy(fire.Effect);
+            }
+            _fires.Clear();
+            _crimeHotspots.Clear();
+        }
+
         /// <summary>Douses a fire, used by the fire-engine agents when they arrive.</summary>
         public void AssistFire(BuildingInstance b, float amount)
         {
