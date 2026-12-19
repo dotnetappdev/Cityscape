@@ -25,6 +25,9 @@ namespace Cityscape.UI
 
         public AudioDirector Audio;
 
+        /// <summary>Set by the game so the options screen can offer a way back to the front end.</summary>
+        public System.Action MainMenuRequested;
+
         private readonly List<UiButton> _toggleButtons = new List<UiButton>();
         private readonly List<System.Func<bool>> _toggleStates = new List<System.Func<bool>>();
 
@@ -48,6 +51,17 @@ namespace Cityscape.UI
             UiButton close = UiTheme.CreateButton("Close", _root, "Close", "Return to the city", Hide);
             UiTheme.Anchor(close.transform as RectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
                 new Vector2(-UiTheme.Pad, -UiTheme.Pad), new Vector2(84f * UiTheme.Scale, 28f * UiTheme.Scale));
+
+            UiButton menu = UiTheme.CreateButton("MainMenu", _root, "Main menu",
+                "Back to the title screen. The city keeps running.",
+                () =>
+                {
+                    Hide();
+                    if (MainMenuRequested != null) MainMenuRequested();
+                });
+            UiTheme.Anchor(menu.transform as RectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
+                new Vector2(-UiTheme.Pad - 90f * UiTheme.Scale, -UiTheme.Pad),
+                new Vector2(104f * UiTheme.Scale, 28f * UiTheme.Scale));
 
             _content = UiTheme.CreateRect("Content", _root);
             UiTheme.Anchor(_content, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),

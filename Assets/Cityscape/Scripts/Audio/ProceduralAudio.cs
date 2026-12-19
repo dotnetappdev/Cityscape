@@ -52,6 +52,13 @@ namespace Cityscape.Audio
                 case SoundId.Warning: return TwoTone("warning", 740f, 560f, 0.16f, 2, 0.32f);
                 case SoundId.Siren: return Siren("siren", 1.6f);
 
+                case SoundId.MenuMove: return Blip("menu_move", 980f, 0.04f, 0.5f, 0.42f);
+                case SoundId.MenuSelect: return Arpeggio("menu_select", new[] { 784f, 1046f, 1568f }, 0.055f, 0.3f);
+                case SoundId.MenuBack: return Sweep("menu_back", 760f, 300f, 0.13f, 0.3f);
+                case SoundId.MenuDenied: return Buzz("menu_denied", 120f, 0.22f, 0.3f);
+                case SoundId.PowerOn: return PowerOnChime("power_on");
+                case SoundId.MenuTheme: return MenuTheme("menu_theme");
+
                 case SoundId.AmbientWind: return WindLoop("wind", 4f);
                 case SoundId.AmbientRain: return RainLoop("rain", 3f);
                 case SoundId.AmbientTraffic: return TrafficLoop("traffic", 3f);
@@ -323,6 +330,240 @@ namespace Cityscape.Audio
             return Make(name, data);
         }
 
+        // ---- Chiptune -------------------------------------------------------------------
+        // A tiny three-channel tracker, in the spirit of the sound chips of the period: one
+        // pulse-wave lead, one pulse bass running arpeggios, and a noise channel for percussion.
+
+        /// <summary>Equal temperament from A4 = 440. Note 0 is C0.</summary>
+        private static float NoteHz(int semitoneFromC0)
+        {
+            return 16.3516f * Mathf.Pow(2f, semitoneFromC0 / 12f);
+        }
+
+        /// <summary>Pulse wave with variable duty. Duty is what distinguishes the era's voices.</summary>
+        private static float Pulse(float phase, float duty)
+        {
+            return (phase % 1f) < duty ? 1f : -1f;
+        }
+
+        private static float Triangle(float phase)
+        {
+            float t = phase % 1f;
+            return 4f * Mathf.Abs(t - 0.5f) - 1f;
+        }
+
+        /// <summary>
+        /// The menu theme: eight bars over a minor progression, looping seamlessly.
+        ///
+        /// The progression is vi-IV-I-V in A minor, which is the backbone of more 1980s game
+        /// and film music than any other four chords, and is exactly why it sounds like a title
+        /// screen the moment it starts.
+        /// </summary>
+        private static AudioClip MenuTheme(string name)
+        {
+            const float bpm = 112f;
+            const float beat = 60f / bpm;
+            const int bars = 8;
+            float barLength = beat * 4f;
+            float duration = bars * barLength;
+
+            float[] data = Buffer(duration);
+
+            // Roots: A2, F2, C3, G2 - each held for two bars.
+            int[] roots = { 33, 29, 36, 31 };
+            // Triad shapes over each root, as semitone offsets.
+            int[][] chords =
+            {
+                new[] { 0, 3, 7 },    // minor
+                new[] { 0, 4, 7 },    // major
+                new[] { 0, 4, 7 },
+                new[] { 0, 4, 7 }
+            };
+
+            // Lead line, in scale degrees of A natural minor, with -1 for a rest.
+            float sixteenth = beat * 0.25f;
+            int sixteenthsPerBar = 16;
+
+            int[] lead =
+            {
+                12, -1, 10, 12, 15, -1, 14, 12,
+                10, -1, 8, 10, 12, -1, 10, 8,
+                7, -1, 8, 10, 12, -1, 15, 17,
+                15, -1, 12, 10, 12, -1, -1, -1,
+                12, -1, 10, 12, 15, -1, 19, 17,
+                15, -1, 14, 12, 10, -1, 12, 14,
+                15, -1, 17, 19, 20, -1, 19, 17,
+                15, -1, 12, 10, 12, -1, -1, -1
+            };
+
+            // ---- Lead: a bright, narrow pulse with a little vibrato ---------------------
+            // The phrase is four bars long and the progression is eight, so it plays twice -
+            // the second time over the other half of the chords, which is the cheapest way to
+            // make eight bars sound composed rather than looped.
+            int totalSteps = bars * sixteenthsPerBar;
+
+            for (int step = 0; step < totalSteps; step++)
+            {
+                int degree = lead[step % lead.Length];
+                if (degree < 0) continue;
+
+                int bar = step / sixteenthsPerBar;
+                int chordIndex = (bar / 2) % roots.Length;
+                int root = roots[chordIndex];
+
+                float frequency = NoteHz(root + 24 + degree);
+                float startTime = step * sixteenth;
+                float noteLength = sixteenth * 1.9f;
+
+                RenderPulseNote(data, startTime, noteLength, frequency, 0.25f, 0.16f, true);
+            }
+
+            // ---- Bass: an arpeggio through the chord, straight sixteenths -----------------
+            for (int bar = 0; bar < bars; bar++)
+            {
+                int chordIndex = (bar / 2) % roots.Length;
+                int root = roots[chordIndex];
+                int[] shape = chords[chordIndex];
+
+                for (int step = 0; step < sixteenthsPerBar; step++)
+                {
+                    int degree = shape[step % shape.Length];
+                    int octave = (step % 8) < 4 ? 0 : 12;
+
+                    float frequency = NoteHz(root + degree + octave);
+                    float startTime = (bar * sixteenthsPerBar + step) * sixteenth;
+
+                    RenderPulseNote(data, startTime, sixteenth * 0.9f, frequency, 0.5f, 0.11f, false);
+                }
+            }
+
+            // ---- Pad: a quiet triangle holding the root, which glues the arpeggio together ----
+            for (int bar = 0; bar < bars; bar++)
+            {
+                int chordIndex = (bar / 2) % roots.Length;
+                float frequency = NoteHz(roots[chordIndex] - 12);
+                RenderTriangleNote(data, bar * barLength, barLength, frequency, 0.08f);
+            }
+
+            // ---- Percussion: noise hats on the offbeat, a thump on one and three -------------
+            for (int bar = 0; bar < bars; bar++)
+            {
+                for (int step = 0; step < sixteenthsPerBar; step++)
+                {
+                    float startTime = (bar * sixteenthsPerBar + step) * sixteenth;
+
+                    if (step % 4 == 2) RenderNoiseHit(data, startTime, 0.045f, 0.055f, 0.5f);
+                    if (step == 0 || step == 8) RenderThump(data, startTime, 0.13f, 0.3f);
+                }
+            }
+
+            for (int i = 0; i < data.Length; i++) data[i] = SoftClip(data[i]);
+
+            CrossfadeLoop(data, 0.04f);
+            return Make(name, data, true);
+        }
+
+        private static void RenderPulseNote(float[] data, float startTime, float length, float frequency,
+                                            float duty, float gain, bool vibrato)
+        {
+            int start = Mathf.RoundToInt(startTime * SampleRate);
+            int count = Mathf.RoundToInt(length * SampleRate);
+            float phase = 0f;
+
+            for (int i = 0; i < count; i++)
+            {
+                int index = start + i;
+                if (index < 0 || index >= data.Length) break;
+
+                float t = i / (float)SampleRate;
+                float f = frequency;
+                if (vibrato) f *= 1f + Mathf.Sin(2f * Mathf.PI * 5.5f * t) * 0.006f;
+
+                phase += f / SampleRate;
+
+                // Percussive envelope: instant attack, quick decay, which is how a pulse channel
+                // with no filter actually behaves.
+                float envelope = Envelope(t, length, 0.002f);
+                data[index] += Pulse(phase, duty) * envelope * gain;
+            }
+        }
+
+        private static void RenderTriangleNote(float[] data, float startTime, float length, float frequency, float gain)
+        {
+            int start = Mathf.RoundToInt(startTime * SampleRate);
+            int count = Mathf.RoundToInt(length * SampleRate);
+            float phase = 0f;
+
+            for (int i = 0; i < count; i++)
+            {
+                int index = start + i;
+                if (index < 0 || index >= data.Length) break;
+
+                float t = i / (float)SampleRate;
+                phase += frequency / SampleRate;
+
+                // Slow swell rather than a pluck, so it sits underneath everything.
+                float envelope = Mathf.Min(1f, t / 0.25f) * Mathf.Min(1f, (length - t) / 0.3f);
+                data[index] += Triangle(phase) * Mathf.Max(0f, envelope) * gain;
+            }
+        }
+
+        private static void RenderNoiseHit(float[] data, float startTime, float length, float gain, float decay)
+        {
+            int start = Mathf.RoundToInt(startTime * SampleRate);
+            int count = Mathf.RoundToInt(length * SampleRate);
+            float previous = 0f;
+
+            for (int i = 0; i < count; i++)
+            {
+                int index = start + i;
+                if (index < 0 || index >= data.Length) break;
+
+                float t = i / (float)SampleRate;
+                float raw = Random.value * 2f - 1f;
+
+                // High-passed, so it reads as a hat rather than a wash.
+                float hp = raw - previous;
+                previous = raw;
+
+                data[index] += hp * Mathf.Exp(-t / Mathf.Max(0.001f, decay * length)) * gain;
+            }
+        }
+
+        private static void RenderThump(float[] data, float startTime, float length, float gain)
+        {
+            int start = Mathf.RoundToInt(startTime * SampleRate);
+            int count = Mathf.RoundToInt(length * SampleRate);
+
+            for (int i = 0; i < count; i++)
+            {
+                int index = start + i;
+                if (index < 0 || index >= data.Length) break;
+
+                float t = i / (float)SampleRate;
+                // Pitch sweeping down fast is the whole trick to a chip kick drum.
+                float frequency = Mathf.Lerp(150f, 48f, Mathf.Clamp01(t / 0.06f));
+                data[index] += Mathf.Sin(2f * Mathf.PI * frequency * t) * Mathf.Exp(-t * 26f) * gain;
+            }
+        }
+
+        /// <summary>The rising chime a machine of the era made when it finished its self-test.</summary>
+        private static AudioClip PowerOnChime(string name)
+        {
+            float[] notes = { 392f, 523.25f, 659.25f, 1046.5f };
+            float[] data = Buffer(1.1f);
+
+            for (int n = 0; n < notes.Length; n++)
+            {
+                float start = n * 0.075f;
+                float length = n == notes.Length - 1 ? 0.75f : 0.3f;
+                RenderPulseNote(data, start, length, notes[n], 0.5f, 0.3f, n == notes.Length - 1);
+            }
+
+            for (int i = 0; i < data.Length; i++) data[i] = SoftClip(data[i]);
+            return Make(name, data);
+        }
+
         // ---- Ambience (all looping) ------------------------------------------------------------
 
         /// <summary>Wind: low-passed noise with slow gusting.</summary>
@@ -551,6 +792,13 @@ namespace Cityscape.Audio
         public const string Milestone = "milestone";
         public const string Warning = "warning";
         public const string Siren = "siren";
+
+        public const string MenuMove = "menu_move";
+        public const string MenuSelect = "menu_select";
+        public const string MenuBack = "menu_back";
+        public const string MenuDenied = "menu_denied";
+        public const string MenuTheme = "menu_theme";
+        public const string PowerOn = "power_on";
 
         public const string AmbientWind = "ambient_wind";
         public const string AmbientRain = "ambient_rain";

@@ -93,6 +93,25 @@ namespace Cityscape.Audio
             AccessibilitySettings.Instance.Changed -= ApplyAccessibility;
         }
 
+        /// <summary>
+        /// Minimal setup for the front end, where there is no world to sample. Creates the UI
+        /// voice only, so menu clicks work before a city exists; the ambience beds and the
+        /// positional voices are left for <see cref="Initialise"/>.
+        /// </summary>
+        public void InitialiseForMenu()
+        {
+            LoadVolumes();
+
+            if (_uiSource == null)
+            {
+                var uiGo = new GameObject("UI Audio");
+                uiGo.transform.SetParent(transform, false);
+                _uiSource = uiGo.AddComponent<AudioSource>();
+                _uiSource.playOnAwake = false;
+                _uiSource.spatialBlend = 0f;
+            }
+        }
+
         private void CreateBed(string soundId)
         {
             var go = new GameObject("Bed " + soundId);

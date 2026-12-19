@@ -133,9 +133,9 @@ never touched, because recolouring grass helps nobody.
 
 ## Things that are deliberately missing
 
-- **No new-game screen.** Map settings are fields on `GameBootstrap`; there is no in-game UI for
-  starting a fresh city with chosen dimensions, which is awkward because a save can only be loaded
-  into a map of matching size.
+- **No pause between autosaves.** An autosave writes on the main thread, so a very large city
+  will hitch for a frame every thirty in-game days. The fix is to capture on the main thread and
+  compress and write on a background one.
 - **No mod support, no localisation.** All strings are inline. A real project would pull them out.
 - **No LOD or instancing.** Buildings are individual `MeshRenderer`s. Fine for a few thousand;
   a large city would want `Graphics.DrawMeshInstanced`.
@@ -168,6 +168,43 @@ Two consequences worth knowing about:
 Buildings are stored by name through a string table, not by catalogue index. Indices are cheaper,
 but they mean that inserting one building into the middle of `BuildingDatabase` silently turns
 every old save's houses into power stations.
+
+## The front end is a different problem from the HUD
+
+The in-game interface is built from `UiTheme` and Unity's own `Text`, because it has to display
+arbitrary numbers that change several times a second. The menu is built from `PixelFont`, which
+rasterises strings into textures, because it displays a few dozen fixed strings and the thing that
+matters is that they look like 1985.
+
+That split is deliberate. Rasterising type allocates a texture per distinct string, which is
+completely wrong for a population counter and completely right for a title. The menu caches by
+string and style, and throws the cache away when the UI scale changes, since every sprite is then
+the wrong size.
+
+The backdrop is a fragment shader rather than a generated texture for the same sort of reason: the
+grid has to scroll towards the viewer, and a shader gets that for free where a texture would mean
+regenerating it every frame. Two things fell out of that which are worth remembering:
+
+- The sun is measured as a distance in UV space, so it needs the screen aspect passed in or it
+  renders as an ellipse on anything that is not square. The menu pushes it on every resize.
+- The CRT overlay never samples what is underneath it. It draws black at a computed alpha over the
+  top, which composites correctly without needing a render texture or a camera stack.
+
+## Period styling, modern access
+
+The temptation with a retro front end is to let the aesthetic drive the interaction - unreadable
+type, colour-only selection, effects you cannot turn off. The styling here is held to the surface:
+
+- The selector blinks as well as changing colour, so selection is never carried by hue alone.
+- Navigation is linear and keyboard-first. That is both period-correct and the most accessible
+  arrangement available; the mouse works, but nothing depends on it.
+- Every row announces itself, including its current value on the new-city screen.
+- Each screen effect has its own strength driven from the accessibility settings. Flicker and the
+  roll bar go to zero on reduce-motion *or* no-flashing, because a periodically brightening screen
+  is exactly what those settings exist to prevent.
+
+The pixel font is scaled by the same UI multiplier as the rest of the game, so a player on 2x gets
+a menu at 2x rather than a retro screen that ignores their settings.
 
 ## Where to start reading
 

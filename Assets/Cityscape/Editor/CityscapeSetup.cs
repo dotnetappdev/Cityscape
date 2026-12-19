@@ -26,8 +26,11 @@ namespace Cityscape.EditorTools
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
+            // AppRoot shows the front end and creates the city only when one is asked for.
+            // Dropping GameBootstrap in here instead would skip the menu and boot straight
+            // into a generated map, which is occasionally what you want while developing.
             var go = new GameObject("Cityscape");
-            go.AddComponent<GameBootstrap>();
+            go.AddComponent<AppRoot>();
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             AddSceneToBuildSettings(ScenePath);
@@ -133,13 +136,34 @@ namespace Cityscape.EditorTools
             serialized.ApplyModifiedProperties();
         }
 
+        [MenuItem("Cityscape/Create scene that skips the menu", false, 3)]
+        public static void CreateDirectScene()
+        {
+            string folder = "Assets/Cityscape/Scenes";
+            if (!AssetDatabase.IsValidFolder(folder))
+                AssetDatabase.CreateFolder("Assets/Cityscape", "Scenes");
+
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+            var go = new GameObject("Cityscape Direct");
+            go.AddComponent<GameBootstrap>();
+
+            const string path = "Assets/Cityscape/Scenes/CityscapeDirect.unity";
+            EditorSceneManager.SaveScene(scene, path);
+
+            Debug.Log("[Cityscape] Created " + path +
+                      ". This one boots straight into a generated city with no front end.");
+        }
+
         [MenuItem("Cityscape/Regenerate map with a new seed", false, 20)]
         public static void NewSeed()
         {
             var bootstrap = Object.FindObjectOfType<GameBootstrap>();
             if (bootstrap == null)
             {
-                EditorUtility.DisplayDialog("Cityscape", "No Cityscape object in the scene.", "OK");
+                EditorUtility.DisplayDialog("Cityscape",
+                    "No GameBootstrap in the scene. The map seed is normally chosen on the " +
+                    "new-city screen instead.", "OK");
                 return;
             }
 
@@ -171,8 +195,9 @@ namespace Cityscape.EditorTools
         public override void OnInspectorGUI()
         {
             EditorGUILayout.HelpBox(
-                "Press Play. The world, the UI and the city are all built at runtime - there is " +
-                "nothing to wire up in the inspector.",
+                "This component builds a city immediately, skipping the front end. The normal " +
+                "entry point is AppRoot, which shows the menu first. Either way, everything is " +
+                "built at runtime - there is nothing to wire up in the inspector.",
                 MessageType.Info);
 
             DrawDefaultInspector();
@@ -193,6 +218,7 @@ namespace Cityscape.EditorTools
                 Line("Speed", "Space pauses, 1 2 3");
                 Line("Read out city", "H");
                 Line("All controls", "/");
+                Line("Save", "F5 quick, Ctrl+S screen");
                 Line("Options", "Escape");
                 EditorGUI.indentLevel--;
             }

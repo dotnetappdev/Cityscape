@@ -38,6 +38,13 @@ namespace Cityscape.Core
         [Header("Performance")]
         [Range(0.2f, 2f)] public float AgentDensity = 1f;
 
+        [Header("Difficulty")]
+        [Tooltip("Scales how often fires and crime occur. Zero disables incidents entirely.")]
+        [Range(0f, 2f)] public float DisasterFrequency = 1f;
+
+        /// <summary>Set by the front end so the options screen can offer a way back.</summary>
+        public System.Action MainMenuRequested;
+
         // ---- Systems ---------------------------------------------------------------
         public WorldGrid Grid { get; private set; }
         public TerrainRenderer TerrainView { get; private set; }
@@ -80,18 +87,9 @@ namespace Cityscape.Core
         private const float SlowTickInterval = 0.5f;
         private float _dayAccumulator;
 
-        /// <summary>
-        /// Spawns the game in any scene that does not already contain it, so an empty scene is a
-        /// playable build. Remove this attribute if you would rather place the component by hand.
-        /// </summary>
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        private static void AutoStart()
-        {
-            if (FindObjectOfType<GameBootstrap>() != null) return;
-
-            var go = new GameObject("Cityscape");
-            go.AddComponent<GameBootstrap>();
-        }
+        // Startup is owned by AppRoot, which shows the front end first and creates this only
+        // when a city is actually asked for. Dropping this component straight into a scene still
+        // works and boots directly into a generated map, which is convenient while developing.
 
         private void Awake()
         {
@@ -157,6 +155,7 @@ namespace Cityscape.Core
             var effectsGo = new GameObject("Effects");
             effectsGo.transform.SetParent(transform, false);
             Incidents = new IncidentSystem(Grid, Buildings, Fields, effectsGo.transform, Terrain.Seed);
+            Incidents.DisasterFrequency = DisasterFrequency;
         }
 
         private void CreateCameraAndSky()
@@ -245,6 +244,7 @@ namespace Cityscape.Core
 
             _options = canvasGo.AddComponent<OptionsPanel>();
             _options.Audio = Audio;
+            _options.MainMenuRequested = () => { if (MainMenuRequested != null) MainMenuRequested(); };
             _options.Build(canvasGo.transform);
 
             _savePanel = canvasGo.AddComponent<SaveLoadPanel>();

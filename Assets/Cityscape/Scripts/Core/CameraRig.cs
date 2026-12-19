@@ -58,7 +58,9 @@ namespace Cityscape.Core
             Camera.farClipPlane = 1200f;
             Camera.depthTextureMode = DepthTextureMode.Depth;   // the water shader needs this
 
-            cameraGo.AddComponent<AudioListener>();
+            // The menu camera already carries one; two listeners makes Unity complain and
+            // halves the volume.
+            if (FindObjectOfType<AudioListener>() == null) cameraGo.AddComponent<AudioListener>();
 
             _focus = GridMath.TileCenter(startTile, grid.Get(startTile).Height);
             _targetFocus = _focus;

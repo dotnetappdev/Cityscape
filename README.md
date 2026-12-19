@@ -18,6 +18,8 @@ power and ten thousand residents — while keeping it fed, watered, powered, pol
 3. **Cityscape → Create play scene**.
 4. Press **Play**.
 
+You land on the title screen. Press any key, pick **NEW CITY**, choose a map and begin.
+
 That is the whole setup. There are no prefabs to place and nothing to wire up in the inspector —
 `GameBootstrap` builds the world, the systems and the entire interface at runtime, and a
 `[RuntimeInitializeOnLoadMethod]` spawns it even in an empty scene.
@@ -82,6 +84,29 @@ They drive the same tool state. Neither is a fallback for the other — some pla
 gesture, some want to read every option, and some physically cannot flick-and-release.
 
 ---
+
+## The front end
+
+A 1980s arcade attract screen: synthwave horizon with a slitted sun and a scrolling perspective
+grid, chrome pixel type, a blinking `PRESS ANY KEY TO START`, and a CRT pass with scanlines,
+vignette, a slow roll bar and mains flicker.
+
+None of it is imported. The backdrop and the CRT are two hand-written fragment shaders. The type
+is a **5×7 bitmap font drawn glyph by glyph** in `PixelFont.cs` and rasterised to textures at
+runtime, because Unity's built-in face is a smooth vector font and the whole character of that
+era's type is visible pixels. The theme is a three-channel chiptune — pulse lead, pulse arpeggio,
+noise percussion over a minor progression — synthesised like every other sound in the game.
+
+The **new city** screen is where map size, seed, which edge the sea is on, rivers, lakes, hills,
+forest and difficulty are chosen, so nothing is generated until you have decided what you want.
+Loading a save from here builds a map at the save's own dimensions, which is how a save from a
+large map opens even though the running game was small.
+
+The retro styling is deliberately skin-deep. Navigation is linear and keyboard-first, every row is
+announced as you move onto it, the selector blinks as a second non-colour cue, and every screen
+effect is switched off by the accessibility settings — reduce-motion stops the grid, the stars and
+the roll bar; no-flashing kills the flicker; high contrast drops the scanlines and vignette almost
+to nothing, since both reduce the contrast of everything behind them.
 
 ## Saving
 
