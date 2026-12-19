@@ -10,43 +10,121 @@ power and ten thousand residents — while keeping it fed, watered, powered, pol
 
 ---
 
-## Running it
+## Running it in Unity
 
-1. Open the folder in **Unity 2022.3 LTS or newer** (built-in render pipeline, no extra packages).
-   Unity Hub → *Add* → pick this folder. First open takes a minute while it generates meta files.
-2. **Cityscape → Apply recommended project settings** from the menu bar.
-3. **Cityscape → Create play scene**.
-4. Press **Play**.
+### What you need
 
-You land on the title screen. Press any key, pick **NEW CITY**, choose a map and begin.
+- **Unity Hub** — free from [unity.com/download](https://unity.com/download). You sign in once;
+  the Personal licence costs nothing.
+- **Unity 2022.3 LTS or newer**, installed through the Hub. No extra modules are needed to play
+  in the editor. Add *Windows / Mac / Linux Build Support* only if you want a standalone build.
+- About 3 GB for the editor. The project itself is a couple of megabytes of source.
 
-That is the whole setup. There are no prefabs to place and nothing to wire up in the inspector —
-`GameBootstrap` builds the world, the systems and the entire interface at runtime, and a
-`[RuntimeInitializeOnLoadMethod]` spawns it even in an empty scene.
+This is a **built-in render pipeline** project with no package dependencies beyond what a new
+Unity project already has, so there is nothing to install from the Package Manager.
+
+### 1. Get the code
+
+```bash
+git clone https://github.com/dotnetappdev/Cityscape.git
+```
+
+Or *Code → Download ZIP* on GitHub and unzip it. Either way, the folder you want is the one that
+directly contains `Assets/`, `Packages/` and `ProjectSettings/` — not a parent folder above it.
+
+### 2. Open it
+
+Unity Hub → **Projects** → **Add** → *Add project from disk* → pick that folder.
+
+If the Hub shows the project greyed out with no editor version, click the version dropdown on its
+row and choose the one you installed.
+
+The first open takes anywhere from one to five minutes. Unity is importing every file and writing
+the `.meta` files that are not in the repository. A `Library/` folder appears while it does — that
+is generated, it is gitignored, and deleting it just forces a reimport.
+
+### 3. If it opens in Safe Mode
+
+Unity shows an **"Enter Safe Mode?"** dialog when a project has compile errors. Click **Ignore**,
+then work through the Console window; Unity recompiles automatically each time you save.
+
+Expect to land here on the first open. See [If it will not compile](#if-it-will-not-compile) below
+— the reasons are known and the fixes are short.
+
+### 4. Set the project up
+
+Two menu items, once each, from the **Cityscape** menu in the menu bar:
+
+| Menu item | What it does |
+|---|---|
+| **Apply recommended project settings** | Sets linear colour space, shadows, anti-aliasing and window size, and pins the fog shader variant the weather system needs in player builds |
+| **Create play scene** | Makes `Assets/Cityscape/Scenes/Cityscape.unity`, puts an `AppRoot` in it and adds it to the build settings |
+
+Unity will reimport shaders after the first one, since the colour space changed. That is normal
+and takes a few seconds.
+
+### 5. Press Play
+
+You should get the title screen: pixel logo over a synthwave horizon, a scrolling grid and a
+chiptune. Press any key, choose **NEW CITY**, set the map up and pick **BEGIN**.
+
+Generating a map takes a second or two; a large one takes longer. Then you are looking at a valley
+with a dirt track and a farmhouse in it. Press `/` at any time and the game reads the whole control
+list out to you.
+
+### 6. Editing the code
+
+With the project open in Unity, use **Assets → Open C# Project**. That generates the solution and
+launches your IDE with Unity's assemblies referenced.
+
+Pick which IDE in **Edit → Preferences → External Tools**. Visual Studio 2022 and Rider both work;
+Rider needs no plugin, Visual Studio wants the *Game development with Unity* workload.
+
+### Making a standalone build
+
+**File → Build Settings**. `Cityscape.unity` should already be in the *Scenes In Build* list — the
+menu item put it there. Pick your platform, press **Build**, choose an output folder.
+
+If the list is empty, open the scene and use **Cityscape → Add current scene to build settings**.
+A build with no scenes produces an executable that launches to nothing.
 
 ### There is no `.sln` or `.csproj` in the repository
 
 Unity generates those itself from `Assets/`, and they hold absolute paths to your Unity install,
-so they are in `.gitignore`. Open the project in **Unity first**; then `Assets → Open C# Project`
-launches Visual Studio or Rider with the generated solution. Opening the folder in an IDE before
-Unity has run gives you no `UnityEngine` resolution and a wall of red.
+so they are in `.gitignore`. Open the project in **Unity first**; opening the folder in an IDE
+before Unity has run gives you no `UnityEngine` resolution and a wall of red.
 
-For the same reason `ProjectSettings/` holds only `ProjectVersion.txt`. Step 2 above applies the
-settings the game assumes through Unity's own API — linear colour space, shadows, and keeping the
-fog shader variant that the weather system needs in player builds — rather than this repository
-carrying generated YAML that conflicts on every merge.
+For the same reason `ProjectSettings/` holds only `ProjectVersion.txt`. Step 4 applies the settings
+the game assumes through Unity's own API, rather than this repository carrying generated YAML that
+conflicts on every merge.
 
 ### If it will not compile
 
-The two `.asmdef` files (`Scripts/Cityscape.asmdef` and `Editor/Cityscape.Editor.asmdef`) exist for
-faster recompiles and to keep editor code out of player builds. They also tighten references: if
-the first compile fails on something in `UnityEngine.UI`, **delete both `.asmdef` files** and Unity
-falls back to auto-referencing everything, which always works.
+> **This project has never been compiled.** It was written without a Unity install to hand. Every
+> file is verified as far as a C# parser and a cross-reference pass can reach — all 70 parse clean
+> and no helper-class member reference is unresolved — but that is not the same as a build. Expect
+> to fix a handful of errors on the first open: a missing `using`, or an API that moved between
+> Unity versions.
 
-> **Note:** this project has never been compiled. It was written without a Unity install to hand,
-> and every file is verified only as far as a C# parser can verify it (all 62 parse clean). Expect
-> to fix a handful of compile errors on first open — missing usings or an API that moved between
-> Unity versions — rather than a clean first build.
+Known things to try first:
+
+| Symptom | Fix |
+|---|---|
+| Errors mentioning `UnityEngine.UI` | **Delete both `.asmdef` files** (`Scripts/Cityscape.asmdef` and `Editor/Cityscape.Editor.asmdef`). Unity then auto-references everything, which always works. They exist only for faster recompiles |
+| `The type or namespace name ... could not be found` | A missing `using`. Namespaces map one-to-one onto folders: `Cityscape.Core`, `.World`, `.Meshes`, `.Buildings`, `.Farming`, `.Simulation`, `.Agents`, `.Weather`, `.Audio`, `.Progression`, `.UI`, `.UI.Retro`, `.Accessibility`, `.Persistence`, `.Util` |
+| Errors only in `Editor/` | That folder is editor-only by Unity convention and is excluded from builds. Safe to ignore until you need the menu items |
+| Everything is bright pink in Play mode | The shaders did not compile or were not found. Check `Assets/Cityscape/Shaders/` has six `.shader` files and look in the Console for shader errors |
+| Console says a shader was not found | `MaterialLibrary` falls back to Unity's Standard shader and logs a warning, so the game still runs — it just looks wrong |
+
+More, including performance tuning, where saves are written and how to force a clean reimport, is
+in **[docs/running-in-unity.md](docs/running-in-unity.md)**.
+
+### Skipping the menu while developing
+
+**Cityscape → Create scene that skips the menu** makes a second scene holding a `GameBootstrap`
+directly. It generates a map immediately with the settings on that component, with no front end.
+Handy when you are iterating on something in the city and do not want to click through a menu
+every time.
 
 ---
 
