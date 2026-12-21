@@ -1,0 +1,368 @@
+#include "render/mesh.h"
+#include "platform/gl.h"
+
+#include <cmath>
+#include <utility>
+
+namespace cityscape {
+
+// --- Mesh -----------------------------------------------------------------
+
+Mesh::~Mesh() { release(); }
+
+Mesh::Mesh(Mesh&& o) noexcept
+    : vao_(o.vao_), vbo_(o.vbo_), ebo_(o.ebo_),
+      indexCount_(o.indexCount_), vertexCapacity_(o.vertexCapacity_),
+      indexCapacity_(o.indexCapacity_), boundsMin_(o.boundsMin_), boundsMax_(o.boundsMax_) {
+    o.vao_ = o.vbo_ = o.ebo_ = 0;
+    o.indexCount_ = o.vertexCapacity_ = o.indexCapacity_ = 0;
+}
+
+Mesh& Mesh::operator=(Mesh&& o) noexcept {
+    if (this != &o) {
+        release();
+        vao_ = o.vao_; vbo_ = o.vbo_; ebo_ = o.ebo_;
+        indexCount_ = o.indexCount_;
+        vertexCapacity_ = o.vertexCapacity_;
+        indexCapacity_  = o.indexCapacity_;
+        boundsMin_ = o.boundsMin_; boundsMax_ = o.boundsMax_;
+        o.vao_ = o.vbo_ = o.ebo_ = 0;
+        o.indexCount_ = o.vertexCapacity_ = o.indexCapacity_ = 0;
+    }
+    return *this;
+}
+
+void Mesh::release() {
+    if (ebo_) { gl::DeleteBuffers(1, &ebo_); ebo_ = 0; }
+    if (vbo_) { gl::DeleteBuffers(1, &vbo_); vbo_ = 0; }
+    if (vao_) { gl::DeleteVertexArrays(1, &vao_); vao_ = 0; }
+    indexCount_ = vertexCapacity_ = indexCapacity_ = 0;
+}
+
+void Mesh::upload(const std::vector<Vertex>& vertices,
+                  const std::vector<uint32_t>& indices,
+                  bool dynamic) {
+    indexCount_ = uint32_t(indices.size());
+    if (vertices.empty() || indices.empty()) {
+        indexCount_ = 0;
+        boundsMin_ = boundsMax_ = Vec3{};
+        return;
+    }
+
+    boundsMin_ = boundsMax_ = vertices[0].position;
+    for (const Vertex& v : vertices) {
+        boundsMin_ = minv(boundsMin_, v.position);
+        boundsMax_ = maxv(boundsMax_, v.position);
+    }
+
+    if (!vao_) {
+        gl::GenVertexArrays(1, &vao_);
+        gl::GenBuffers(1, &vbo_);
+        gl::GenBuffers(1, &ebo_);
+    }
+
+    const gl::GLenum usage = dynamic ? gl::DYNAMIC_DRAW : gl::STATIC_DRAW;
+    const auto vertexBytes = gl::GLsizeiptr(vertices.size() * sizeof(Vertex));
+    const auto indexBytes  = gl::GLsizeiptr(indices.size() * sizeof(uint32_t));
+
+    gl::BindVertexArray(vao_);
+
+    gl::BindBuffer(gl::ARRAY_BUFFER, vbo_);
+    // Reallocating every frame stalls the driver, so grow the store only when
+    // the new data no longer fits and overwrite in place otherwise.
+    if (vertices.size() > vertexCapacity_) {
+        gl::BufferData(gl::ARRAY_BUFFER, vertexBytes, vertices.data(), usage);
+        vertexCapacity_ = uint32_t(vertices.size());
+    } else {
+        gl::BufferSubData(gl::ARRAY_BUFFER, 0, vertexBytes, vertices.data());
+    }
+
+    gl::BindBuffer(gl::ELEMENT_ARRAY_BUFFER, ebo_);
+    if (indices.size() > indexCapacity_) {
+        gl::BufferData(gl::ELEMENT_ARRAY_BUFFER, indexBytes, indices.data(), usage);
+        indexCapacity_ = uint32_t(indices.size());
+    } else {
+        gl::BufferSubData(gl::ELEMENT_ARRAY_BUFFER, 0, indexBytes, indices.data());
+    }
+
+    constexpr auto stride = gl::GLsizei(sizeof(Vertex));
+    gl::VertexAttribPointer(0, 3, gl::FLOAT, gl::FALSE_, stride,
+                            reinterpret_cast<const void*>(offsetof(Vertex, position)));
+    gl::EnableVertexAttribArray(0);
+    gl::VertexAttribPointer(1, 3, gl::FLOAT, gl::FALSE_, stride,
+                            reinterpret_cast<const void*>(offsetof(Vertex, normal)));
+    gl::EnableVertexAttribArray(1);
+    // Normalised unsigned bytes, so the shader sees colour in 0..1.
+    gl::VertexAttribPointer(2, 4, gl::UNSIGNED_BYTE, gl::TRUE_, stride,
+                            reinterpret_cast<const void*>(offsetof(Vertex, color)));
+    gl::EnableVertexAttribArray(2);
+
+    gl::BindVertexArray(0);
+}
+
+void Mesh::draw() const {
+    if (!vao_ || indexCount_ == 0) return;
+    gl::BindVertexArray(vao_);
+    gl::DrawElements(gl::TRIANGLES, gl::GLsizei(indexCount_), gl::UNSIGNED_INT, nullptr);
+    gl::BindVertexArray(0);
+}
+
+// --- MeshBuilder ----------------------------------------------------------
+
+void MeshBuilder::clear() {
+    vertices_.clear();
+    indices_.clear();
+    current_ = Mat4::identity();
+    stack_.clear();
+}
+
+void MeshBuilder::pushMatrix() { stack_.push_back(current_); }
+
+void MeshBuilder::popMatrix() {
+    if (stack_.empty()) return;          // unbalanced pop: keep the current one
+    current_ = stack_.back();
+    stack_.pop_back();
+}
+
+void MeshBuilder::loadIdentity()              { current_ = Mat4::identity(); }
+void MeshBuilder::translate(const Vec3& t)    { current_ = current_ * Mat4::translation(t); }
+void MeshBuilder::rotateX(float degrees)      { current_ = current_ * Mat4::rotationX(degrees * kDeg2Rad); }
+void MeshBuilder::rotateY(float degrees)      { current_ = current_ * Mat4::rotationY(degrees * kDeg2Rad); }
+void MeshBuilder::rotateZ(float degrees)      { current_ = current_ * Mat4::rotationZ(degrees * kDeg2Rad); }
+void MeshBuilder::scale(const Vec3& s)        { current_ = current_ * Mat4::scaling(s); }
+
+void MeshBuilder::addTriangle(const Vec3& a, const Vec3& b, const Vec3& c, const Color& color) {
+    const Vec3 pa = transformPoint(a);
+    const Vec3 pb = transformPoint(b);
+    const Vec3 pc = transformPoint(c);
+
+    Vec3 normal = cross(pb - pa, pc - pa);
+    const float len = normal.length();
+    if (len < 1e-12f) return;            // degenerate, nothing to draw
+    normal = normal / len;
+
+    const uint32_t base = uint32_t(vertices_.size());
+    const uint32_t packed = color.packed();
+    vertices_.push_back({pa, normal, packed});
+    vertices_.push_back({pb, normal, packed});
+    vertices_.push_back({pc, normal, packed});
+    indices_.push_back(base);
+    indices_.push_back(base + 1);
+    indices_.push_back(base + 2);
+}
+
+void MeshBuilder::addQuad(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d,
+                          const Color& color) {
+    addTriangle(a, b, c, color);
+    addTriangle(a, c, d, color);
+}
+
+void MeshBuilder::addBox(const Vec3& centre, const Vec3& size, const Color& wall,
+                         std::optional<Color> top, std::optional<Color> bottom) {
+    const Vec3 h = size * 0.5f;
+    const float x0 = centre.x - h.x, x1 = centre.x + h.x;
+    const float y0 = centre.y - h.y, y1 = centre.y + h.y;
+    const float z0 = centre.z - h.z, z1 = centre.z + h.z;
+
+    const Color topColor    = top.value_or(wall.shaded(1.12f));
+    const Color bottomColor = bottom.value_or(wall.shaded(0.72f));
+
+    // Slight per-face shading so the silhouette reads without a light source.
+    const Color north = wall.shaded(0.94f);
+    const Color south = wall.shaded(1.03f);
+    const Color east  = wall.shaded(0.88f);
+    const Color west  = wall.shaded(0.99f);
+
+    addQuad({x0,y0,z1}, {x1,y0,z1}, {x1,y1,z1}, {x0,y1,z1}, south);  // +Z
+    addQuad({x1,y0,z0}, {x0,y0,z0}, {x0,y1,z0}, {x1,y1,z0}, north);  // -Z
+    addQuad({x1,y0,z1}, {x1,y0,z0}, {x1,y1,z0}, {x1,y1,z1}, east);   // +X
+    addQuad({x0,y0,z0}, {x0,y0,z1}, {x0,y1,z1}, {x0,y1,z0}, west);   // -X
+    addQuad({x0,y1,z1}, {x1,y1,z1}, {x1,y1,z0}, {x0,y1,z0}, topColor);
+    addQuad({x0,y0,z0}, {x1,y0,z0}, {x1,y0,z1}, {x0,y0,z1}, bottomColor);
+}
+
+void MeshBuilder::addBoxMinMax(const Vec3& min, const Vec3& max, const Color& wall,
+                               std::optional<Color> top) {
+    addBox((min + max) * 0.5f, max - min, wall, top);
+}
+
+void MeshBuilder::addGroundedBox(const Vec3& baseCentre, const Vec3& size, const Color& wall,
+                                 std::optional<Color> top) {
+    addBox({baseCentre.x, baseCentre.y + size.y * 0.5f, baseCentre.z}, size, wall, top);
+}
+
+void MeshBuilder::addGableRoof(const Vec3& baseCentre, const Vec3& footprint, float height,
+                               const Color& color, bool ridgeAlongZ, float overhang) {
+    const float hx = footprint.x * 0.5f + overhang;
+    const float hz = footprint.z * 0.5f + overhang;
+    const float y0 = baseCentre.y;
+    const float y1 = baseCentre.y + height;
+    const float cx = baseCentre.x, cz = baseCentre.z;
+
+    const Color slopeA = color.shaded(1.05f);
+    const Color slopeB = color.shaded(0.9f);
+    const Color gable  = color.shaded(0.82f);
+
+    if (ridgeAlongZ) {
+        // Ridge runs along Z, so the two slopes face +X and -X.
+        const Vec3 ridgeFront{cx, y1, cz + hz};
+        const Vec3 ridgeBack {cx, y1, cz - hz};
+        addQuad({cx + hx, y0, cz - hz}, {cx + hx, y0, cz + hz}, ridgeFront, ridgeBack, slopeA);
+        addQuad({cx - hx, y0, cz + hz}, {cx - hx, y0, cz - hz}, ridgeBack, ridgeFront, slopeB);
+        addTriangle({cx - hx, y0, cz + hz}, ridgeFront, {cx + hx, y0, cz + hz}, gable);
+        addTriangle({cx + hx, y0, cz - hz}, ridgeBack,  {cx - hx, y0, cz - hz}, gable);
+    } else {
+        const Vec3 ridgeRight{cx + hx, y1, cz};
+        const Vec3 ridgeLeft {cx - hx, y1, cz};
+        addQuad({cx - hx, y0, cz + hz}, {cx + hx, y0, cz + hz}, ridgeRight, ridgeLeft, slopeA);
+        addQuad({cx + hx, y0, cz - hz}, {cx - hx, y0, cz - hz}, ridgeLeft,  ridgeRight, slopeB);
+        addTriangle({cx + hx, y0, cz + hz}, ridgeRight, {cx + hx, y0, cz - hz}, gable);
+        addTriangle({cx - hx, y0, cz - hz}, ridgeLeft,  {cx - hx, y0, cz + hz}, gable);
+    }
+}
+
+void MeshBuilder::addHipRoof(const Vec3& baseCentre, const Vec3& footprint, float height,
+                             const Color& color, float ridgeFraction, float overhang) {
+    const float hx = footprint.x * 0.5f + overhang;
+    const float hz = footprint.z * 0.5f + overhang;
+    const float y0 = baseCentre.y;
+    const float y1 = baseCentre.y + height;
+    const float cx = baseCentre.x, cz = baseCentre.z;
+    const float rz = hz * clampf(ridgeFraction, 0.0f, 0.95f);
+
+    const Vec3 ridgeFront{cx, y1, cz + rz};
+    const Vec3 ridgeBack {cx, y1, cz - rz};
+
+    const Color slopeA = color.shaded(1.05f);
+    const Color slopeB = color.shaded(0.9f);
+    const Color hip    = color.shaded(0.96f);
+
+    addQuad({cx + hx, y0, cz - hz}, {cx + hx, y0, cz + hz}, ridgeFront, ridgeBack, slopeA);
+    addQuad({cx - hx, y0, cz + hz}, {cx - hx, y0, cz - hz}, ridgeBack,  ridgeFront, slopeB);
+    addTriangle({cx - hx, y0, cz + hz}, ridgeFront, {cx + hx, y0, cz + hz}, hip);
+    addTriangle({cx + hx, y0, cz - hz}, ridgeBack,  {cx - hx, y0, cz - hz}, hip);
+}
+
+void MeshBuilder::addPyramid(const Vec3& baseCentre, const Vec3& footprint, float height,
+                             const Color& color) {
+    const float hx = footprint.x * 0.5f;
+    const float hz = footprint.z * 0.5f;
+    const float y0 = baseCentre.y;
+    const Vec3  apex{baseCentre.x, y0 + height, baseCentre.z};
+    const float cx = baseCentre.x, cz = baseCentre.z;
+
+    const Vec3 a{cx - hx, y0, cz + hz};
+    const Vec3 b{cx + hx, y0, cz + hz};
+    const Vec3 c{cx + hx, y0, cz - hz};
+    const Vec3 d{cx - hx, y0, cz - hz};
+
+    addTriangle(a, b, apex, color.shaded(1.06f));
+    addTriangle(b, c, apex, color.shaded(0.9f));
+    addTriangle(c, d, apex, color.shaded(0.96f));
+    addTriangle(d, a, apex, color.shaded(1.0f));
+}
+
+void MeshBuilder::addCylinder(const Vec3& baseCentre, float radiusBottom, float radiusTop,
+                              float height, int sides, const Color& color,
+                              bool capTop, bool capBottom, std::optional<Color> topColor) {
+    sides = std::max(3, sides);
+    const float y0 = baseCentre.y;
+    const float y1 = baseCentre.y + height;
+    const Color cap = topColor.value_or(color.shaded(1.12f));
+
+    for (int i = 0; i < sides; ++i) {
+        const float t0 = float(i)     / float(sides) * kTwoPi;
+        const float t1 = float(i + 1) / float(sides) * kTwoPi;
+        const float c0 = std::cos(t0), s0 = std::sin(t0);
+        const float c1 = std::cos(t1), s1 = std::sin(t1);
+
+        const Vec3 b0{baseCentre.x + c0 * radiusBottom, y0, baseCentre.z + s0 * radiusBottom};
+        const Vec3 b1{baseCentre.x + c1 * radiusBottom, y0, baseCentre.z + s1 * radiusBottom};
+        const Vec3 t0p{baseCentre.x + c0 * radiusTop,   y1, baseCentre.z + s0 * radiusTop};
+        const Vec3 t1p{baseCentre.x + c1 * radiusTop,   y1, baseCentre.z + s1 * radiusTop};
+
+        // Facet shading follows the angle, so a cylinder reads as round even
+        // with a low side count and no smooth normals.
+        const float facing = 0.86f + 0.18f * (0.5f + 0.5f * c0);
+        addQuad(b0, b1, t1p, t0p, color.shaded(facing));
+
+        if (capTop && radiusTop > 1e-5f)
+            addTriangle(Vec3{baseCentre.x, y1, baseCentre.z}, t0p, t1p, cap);
+        if (capBottom && radiusBottom > 1e-5f)
+            addTriangle(Vec3{baseCentre.x, y0, baseCentre.z}, b1, b0, color.shaded(0.7f));
+    }
+}
+
+void MeshBuilder::addCone(const Vec3& baseCentre, float radius, float height, int sides,
+                          const Color& color) {
+    addCylinder(baseCentre, radius, 0.0f, height, sides, color, false, true);
+}
+
+void MeshBuilder::addFacetedSphere(const Vec3& centre, const Vec3& radii, int rings, int segments,
+                                   const Color& color, float jitter, Rng* rng) {
+    rings    = std::max(2, rings);
+    segments = std::max(3, segments);
+
+    // Pre-compute the ring positions so adjacent quads share exact corners and
+    // the surface has no cracks, even once jitter is applied.
+    std::vector<std::vector<Vec3>> ringPoints(size_t(rings + 1));
+    for (int r = 0; r <= rings; ++r) {
+        const float phi = float(r) / float(rings) * kPi;
+        const float sy = std::cos(phi);
+        const float sr = std::sin(phi);
+        ringPoints[size_t(r)].resize(size_t(segments + 1));
+        for (int s = 0; s <= segments; ++s) {
+            const float theta = float(s % segments) / float(segments) * kTwoPi;
+            float jx = 1.0f, jy = 1.0f, jz = 1.0f;
+            if (jitter > 0.0f && rng) {
+                jx = 1.0f + rng->bell() * jitter;
+                jy = 1.0f + rng->bell() * jitter;
+                jz = 1.0f + rng->bell() * jitter;
+            }
+            ringPoints[size_t(r)][size_t(s)] = {
+                centre.x + std::cos(theta) * sr * radii.x * jx,
+                centre.y + sy * radii.y * jy,
+                centre.z + std::sin(theta) * sr * radii.z * jz,
+            };
+        }
+        // Close the ring exactly rather than relying on the wrapped sample.
+        ringPoints[size_t(r)][size_t(segments)] = ringPoints[size_t(r)][0];
+    }
+
+    for (int r = 0; r < rings; ++r) {
+        const float shade = 0.84f + 0.26f * (1.0f - float(r) / float(rings));
+        const Color c = color.shaded(shade);
+        for (int s = 0; s < segments; ++s) {
+            const Vec3& a = ringPoints[size_t(r)][size_t(s)];
+            const Vec3& b = ringPoints[size_t(r)][size_t(s + 1)];
+            const Vec3& cc = ringPoints[size_t(r + 1)][size_t(s + 1)];
+            const Vec3& d = ringPoints[size_t(r + 1)][size_t(s)];
+            if (r == 0)              addTriangle(a, cc, d, c);        // top fan
+            else if (r == rings - 1) addTriangle(a, b, cc, c);        // bottom fan
+            else                     addQuad(a, b, cc, d, c);
+        }
+    }
+}
+
+void MeshBuilder::addFlatQuad(const Vec3& centre, float sizeX, float sizeZ, const Color& color) {
+    const float hx = sizeX * 0.5f, hz = sizeZ * 0.5f;
+    // Counter-clockwise seen from above, so the quad faces up.
+    addQuad({centre.x - hx, centre.y, centre.z - hz},
+            {centre.x - hx, centre.y, centre.z + hz},
+            {centre.x + hx, centre.y, centre.z + hz},
+            {centre.x + hx, centre.y, centre.z - hz}, color);
+}
+
+void MeshBuilder::addPanel(const Vec3& centre, float width, float height, const Color& color) {
+    const float hw = width * 0.5f, hh = height * 0.5f;
+    addQuad({centre.x - hw, centre.y - hh, centre.z},
+            {centre.x + hw, centre.y - hh, centre.z},
+            {centre.x + hw, centre.y + hh, centre.z},
+            {centre.x - hw, centre.y + hh, centre.z}, color);
+}
+
+void MeshBuilder::toMesh(Mesh& target, bool dynamic) const {
+    target.upload(vertices_, indices_, dynamic);
+}
+
+} // namespace cityscape

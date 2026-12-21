@@ -1,0 +1,142 @@
+// ---------------------------------------------------------------------------
+//  Vertex format, GPU mesh, and the builder every piece of geometry goes
+//  through.
+//
+//  Everything in the game is generated: there are no imported models. Meshes
+//  are flat shaded, so vertices are never shared between triangles and each
+//  one carries the face normal of the triangle it belongs to.
+// ---------------------------------------------------------------------------
+#pragma once
+
+#include "math/vec.h"
+#include "math/rng.h"
+#include "render/color.h"
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace cityscape {
+
+#pragma pack(push, 1)
+struct Vertex {
+    Vec3     position;
+    Vec3     normal;
+    uint32_t color = 0xFFFFFFFFu;   // RGBA8
+};
+#pragma pack(pop)
+
+static_assert(sizeof(Vertex) == 28, "vertex layout must stay tightly packed");
+
+// A mesh living on the GPU. Move-only: it owns GL object names.
+class Mesh {
+public:
+    Mesh() = default;
+    ~Mesh();
+    Mesh(const Mesh&)            = delete;
+    Mesh& operator=(const Mesh&) = delete;
+    Mesh(Mesh&& other) noexcept;
+    Mesh& operator=(Mesh&& other) noexcept;
+
+    // Uploads, replacing anything already there. Safe to call every frame for
+    // geometry that changes, such as a terrain chunk being re-meshed.
+    void upload(const std::vector<Vertex>& vertices,
+                const std::vector<uint32_t>& indices,
+                bool dynamic = false);
+
+    void draw() const;
+
+    bool     empty()      const { return indexCount_ == 0; }
+    uint32_t indexCount() const { return indexCount_; }
+    Vec3     boundsMin()  const { return boundsMin_; }
+    Vec3     boundsMax()  const { return boundsMax_; }
+    Vec3     boundsCentre() const { return (boundsMin_ + boundsMax_) * 0.5f; }
+
+    void release();
+
+private:
+    uint32_t vao_ = 0, vbo_ = 0, ebo_ = 0;
+    uint32_t indexCount_    = 0;
+    uint32_t vertexCapacity_ = 0;
+    uint32_t indexCapacity_  = 0;
+    Vec3     boundsMin_{}, boundsMax_{};
+};
+
+// Accumulates geometry in local space through a transform stack, then hands
+// the result to a Mesh.
+class MeshBuilder {
+public:
+    MeshBuilder() { stack_.reserve(8); }
+
+    size_t vertexCount()   const { return vertices_.size(); }
+    size_t triangleCount() const { return indices_.size() / 3; }
+    bool   empty()         const { return indices_.empty(); }
+
+    void clear();
+
+    // --- transform stack ---
+    void pushMatrix();
+    void popMatrix();
+    void loadIdentity();
+    void translate(const Vec3& t);
+    void translate(float x, float y, float z) { translate(Vec3{x, y, z}); }
+    void rotateX(float degrees);
+    void rotateY(float degrees);
+    void rotateZ(float degrees);
+    void scale(const Vec3& s);
+    void scale(float s) { scale(Vec3{s, s, s}); }
+    const Mat4& matrix() const { return current_; }
+
+    // --- primitives ---
+    // Winding is counter-clockwise when seen from the front.
+    void addTriangle(const Vec3& a, const Vec3& b, const Vec3& c, const Color& color);
+    void addQuad(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d, const Color& color);
+
+    void addBox(const Vec3& centre, const Vec3& size, const Color& wall,
+                std::optional<Color> top = std::nullopt,
+                std::optional<Color> bottom = std::nullopt);
+    void addBoxMinMax(const Vec3& min, const Vec3& max, const Color& wall,
+                      std::optional<Color> top = std::nullopt);
+    // Like addBox but positioned by the centre of its base, which is how
+    // buildings are placed on the ground.
+    void addGroundedBox(const Vec3& baseCentre, const Vec3& size, const Color& wall,
+                        std::optional<Color> top = std::nullopt);
+
+    void addGableRoof(const Vec3& baseCentre, const Vec3& footprint, float height,
+                      const Color& color, bool ridgeAlongZ = true, float overhang = 0.08f);
+    void addHipRoof(const Vec3& baseCentre, const Vec3& footprint, float height,
+                    const Color& color, float ridgeFraction = 0.4f, float overhang = 0.08f);
+    void addPyramid(const Vec3& baseCentre, const Vec3& footprint, float height,
+                    const Color& color);
+
+    void addCylinder(const Vec3& baseCentre, float radiusBottom, float radiusTop,
+                     float height, int sides, const Color& color,
+                     bool capTop = true, bool capBottom = false,
+                     std::optional<Color> topColor = std::nullopt);
+    void addCone(const Vec3& baseCentre, float radius, float height, int sides,
+                 const Color& color);
+    void addFacetedSphere(const Vec3& centre, const Vec3& radii, int rings, int segments,
+                          const Color& color, float jitter = 0.0f, Rng* rng = nullptr);
+
+    // Flat on the ground, facing up. Used for road surfaces and zone overlays.
+    void addFlatQuad(const Vec3& centre, float sizeX, float sizeZ, const Color& color);
+    // Upright, facing -Z before the current transform. Used for signs.
+    void addPanel(const Vec3& centre, float width, float height, const Color& color);
+
+    const std::vector<Vertex>&   vertices() const { return vertices_; }
+    const std::vector<uint32_t>& indices()  const { return indices_; }
+
+    // Uploads into `target`, leaving the builder's contents intact.
+    void toMesh(Mesh& target, bool dynamic = false) const;
+
+private:
+    Vec3 transformPoint(const Vec3& p) const { return current_.transformPoint(p); }
+
+    std::vector<Vertex>   vertices_;
+    std::vector<uint32_t> indices_;
+    Mat4                  current_ = Mat4::identity();
+    std::vector<Mat4>     stack_;
+};
+
+} // namespace cityscape

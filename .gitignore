@@ -1,44 +1,50 @@
-# Unity generated
-[Ll]ibrary/
-[Tt]emp/
-[Oo]bj/
-[Bb]uild/
-[Bb]uilds/
-[Ll]ogs/
-[Uu]ser[Ss]ettings/
-[Mm]emoryCaptures/
-[Rr]ecordings/
-
-# Asset meta files for ignored folders
-/[Aa]ssets/AssetStoreTools*
-/[Aa]ssets/Plugins/Editor/JetBrains*
-
-# IDE
+# ---- C++ build output ----
+build/
+build-*/
+bin/
+obj/
+*.o
+*.obj
+*.exe
+*.pdb
+*.ilk
+*.so
+*.dylib
+*.a
+*.lib
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+*.sln
+*.vcxproj
+*.vcxproj.*
 .vs/
+*.xcodeproj/
+DerivedData/
+_deps/
+
+# screenshots written by the game
+cityscape-screenshot*.png
+
+# ---- Unity ----
+unity/Library/
+unity/Temp/
+unity/Obj/
+unity/Build/
+unity/Builds/
+unity/Logs/
+unity/UserSettings/
+unity/MemoryCaptures/
+unity/Recordings/
+unity/*.csproj
+unity/*.unityproj
+unity/*.sln
+unity/*.user
+unity/.vs/
+
+# ---- editors and OS ----
 .idea/
 .vscode/
-*.csproj
-*.unityproj
-*.sln
-*.suo
-*.user
-*.userprefs
-*.pidb
-*.booproj
-*.svd
-*.pdb
-*.mdb
-*.opendb
-*.VC.db
-
-# OS
 .DS_Store
 Thumbs.db
-
-# Crashlytics / builds
-sysinfo.txt
-*.apk
-*.aab
-*.unitypackage
-*.app
-crashlytics-build.properties
