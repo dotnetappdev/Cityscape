@@ -98,8 +98,15 @@ float WorldGrid::averageCornerHeight(Coord origin, int sizeX, int sizeZ) const {
 
 void WorldGrid::levelFootprintTo(Coord origin, int sizeX, int sizeZ, float height) {
     for (int z = origin.z; z <= origin.z + sizeZ; ++z)
-        for (int x = origin.x; x <= origin.x + sizeX; ++x)
-            setCorner(x, z, height);
+        for (int x = origin.x; x <= origin.x + sizeX; ++x) {
+            // A corner shared with a road belongs to the road. Moving it bent
+            // the carriageway and pushed the ground up through the tarmac.
+            bool road = false;
+            for (int tz = z - 1; tz <= z; ++tz)
+                for (int tx = x - 1; tx <= x; ++tx)
+                    if (inBounds(tx, tz) && at(tx, tz).hasRoad()) road = true;
+            if (!road) setCorner(x, z, height);
+        }
     rebuildTileHeights();
 }
 

@@ -276,6 +276,9 @@ int main(int argc, char** argv) {
                             terrainSettings.seed ^ 0x5EED);
         std::printf("town     : %d road tiles (%d bridged), %d buildings, %d tiles zoned\n",
                     town.roadTiles, town.bridgeTiles, town.buildings, town.zonedTiles);
+        const RoadNetwork::GradeReport gr = roads.gradeReport(*grid);
+        std::printf("roads    : steepest %.0f%%, %d tiles under water\n",
+                    double(gr.steepest * 100.0f), gr.flooded);
         std::printf("frontage : %d of %d buildings face their street\n",
                     town.facingRoad, town.needFrontage);
         if (town.farmSample.valid())

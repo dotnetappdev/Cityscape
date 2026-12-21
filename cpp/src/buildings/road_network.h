@@ -63,6 +63,17 @@ public:
     float traversalCost(Coord c, bool onFoot) const;
     void  forEachNeighbour(Coord c, bool onFoot, const std::function<void(Coord)>& visit) const;
 
+    // Cuts and fills the land so roads run at a gentle grade, clear of water,
+    // with bridges meeting the banks. Only `movable` tiles change; roads
+    // already there and ground under buildings are what it ties in to.
+    void  grade(WorldGrid& grid, const std::vector<Coord>& movable);
+    void  markAllDirty();
+    void  markDirty(Coord c);
+    // Steepest step between neighbouring road tiles, and how many land tiles
+    // sit below the water beside them.
+    struct GradeReport { float steepest = 0.0f; int flooded = 0; };
+    GradeReport gradeReport(const WorldGrid& grid) const;
+
     float surfaceY(Coord c) const;
     bool  isBridge(Coord c) const { return classAt(c) == RoadClass::Bridge; }
     // The height of whatever a vehicle is standing on at an exact position:
@@ -76,7 +87,6 @@ public:
     static RoadClass classForTool(const std::string& buildingId);
 
 private:
-    void  markDirty(Coord c);
     void  refreshMasksAround(Coord c);
     void  refreshMask(Coord c);
     void  rebuildChunk(const WorldGrid& grid, int index);
@@ -91,6 +101,7 @@ private:
     const WorldGrid* drapeGrid_ = nullptr;
     bool             drapeFlat_ = false;   // bridges: a level deck, not terrain
     float            drapeFlatY_ = 0.0f;
+    Coord            drapeTile_{};
 
     // Ground height at a world position, plus the surface lift.
     float drapeY(float x, float z, float lift = 0.0f) const;
@@ -137,6 +148,11 @@ private:
 
     int width_ = 0, depth_ = 0;
     std::vector<RoadClass> class_;
+    // Bridge deck height at each heightmap corner a bridge touches.
+    std::vector<float>     deck_;
+    float deckYAt(Coord c, float x, float z) const;
+    void  addDrapedPrism(float x0, float z0, float x1, float z1, float lo, float hi,
+                         const Color& col);
     std::vector<uint8_t>   mask_;
     std::vector<float>     wear_;      // 0-1, rises with traffic, drives the worn look
     std::vector<float>     traffic_;   // smoothed volume per tile, for the overlay

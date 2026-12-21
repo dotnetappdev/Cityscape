@@ -99,6 +99,39 @@ bool BuildingRegistry::tryFindFrontage(Coord origin, int sx, int sz, Coord& road
     return false;
 }
 
+namespace {
+// The height a plot is levelled to.
+float plotLevel(const WorldGrid& grid, Coord origin, int sx, int sz) {
+    float target = grid.averageCornerHeight(origin, sx, sz);
+    // Beside a street, the floor is at street level: the mean of the
+    // corners the plot shares with it.
+    float street = 0.0f; int shared = 0;
+    for (int z = origin.z; z <= origin.z + sz; ++z)
+        for (int x = origin.x; x <= origin.x + sx; ++x)
+            for (int k = 0; k < 4; ++k) {
+                const Coord t{x - (k & 1), z - (k >> 1)};
+                if (!grid.inBounds(t) || !grid.at(t).hasRoad()) continue;
+                street += grid.getCorner(x, z); ++shared;
+                break;
+            }
+    if (shared > 0) target = street / float(shared) + 0.02f;
+    const float water = grid.highestAdjacentWaterLevel(origin, sx, sz);
+    if (water > -1e30f) target = std::max(target, water + 0.12f);
+    return target;
+}
+}  // namespace
+
+void BuildingRegistry::reseat(WorldGrid& grid) {
+    for (BuildingInstance& b : instances_) {
+        if (!b.def || b.def->placeOnWater) continue;
+        const float target = plotLevel(grid, b.origin, b.sizeX(), b.sizeZ());
+        if (std::fabs(target - grid.averageCornerHeight(b.origin, b.sizeX(), b.sizeZ())) < 0.01f) continue;
+        grid.levelFootprintTo(b.origin, b.sizeX(), b.sizeZ(), target);
+        b.worldCentre.y = target;
+        markDirty(b.origin);
+    }
+}
+
 int32_t BuildingRegistry::place(WorldGrid& grid, const BuildingDef& def, Coord origin,
                                 int rotation, int32_t seed, bool levelGround) {
     const int sx = (rotation % 2 == 0) ? def.sizeX : def.sizeZ;
@@ -125,9 +158,7 @@ int32_t BuildingRegistry::place(WorldGrid& grid, const BuildingDef& def, Coord o
         // water beside it, which leaves the building standing in the river
         // with the water surface cutting across its walls. Keep the levelled
         // ground just clear of any water it touches.
-        float target = grid.averageCornerHeight(origin, sx, sz);
-        const float water = grid.highestAdjacentWaterLevel(origin, sx, sz);
-        if (water > -1e30f) target = std::max(target, water + 0.12f);
+        const float target = plotLevel(grid, origin, sx, sz);
         grid.levelFootprintTo(origin, sx, sz, target);
         groundY = target;
     } else {
@@ -226,14 +257,27 @@ void BuildingRegistry::rebuildChunk(const WorldGrid& grid, int chunkIndex) {
         if (inst.origin.z < minZ || inst.origin.z >= maxZ) continue;
 
         const int sx = inst.sizeX(), sz = inst.sizeZ();
-        const float groundY = inst.def->placeOnWater
-                            ? grid.averageWaterLevel(inst.origin, sx, sz)
-                            : grid.averageCornerHeight(inst.origin, sx, sz);
+        const float groundY = inst.worldCentre.y;
 
         builder_.pushMatrix();
         builder_.translate(float(inst.origin.x) + float(sx) * 0.5f, groundY,
                            float(inst.origin.z) + float(sz) * 0.5f);
         builder_.rotateY(float(inst.rotation) * 90.0f);
+        // Foundations, where the ground drops away under one side.
+        if (!inst.def->placeOnWater) {
+            float lowest = groundY;
+            for (int z = 0; z <= sz; ++z)
+                for (int x = 0; x <= sx; ++x)
+                    lowest = std::min(lowest, grid.getCorner(inst.origin.x + x, inst.origin.z + z));
+            const float drop = groundY - lowest;
+            if (drop > 0.03f) {
+                builder_.pushSurface(surfaces::Stone);
+                builder_.addGroundedBox({0.0f, -drop - 0.05f, 0.0f},
+                                        {float(inst.def->sizeX) * 0.9f, drop + 0.05f,
+                                         float(inst.def->sizeZ) * 0.9f}, palette::ConcreteDark);
+                builder_.popSurface();
+            }
+        }
         buildingmesh::build(builder_, *inst.def, inst.seed);
         builder_.popMatrix();
     }

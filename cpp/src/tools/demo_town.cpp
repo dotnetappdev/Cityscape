@@ -17,11 +17,28 @@ int dragRoad(WorldGrid& grid, RoadNetwork& roads, Coord from, Coord to,
     const int steps = std::max(std::abs(to.x - from.x), std::abs(to.z - from.z));
     if (steps == 0) return 0;
 
+    // Straight runs only: a diagonal lays tiles that touch at their corners
+    // and never join, which reads as loose squares dropped on the grass.
+    const Coord step{(to.x > from.x) - (to.x < from.x), (to.z > from.z) - (to.z < from.z)};
+    if (step.x != 0 && step.z != 0) return 0;
+
+    // Where the line follows a river rather than crossing it, leave a gap.
+    constexpr int kLongestBridge = 9;
+    std::vector<char> tooLong(size_t(steps) + 1, 0);
+    for (int i = 0; i <= steps;) {
+        int j = i;
+        while (j <= steps && grid.inBounds(from.x + step.x * j, from.z + step.z * j) &&
+               grid.at(from.x + step.x * j, from.z + step.z * j).isWater()) ++j;
+        const bool open = i == 0 || j > steps;      // starts or ends in the water
+        if (j - i > kLongestBridge || (j > i && open))
+            std::fill(tooLong.begin() + i, tooLong.begin() + std::min(j, steps + 1), 1);
+        i = std::max(j, i + 1);
+    }
+
     for (int i = 0; i <= steps; ++i) {
-        const float t = float(i) / float(steps);
-        const Coord c{from.x + int(std::lround(float(to.x - from.x) * t)),
-                      from.z + int(std::lround(float(to.z - from.z) * t))};
-        if (!grid.inBounds(c)) continue;
+        const Coord c{from.x + step.x * i, from.z + step.z * i};
+        if (!grid.inBounds(c) || tooLong[size_t(i)]) continue;
+        if (roads.hasRoad(c) && (rc == RoadClass::Dirt || roads.isBridge(c))) continue;
 
         if (grid.at(c).isWater()) {
             if (roads.place(grid, c, RoadClass::Bridge)) { ++placed; ++bridges; }
@@ -95,13 +112,51 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
         }
     }
 
-    // A few dirt tracks reaching into the countryside.
-    for (int i = 0; i < 4; ++i) {
-        const Coord from{centre.x + rng.range(-radius, radius),
-                         centre.z + rng.range(-radius, radius)};
-        const Coord to{from.x + rng.range(-14, 14), from.z + rng.range(-14, 14)};
-        dragRoad(grid, roads, from, to, RoadClass::Dirt, bridges);
+    // Farm lanes, carrying the outer streets on into the countryside.
+    for (int i = 0; i < 6; ++i) {
+        const int along = rng.range(-radius / block, radius / block + 1) * block;
+        const int reach = rng.range(6, 13), side = i % 2 == 0 ? 1 : -1;
+        if (i < 3)
+            dragRoad(grid, roads, {centre.x + side * (radius + 1), centre.z + along},
+                     {centre.x + side * (radius + reach), centre.z + along}, RoadClass::Dirt, bridges);
+        else
+            dragRoad(grid, roads, {centre.x + along, centre.z + side * (radius + 1)},
+                     {centre.x + along, centre.z + side * (radius + reach)}, RoadClass::Dirt, bridges);
     }
+
+    // Take up bridges that never reached the far bank, and fragments of road
+    // cut off from the rest.
+    for (bool again = true; again;) {
+        again = false;
+        for (int z = 0; z < grid.depth(); ++z)
+            for (int x = 0; x < grid.width(); ++x) {
+                const Coord c{x, z};
+                if (!roads.isBridge(c)) continue;
+                int ways = 0;
+                for (const Coord& d : gridmath::kNeighbours4) ways += roads.hasRoad(c + d) ? 1 : 0;
+                if (ways <= 1 && roads.remove(grid, c)) { --bridges; again = true; }
+            }
+    }
+    std::vector<Coord> all;
+    {
+        std::vector<char> seen(size_t(grid.width()) * size_t(grid.depth()), 0);
+        for (int z = 0; z < grid.depth(); ++z)
+            for (int x = 0; x < grid.width(); ++x) {
+                if (!roads.hasRoad({x, z}) || seen[size_t(z * grid.width() + x)]) continue;
+                std::vector<Coord> part{{x, z}};
+                seen[size_t(z * grid.width() + x)] = 1;
+                for (size_t k = 0; k < part.size(); ++k)
+                    for (const Coord& d : gridmath::kNeighbours4) {
+                        const Coord n = part[k] + d;
+                        if (!roads.hasRoad(n) || seen[size_t(n.z * grid.width() + n.x)]) continue;
+                        seen[size_t(n.z * grid.width() + n.x)] = 1;
+                        part.push_back(n);
+                    }
+                if (part.size() < 12) for (const Coord& c : part) roads.remove(grid, c);
+                else all.insert(all.end(), part.begin(), part.end());
+            }
+    }
+    roads.grade(grid, all);
 
     roads.refresh(grid);
     report.roadTiles   = roads.tileCount();
@@ -283,6 +338,9 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
         if (frontsRoad(grid, *b.def, b.origin, b.rotation)) ++report.facingRoad;
     }
 
+    // Everything that moves the ground has happened: mesh the roads on it.
+    roads.markAllDirty();
+    roads.refresh(grid);
     registry.refresh(grid);
     return report;
 }

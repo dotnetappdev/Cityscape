@@ -56,13 +56,15 @@ void PlacementController::setTool(const BuildingDef* def) {
     ghostMesh_.upload({}, {});
 }
 
-void PlacementController::applyRoadDrag(WorldGrid& grid, RoadNetwork& roads, CityState& city) {
+void PlacementController::applyRoadDrag(WorldGrid& grid, RoadNetwork& roads,
+                                        BuildingRegistry& registry, CityState& city) {
     if (!tool_ || !tool_->isRoadTool) return;
 
     const RoadClass rc = RoadNetwork::classForTool(tool_->id);
     if (rc == RoadClass::None) return;
 
     int laid = 0;
+    std::vector<Coord> fresh;
     for (const Coord& c : dragTiles_) {
         if (!grid.inBounds(c)) continue;
         // Water needs a bridge, which the bridge tool places explicitly; any
@@ -76,9 +78,15 @@ void PlacementController::applyRoadDrag(WorldGrid& grid, RoadNetwork& roads, Cit
             city.funds -= tool_->cost;
             city.xp    += tool_->xpReward;
             ++laid;
+            fresh.push_back(c);
         }
     }
-    if (laid > 0) roads.refresh(grid);
+    if (laid > 0) {
+        roads.grade(grid, fresh);
+        roads.refresh(grid);
+        registry.reseat(grid);
+        registry.refresh(grid);
+    }
 }
 
 void PlacementController::update(const InputState& input, const Camera& camera,
@@ -116,6 +124,14 @@ void PlacementController::update(const InputState& input, const Camera& camera,
                 city.funds -= tool_->cost;
                 // Roads sit on the heightmap and buildings level the ground
                 // they stand on, so both have to be told the ground moved.
+                registry.reseat(grid);
+                const int reach = int(std::ceil(brushRadius_)) + 2;
+                for (int z = hover_.tile.z - reach; z <= hover_.tile.z + reach; ++z)
+                    for (int x = hover_.tile.x - reach; x <= hover_.tile.x + reach; ++x) {
+                        if (!grid.inBounds(x, z)) continue;
+                        roads.markDirty({x, z});
+                        registry.markDirty({x, z});
+                    }
                 roads.refresh(grid);
                 registry.refresh(grid);
                 terrain.markAllDirty();
@@ -138,7 +154,7 @@ void PlacementController::update(const InputState& input, const Camera& camera,
 
         if (dragging_ && input.released(MouseButton::Left)) {
             if (tool_->isRoadTool) {
-                applyRoadDrag(grid, roads, city);
+                applyRoadDrag(grid, roads, registry, city);
             } else {
                 const ZoneType zone = buildingdb::zoneFor(tool_);
                 for (const Coord& c : dragTiles_) {

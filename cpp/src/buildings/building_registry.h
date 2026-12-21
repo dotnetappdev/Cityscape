@@ -84,6 +84,9 @@ public:
     // Places a building, returning its id or -1. `levelGround` flattens the
     // footprint; loading a save passes false, because re-levelling terrain
     // that was already levelled would melt the city a little more each load.
+    void markDirty(Coord c);
+    // Re-levels plots whose street has been regraded.
+    void reseat(WorldGrid& grid);
     int32_t place(WorldGrid& grid, const BuildingDef& def, Coord origin, int rotation,
                   int32_t seed, bool levelGround = true);
 
@@ -96,7 +99,7 @@ public:
     void draw() const;
 
 private:
-    void markDirty(Coord c);
+
     void rebuildChunk(const WorldGrid& grid, int chunkIndex);
     bool tryFindFrontage(Coord origin, int sizeX, int sizeZ, Coord& road) const;
 

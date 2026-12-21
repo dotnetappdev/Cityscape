@@ -45,6 +45,7 @@ void RoadNetwork::initialise(const WorldGrid& grid) {
     const size_t n = size_t(width_) * size_t(depth_);
 
     class_.assign(n, RoadClass::None);
+    deck_.assign(size_t(width_ + 1) * size_t(depth_ + 1), 0.0f);
     mask_.assign(n, 0);
     wear_.assign(n, 0.0f);
     traffic_.assign(n, 0.0f);
@@ -214,10 +215,180 @@ void RoadNetwork::refreshMask(Coord c) {
     mask_[i] = mask;
 }
 
+void RoadNetwork::markAllDirty() { std::fill(chunkDirty_.begin(), chunkDirty_.end(), uint8_t(1)); }
+
+float RoadNetwork::deckYAt(Coord c, float x, float z) const {
+    const float tx = clampf(x - float(c.x), 0.0f, 1.0f), tz = clampf(z - float(c.z), 0.0f, 1.0f);
+    const size_t w = size_t(width_ + 1), i = size_t(c.z) * w + size_t(c.x);
+    return lerpf(lerpf(deck_[i], deck_[i + 1], tx), lerpf(deck_[i + w], deck_[i + w + 1], tx), tz);
+}
+
+RoadNetwork::GradeReport RoadNetwork::gradeReport(const WorldGrid& grid) const {
+    GradeReport r;
+    for (int z = 0; z < depth_; ++z)
+        for (int x = 0; x < width_; ++x) {
+            const Coord c{x, z};
+            if (!hasRoad(c)) continue;
+            const float y = surfaceY(c);
+            for (const Coord& n : {Coord{x + 1, z}, Coord{x, z + 1}})
+                if (hasRoad(n)) r.steepest = std::max(r.steepest, std::fabs(surfaceY(n) - y));
+            if (!isBridge(c) && y < grid.highestAdjacentWaterLevel(c, 1, 1)) ++r.flooded;
+        }
+    return r;
+}
+
+void RoadNetwork::grade(WorldGrid& grid, const std::vector<Coord>& movable) {
+    constexpr float kMaxStep     = 0.10f;   // rise per tile: about one in ten
+    constexpr float kFreeboard   = 0.30f;   // road above the water beside it
+    constexpr float kBridgeClear = 0.55f;
+
+    struct Node { Coord c; float y; float floor; bool moves; };
+    std::vector<Node> nodes;
+    std::vector<int>  at(size_t(width_) * size_t(depth_), -1);
+
+    auto addNode = [&](Coord c, bool moves) {
+        if (!hasRoad(c)) return;
+        int& slot = at[size_t(index(c))];
+        if (slot >= 0) { nodes[size_t(slot)].moves |= moves; return; }
+        slot = int(nodes.size());
+        const bool  bridge = isBridge(c);
+        const float water  = bridge ? grid.getWaterLevel(c.x, c.z)
+                                    : grid.highestAdjacentWaterLevel(c, 1, 1);
+        const float floor  = water + (bridge ? kBridgeClear : kFreeboard);
+        const float y = moves ? (bridge ? floor : grid.averageCornerHeight(c, 1, 1))
+                              : surfaceY(c) - kSurfaceLift;
+        nodes.push_back({c, moves ? std::max(y, floor) : y, floor, moves});
+    };
+    // Everything joined to the new road eases with it. Pinning the old roads
+    // instead forced the whole height difference into the last tile or two.
+    for (const Coord& c : movable) addNode(c, true);
+    for (size_t k = 0; k < nodes.size(); ++k) {
+        const Coord c = nodes[k].c;
+        for (const Coord& d : gridmath::kNeighbours4) addNode(c + d, true);
+    }
+
+    // Ease each road into the average of what it joins, never below water...
+    std::vector<float> next(nodes.size());
+    for (int pass = 0; pass < 60; ++pass) {
+        for (size_t i = 0; i < nodes.size(); ++i) {
+            const Node& n = nodes[i];
+            next[i] = n.y;
+            if (!n.moves) continue;
+            float sum = n.y; int count = 1;
+            for (const Coord& d : gridmath::kNeighbours4) {
+                const Coord m = n.c + d;
+                const int j = inBounds(m) ? at[size_t(index(m))] : -1;
+                if (j >= 0) { sum += nodes[size_t(j)].y; ++count; }
+            }
+            next[i] = std::max(n.floor, sum / float(count));
+        }
+        for (size_t i = 0; i < nodes.size(); ++i) nodes[i].y = next[i];
+    }
+    // ...then hold it to the steepest grade allowed: cut the high side and
+    // fill the low side evenly while there is room to cut...
+    for (int pass = 0; pass < 300; ++pass) {
+        bool changed = false;
+        for (size_t i = 0; i < nodes.size(); ++i)
+            for (const Coord& d : {Coord{1, 0}, Coord{0, 1}}) {
+                const Coord m = nodes[i].c + d;
+                const int j = inBounds(m) ? at[size_t(index(m))] : -1;
+                if (j < 0) continue;
+                Node& hi = nodes[i].y > nodes[size_t(j)].y ? nodes[i] : nodes[size_t(j)];
+                Node& lo = &hi == &nodes[i] ? nodes[size_t(j)] : nodes[i];
+                const float over = hi.y - lo.y - kMaxStep;
+                if (over <= 1e-3f) continue;
+                hi.y = std::max(hi.floor, hi.y - over * 0.5f);
+                lo.y += over * 0.5f;
+                changed = true;
+            }
+        if (!changed) break;
+    }
+    // ...and finish by raising only, which can never put a road back under
+    // the river.
+    for (int pass = 0; pass < 400; ++pass) {
+        bool changed = false;
+        for (Node& n : nodes) {
+            if (!n.moves) continue;
+            for (const Coord& d : gridmath::kNeighbours4) {
+                const Coord m = n.c + d;
+                const int j = inBounds(m) ? at[size_t(index(m))] : -1;
+                if (j < 0) continue;
+                const float least = nodes[size_t(j)].y - kMaxStep;
+                if (n.y < least - 1e-4f) { n.y = least; changed = true; }
+            }
+        }
+        if (!changed) break;
+    }
+
+    // Corners are shared, so each takes the mean of the road tiles round it.
+    // Along a straight that comes out level from kerb to kerb.
+    const int w1 = width_ + 1;
+    std::vector<uint8_t> fixed(deck_.size(), 0);
+    std::vector<Coord>   edges;
+    for (const Node& n : nodes)
+        for (int dz = 0; dz <= 1; ++dz)
+            for (int dx = 0; dx <= 1; ++dx) {
+                const int x = n.c.x + dx, z = n.c.z + dz;
+                const size_t k = size_t(z) * size_t(w1) + size_t(x);
+                if (fixed[k]) continue;
+                fixed[k] = 1;
+                float sum = 0.0f; int count = 0;
+                bool land = false, moves = false;
+                for (int tz = z - 1; tz <= z; ++tz)
+                    for (int tx = x - 1; tx <= x; ++tx) {
+                        const Coord t{tx, tz};
+                        if (!inBounds(t)) continue;
+                        const int j = at[size_t(index(t))];
+                        if (j < 0) continue;
+                        const Node& o = nodes[size_t(j)];
+                        sum += o.y; ++count;
+                        moves |= o.moves;
+                        land  |= !isBridge(t);
+                    }
+                if (!moves || count == 0) continue;
+                const float y = sum / float(count);
+                deck_[k] = y;
+                if (land) grid.setCorner(x, z, y);
+                edges.push_back({x, z});
+            }
+
+    // Batter the banks back, so a cutting is a slope and not a trench.
+    std::vector<uint8_t> near(deck_.size(), 0);
+    std::vector<Coord>   banks;
+    constexpr int kBank = 3;
+    for (const Coord& e : edges)
+        for (int z = std::max(0, e.z - kBank); z <= std::min(depth_, e.z + kBank); ++z)
+            for (int x = std::max(0, e.x - kBank); x <= std::min(width_, e.x + kBank); ++x) {
+                const size_t k = size_t(z) * size_t(w1) + size_t(x);
+                if (near[k] || fixed[k]) continue;
+                near[k] = 1;
+                bool locked = false;
+                for (int tz = z - 1; tz <= z; ++tz)
+                    for (int tx = x - 1; tx <= x; ++tx) {
+                        const Coord t{tx, tz};
+                        if (!inBounds(t)) continue;
+                        const Tile& tile = grid.at(t);
+                        locked |= tile.isOccupied() || tile.hasRoad() || tile.isWater();
+                    }
+                if (!locked) banks.push_back({x, z});
+            }
+    for (int pass = 0; pass < 8; ++pass)
+        for (const Coord& b : banks) {
+            const float mean = 0.25f * (grid.getCorner(std::max(0, b.x - 1), b.z) +
+                                        grid.getCorner(std::min(width_, b.x + 1), b.z) +
+                                        grid.getCorner(b.x, std::max(0, b.z - 1)) +
+                                        grid.getCorner(b.x, std::min(depth_, b.z + 1)));
+            grid.setCorner(b.x, b.z, lerpf(grid.getCorner(b.x, b.z), mean, 0.6f));
+        }
+
+    grid.rebuildTileHeights();
+    for (const Node& n : nodes) markDirty(n.c);
+}
+
 float RoadNetwork::surfaceY(Coord c) const {
     if (!grid_ || !inBounds(c)) return 0.0f;
     if (class_[size_t(index(c))] == RoadClass::Bridge)
-        return grid_->getWaterLevel(c.x, c.z) + 0.55f;
+        return deckYAt(c, float(c.x) + 0.5f, float(c.z) + 0.5f) + kSurfaceLift;
     return grid_->get(c.x, c.z).height + kSurfaceLift;
 }
 
@@ -225,9 +396,9 @@ float RoadNetwork::surfaceYAt(float worldX, float worldZ) const {
     if (!grid_) return 0.0f;
     const Coord c{int(std::floor(worldX)), int(std::floor(worldZ))};
 
-    // A bridge deck really is flat, so there the tile's own height is right.
+    // A bridge follows its own deck, not the riverbed.
     if (inBounds(c) && class_[size_t(index(c))] == RoadClass::Bridge)
-        return grid_->getWaterLevel(c.x, c.z) + 0.55f;
+        return deckYAt(c, worldX, worldZ) + kSurfaceLift;
 
     // Everywhere else the carriageway is draped on the heightfield, so the
     // only height that puts a vehicle on the road rather than through it is
@@ -301,7 +472,8 @@ uint8_t RoadNetwork::maskAt(Coord c) const {
 }
 
 float RoadNetwork::drapeY(float x, float z, float lift) const {
-    if (drapeFlat_ || drapeGrid_ == nullptr) return drapeFlatY_ + lift;
+    if (drapeFlat_) return deckYAt(drapeTile_, x, z) + kSurfaceLift + lift;
+    if (drapeGrid_ == nullptr) return drapeFlatY_ + lift;
     return drapeGrid_->sampleHeight(x, z) + kSurfaceLift + lift;
 }
 
@@ -543,11 +715,7 @@ void RoadNetwork::buildBend(Coord c, RoadClass rc, int d0, int d1,
 
 void RoadNetwork::buildTile(const WorldGrid& grid, Coord c, RoadClass rc,
                             uint8_t mask, float wear) {
-    // Asphalt: dark, fairly rough, but wet-looking enough at a glancing
-    // angle to catch the sky down a street.
-
-    // Asphalt: matt, but smooth enough to go glossy in the wet.
-    builder_.setSurface(surfaces::Asphalt);
+    builder_.setSurface(rc == RoadClass::Dirt ? surfaces::Ground : surfaces::Asphalt);
     float y = grid.get(c.x, c.z).height + kSurfaceLift;
 
     drapeGrid_  = &grid;
@@ -556,8 +724,9 @@ void RoadNetwork::buildTile(const WorldGrid& grid, Coord c, RoadClass rc,
 
     // Bridges sit on the water surface on piers rather than on the riverbed.
     if (rc == RoadClass::Bridge) {
-        y = grid.getWaterLevel(c.x, c.z) + 0.55f;
-        drapeFlat_  = true;      // a bridge deck really is level
+        y = surfaceY(c);
+        drapeFlat_  = true;
+        drapeTile_  = c;
         drapeFlatY_ = y;
         buildBridgeStructure(grid, c, y);
     }
@@ -655,26 +824,34 @@ void RoadNetwork::buildMarkings(Coord c, RoadClass rc, uint8_t mask,
     const bool ew = (mask & (1u << 0)) != 0 || (mask & (1u << 1)) != 0;
     const bool ns = (mask & (1u << 2)) != 0 || (mask & (1u << 3)) != 0;
 
-    if (ns && ew) {
-        // Stop lines, rather than a centre line running through a junction.
-        for (int d = 0; d < 4; ++d) {
-            if ((mask & (1u << d)) == 0) continue;
-            const Coord step = gridmath::kNeighbours4[size_t(d)];
-            const Vec3 dir{float(step.x), 0.0f, float(step.z)};
-            const Vec3 perp{-dir.z, 0.0f, dir.x};
-            const Vec3 p = centre + dir * (width * 0.46f);
-            builder_.addQuad(drape(p - perp * (width * 0.46f) - dir * 0.03f, kMarkLift),
-                             drape(p + perp * (width * 0.46f) - dir * 0.03f, kMarkLift),
-                             drape(p + perp * (width * 0.46f) + dir * 0.03f, kMarkLift),
-                             drape(p - perp * (width * 0.46f) + dir * 0.03f, kMarkLift), paint);
-        }
-        return;
+    // Nothing is painted inside a junction. Lines on all four sides of the
+    // crossing made a white box; a stop line belongs on the approach.
+    if (ns && ew) return;
+
+    auto waysAt = [&](Coord n) {
+        const uint8_t m = maskAt(n);
+        return int(m & 1u) + int((m >> 1) & 1u) + int((m >> 2) & 1u) + int((m >> 3) & 1u);
+    };
+    for (int d = 0; d < 4; ++d) {
+        const Coord step = gridmath::kNeighbours4[size_t(d)];
+        const Coord n = c + step;
+        if ((mask & (1u << d)) == 0 || waysAt(n) < 3 || isRoundabout(n)) continue;
+        if (classAt(n) == RoadClass::Dirt) continue;
+        // Across the left-hand lane only: the side traffic arrives on.
+        const Vec3 dir{float(step.x), 0.0f, float(step.z)};
+        const Vec3 left{dir.z, 0.0f, -dir.x};
+        const Vec3 p = centre + dir * 0.42f;
+        const float in = 0.07f, out = width * 0.47f;
+        addGroundQuad(drape(p + left * in  - dir * 0.03f, kMarkLift),
+                      drape(p + left * out - dir * 0.03f, kMarkLift),
+                      drape(p + left * out + dir * 0.03f, kMarkLift),
+                      drape(p + left * in  + dir * 0.03f, kMarkLift), paint);
     }
 
     // Dashed centre line along the road's axis.
     const bool alongX = ew;
-    const int dashes = rc == RoadClass::Highway ? 3 : 2;
-    const float dashLen = 0.9f / (float(dashes) * 2.0f);
+    const int dashes = rc == RoadClass::Highway ? 3 : rc == RoadClass::Avenue ? 0 : 2;
+    const float dashLen = 0.9f / (float(std::max(1, dashes)) * 2.0f);
 
     for (int i = 0; i < dashes; ++i) {
         const float offset = -0.45f + (float(i) * 2.0f + 0.5f) * dashLen;
@@ -683,10 +860,11 @@ void RoadNetwork::buildMarkings(Coord c, RoadClass rc, uint8_t mask,
                       kMarkLift, paint);
     }
 
-    // Avenues get a planted median; highways get solid edge lines.
+    // Avenues get a double solid line; highways get solid edge lines.
     if (rc == RoadClass::Avenue) {
-        addDrapedRect(centre.x, centre.z, alongX ? 1.0f : 0.14f, alongX ? 0.14f : 1.0f,
-                      kMarkLift, palette::hex("4A7A3A"));
+        for (float side : {-0.04f, 0.04f})
+            addDrapedRect(centre.x + (alongX ? 0.0f : side), centre.z + (alongX ? side : 0.0f),
+                          alongX ? 1.0f : 0.03f, alongX ? 0.03f : 1.0f, kMarkLift, paint);
     } else if (rc == RoadClass::Highway) {
         const float edge = width * 0.42f;
         const Vec3 a = centre + (alongX ? Vec3{0.0f, 0.0f,  edge} : Vec3{ edge, 0.0f, 0.0f});
@@ -716,29 +894,43 @@ void RoadNetwork::buildKerbs(Coord c, RoadClass rc, uint8_t mask,
     }
 }
 
+void RoadNetwork::addDrapedPrism(float x0, float z0, float x1, float z1, float lo, float hi,
+                                 const Color& col) {
+    const Vec3 a0{x0, drapeY(x0, z0, lo), z0}, b0{x1, drapeY(x1, z0, lo), z0};
+    const Vec3 c0{x1, drapeY(x1, z1, lo), z1}, d0{x0, drapeY(x0, z1, lo), z1};
+    const Vec3 up{0.0f, hi - lo, 0.0f};
+    const Vec3 a1 = a0 + up, b1 = b0 + up, c1 = c0 + up, d1 = d0 + up;
+    builder_.addQuad(d1, c1, b1, a1, col);
+    builder_.addQuad(a0, b0, c0, d0, col.shaded(0.7f));
+    builder_.addQuad(d0, c0, c1, d1, col);
+    builder_.addQuad(b0, a0, a1, b1, col);
+    builder_.addQuad(c0, b0, b1, c1, col.shaded(0.92f));
+    builder_.addQuad(a0, d0, d1, a1, col.shaded(0.92f));
+}
+
 void RoadNetwork::buildBridgeStructure(const WorldGrid& grid, Coord c, float deckY) {
     const float bed = grid.get(c.x, c.z).height;
     const Vec3 centre = tileCentre(c, deckY);
+    const float x = float(c.x), z = float(c.z);
 
-    builder_.addBox(centre + Vec3{0.0f, -0.09f, 0.0f}, {0.9f, 0.12f, 1.0f}, palette::Concrete);
+    builder_.pushSurface(surfaces::Matt);
+    addDrapedPrism(x, z, x + 1.0f, z + 1.0f, -0.2f, -0.02f, palette::Concrete);
 
-    // Parapets along the sides that the deck does not continue across.
-    const bool alongX = hasRoad(c + Coord{1, 0}) || hasRoad(c + Coord{-1, 0});
-    if (alongX) {
-        builder_.addBox(centre + Vec3{0.0f, 0.12f,  0.46f}, {1.0f, 0.22f, 0.07f}, palette::Concrete);
-        builder_.addBox(centre + Vec3{0.0f, 0.12f, -0.46f}, {1.0f, 0.22f, 0.07f}, palette::Concrete);
-    } else {
-        builder_.addBox(centre + Vec3{ 0.46f, 0.12f, 0.0f}, {0.07f, 0.22f, 1.0f}, palette::Concrete);
-        builder_.addBox(centre + Vec3{-0.46f, 0.12f, 0.0f}, {0.07f, 0.22f, 1.0f}, palette::Concrete);
-    }
+    // A parapet wherever the deck does not carry on into another road.
+    constexpr float t = 0.07f;
+    if (!hasRoad({c.x + 1, c.z})) addDrapedPrism(x + 1 - t, z, x + 1, z + 1, -0.02f, 0.2f, palette::Concrete);
+    if (!hasRoad({c.x - 1, c.z})) addDrapedPrism(x, z, x + t, z + 1, -0.02f, 0.2f, palette::Concrete);
+    if (!hasRoad({c.x, c.z + 1})) addDrapedPrism(x, z + 1 - t, x + 1, z + 1, -0.02f, 0.2f, palette::Concrete);
+    if (!hasRoad({c.x, c.z - 1})) addDrapedPrism(x, z, x + 1, z + t, -0.02f, 0.2f, palette::Concrete);
 
     // A pier every few tiles, down to the bed.
-    if (((c.x * 7 + c.z * 13) % 3) == 0) {
+    if (((c.x + c.z) % 3) == 0) {
         const float height = deckY - bed;
-        if (height > 0.2f)
-            builder_.addCylinder({centre.x, bed, centre.z}, 0.17f, 0.15f, height - 0.1f, 8,
+        if (height > 0.4f)
+            builder_.addCylinder({centre.x, bed, centre.z}, 0.17f, 0.15f, height - 0.2f, 10,
                                  palette::ConcreteDark, false);
     }
+    builder_.popSurface();
 }
 
 float RoadNetwork::traversalCost(Coord c, bool onFoot) const {

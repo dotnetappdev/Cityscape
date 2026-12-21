@@ -54,7 +54,8 @@ public:
 private:
     void rebuildGhost(const WorldGrid& grid, const RoadNetwork& roads,
                       const BuildingRegistry& registry, const CityState& city);
-    void applyRoadDrag(WorldGrid& grid, RoadNetwork& roads, CityState& city);
+    void applyRoadDrag(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& registry,
+                       CityState& city);
     // Clears whatever is on a tile: building, road, zoning and scenery.
     bool bulldoze(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& registry, Coord c);
 
