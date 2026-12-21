@@ -33,6 +33,8 @@ public:
 
     RoadClass classAt(Coord c) const;
     bool  hasRoad(Coord c)    const { return classAt(c) != RoadClass::None; }
+    // Which ways out this tile has, as the four-bit mask the mesh is chosen from.
+    uint8_t maskAt(Coord c) const;
     bool  isDrivable(Coord c) const;
     bool  isWalkable(Coord c) const;
     float speedLimit(Coord c) const;
@@ -85,6 +87,30 @@ private:
     }
     // An axis-aligned patch whose four corners each sit on the ground.
     void  addDrapedRect(float cx, float cz, float sx, float sz, float lift, const Color& col);
+
+    // Curves. A road that turns should turn, not step: a bend is an arc
+    // swept about the tile corner it turns around, and a junction's inner
+    // angles are rounded off the same way a real kerb return is.
+    Vec3  arcPoint(const Vec3& pivot, float angle, float radius, float lift = 0.0f) const;
+    // A quad wound so it faces the sky whichever way round the caller gave it.
+    void  addGroundQuad(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d,
+                        const Color& col);
+    void  addArcBand(const Vec3& pivot, float a0, float a1, float rIn, float rOut,
+                     float lift, const Color& col);
+    void  addArcKerb(const Vec3& pivot, float a0, float a1, float rMid, float kerbW);
+    // A kerb that follows the ground along a straight run. A flat slab on a
+    // slope is half buried at one end and hanging at the other, which is what
+    // broke the pavement into pieces.
+    void  addKerbStrip(const Vec3& from, const Vec3& to, const Vec3& inward, float kerbW);
+    // A junction's rounded corner, paved all the way in.
+    void  addPavedCorner(const Vec3& pivot, float a0, float a1, float radius);
+    // The wedge left over in a junction's corner, with its inner angle rounded.
+    void  addKerbReturn(const Vec3& corner, const Vec3& pivot, float a0, float a1,
+                        float radius, const Color& col, float lift);
+    // True when the tile is a plain bend, and the two ways out if so.
+    static bool isBend(uint8_t mask, int& d0, int& d1);
+    void  buildBend(Coord c, RoadClass rc, int d0, int d1, const Vec3& centre,
+                    float width, const Color& surface);
     void  buildBridgeStructure(const WorldGrid& grid, Coord c, float deckY);
     float neighbourSurfaceY(const WorldGrid& grid, Coord n) const;
 

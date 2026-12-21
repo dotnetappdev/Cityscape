@@ -171,6 +171,7 @@ inline constexpr Color Asphalt      = hex("3E4044");
 inline constexpr Color AsphaltWorn  = hex("4A4D52");
 inline constexpr Color RoadMarking  = hex("E4E2D6");
 inline constexpr Color Pavement     = hex("9A9A94");
+inline constexpr Color KerbFace     = hex("83837D");   // the kerb's vertical face
 inline constexpr Color Concrete     = hex("B6B4AC");
 inline constexpr Color ConcreteDark = hex("8C8A82");
 inline constexpr Color BrickRed     = hex("9E5240");

@@ -88,6 +88,45 @@ void rooftopClutter(MeshBuilder& mb, const Vec3& foot, float roofY, Rng& rng) {
 
 // --- residential ----------------------------------------------------------
 
+// A block of building with the dressing that makes it read as architecture
+// rather than as a box: a plinth standing proud at pavement level, corners
+// taken off, and a cornice oversailing the top.
+void massBlock(MeshBuilder& mb, const Vec3& base, const Vec3& size, const Color& wall,
+               bool plinth = true, bool cornice = true) {
+    const float chamfer = std::min(0.17f, std::min(size.x, size.z) * 0.13f);
+    float y = base.y;
+    float body = size.y;
+
+    if (plinth && size.y > 1.0f) {
+        const float ph = std::min(0.28f, size.y * 0.2f);
+        const Color plinth_ = palette::shade(wall, 0.18f);
+        // The ledge is a sliver seen edge-on, so it keeps the plinth's own
+        // colour. Brightened like an ordinary roof it reads as a white slab
+        // lying on the ground, which is what the mesh audit was catching.
+        mb.addChamferedBox({base.x, y, base.z}, {size.x + 0.05f, ph, size.z + 0.05f},
+                           chamfer, plinth_, palette::shade(plinth_, 0.06f));
+        y    += ph;
+        body -= ph;
+    }
+    if (cornice) body -= 0.11f;
+    body = std::max(0.12f, body);
+
+    mb.addChamferedBox({base.x, y, base.z}, {size.x, body, size.z}, chamfer, wall);
+
+    if (cornice) {
+        // The rim of the parapet, standing proud of the wall...
+        mb.addChamferedBox({base.x, y + body, base.z},
+                           {size.x + 0.09f, 0.11f, size.z + 0.09f}, chamfer,
+                           palette::tint(wall, 0.1f));
+        // ...and the roof itself set down inside it, so that seen from above
+        // a flat-roofed building reads as a roof with a wall round it rather
+        // than as a slab balanced on a box.
+        mb.addChamferedBox({base.x, y + body + 0.11f, base.z},
+                           {size.x - 0.1f, 0.014f, size.z - 0.1f}, chamfer,
+                           palette::shade(wall, 0.46f));
+    }
+}
+
 void cottage(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     const Color wall = palette::jitter(rng.chance(0.5f) ? palette::Plaster : palette::Timber, rng, 0.07f);
     const Color roof = palette::jitter(rng.chance(0.4f) ? palette::RoofThatch : palette::RoofTile, rng, 0.07f);
@@ -95,12 +134,13 @@ void cottage(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     const float h = rng.range(0.85f, 1.05f);
     const Vec3 body{foot.x * 0.86f, 0.0f, foot.z * 0.86f};
 
-    mb.addGroundedBox(Vec3{}, {body.x, h, body.z}, wall);
+    massBlock(mb, Vec3{}, {body.x, h, body.z}, wall);
     mb.addGableRoof({0.0f, h, 0.0f}, body, rng.range(0.5f, 0.75f), roof, foot.x >= foot.z);
     door(mb, body, palette::shade(palette::Timber, 0.3f));
     windowBand(mb, body, h * 0.55f, 0.3f, palette::GlassDay, 0.8f);
     chimney(mb, foot, h, rng, palette::BrickRed);
 }
+
 
 void house(MeshBuilder& mb, const Vec3& foot, const BuildingDef& def, Rng& rng) {
     const int floors = std::max(1, def.floors);
@@ -111,14 +151,14 @@ void house(MeshBuilder& mb, const Vec3& foot, const BuildingDef& def, Rng& rng) 
 
     const float h = float(floors) * kFloor;
     const Vec3 body{foot.x * 0.88f, 0.0f, foot.z * 0.88f};
-    mb.addGroundedBox(Vec3{}, {body.x, h, body.z}, wall);
+    massBlock(mb, Vec3{}, {body.x, h, body.z}, wall);
 
     // A small porch or side wing breaks up the box.
     if (rng.chance(0.55f)) {
         const float wingX = foot.x * rng.range(0.3f, 0.45f);
         const float wingZ = foot.z * rng.range(0.3f, 0.45f);
         const Vec3 p{foot.x * 0.3f * rng.sign(), 0.0f, foot.z * 0.3f * rng.sign()};
-        mb.addGroundedBox(p, {wingX, h * 0.72f, wingZ}, palette::shade(wall, 0.06f));
+        massBlock(mb, p, {wingX, h * 0.72f, wingZ}, palette::shade(wall, 0.06f), false, true);
         mb.addGableRoof(p + Vec3{0.0f, h * 0.72f, 0.0f}, {wingX, 0.0f, wingZ},
                         0.38f, roof, wingX >= wingZ);
     }
@@ -146,7 +186,7 @@ void townhouse(MeshBuilder& mb, const Vec3& foot, const BuildingDef& def, Rng& r
         const Color wall = palette::jitter(pick(rng, wallOptions), rng, 0.05f);
         const float unitH = h + rng.range(-0.12f, 0.12f);
 
-        mb.addGroundedBox({x, 0.0f, 0.0f}, {unitW * 0.96f, unitH, foot.z * 0.9f}, wall);
+        massBlock(mb, {x, 0.0f, 0.0f}, {unitW * 0.96f, unitH, foot.z * 0.9f}, wall, true, false);
         mb.addBox({x, unitH + 0.07f, 0.0f}, {unitW, 0.14f, foot.z * 0.94f}, palette::RoofSlate);
 
         for (int f = 0; f < floors; ++f) {
@@ -171,11 +211,12 @@ void apartmentBlock(MeshBuilder& mb, const Vec3& foot, const BuildingDef& def, R
     const Vec3 body{foot.x * 0.92f, 0.0f, foot.z * 0.92f};
 
     // Stepped massing: a taller core with a lower wing.
-    mb.addGroundedBox(Vec3{}, {body.x, h, body.z}, wall);
+    massBlock(mb, Vec3{}, {body.x, h, body.z}, wall);
     if (rng.chance(0.6f) && floors > 4) {
         const float coreH = h * rng.range(1.1f, 1.35f);
-        mb.addGroundedBox({foot.x * 0.18f, 0.0f, 0.0f},
-                          {foot.x * 0.45f, coreH, foot.z * 0.6f}, palette::shade(wall, 0.06f));
+        massBlock(mb, {foot.x * 0.18f, 0.0f, 0.0f},
+                  {foot.x * 0.45f, coreH, foot.z * 0.6f}, palette::shade(wall, 0.06f),
+                  false, true);
         rooftopClutter(mb, foot * 0.5f, coreH, rng);
     }
 
@@ -210,7 +251,7 @@ void tower(MeshBuilder& mb, const Vec3& foot, const BuildingDef& def, Rng& rng) 
     for (int s = 0; s < sections; ++s) {
         const float sectionH = h / float(sections) * rng.range(0.85f, 1.15f);
         const Vec3 size{foot.x * 0.9f * shrink, sectionH, foot.z * 0.9f * shrink};
-        mb.addGroundedBox({0.0f, y, 0.0f}, size, frame);
+        massBlock(mb, {0.0f, y, 0.0f}, size, frame, s == 0, true);
 
         const int bands = std::max(1, int(sectionH / kFloor + 0.5f));
         for (int f = 0; f < bands; ++f)
@@ -236,7 +277,7 @@ void shop(MeshBuilder& mb, const Vec3& foot, const BuildingDef& def, Rng& rng) {
     const Color awning = palette::jitter(pick(rng, palette::CarBodies), rng, 0.1f);
     const Vec3 body{foot.x * 0.92f, 0.0f, foot.z * 0.92f};
 
-    mb.addGroundedBox(Vec3{}, {body.x, h, body.z}, wall);
+    massBlock(mb, Vec3{}, {body.x, h, body.z}, wall);
 
     // Full-height shopfront glazing at street level.
     mb.pushMatrix();
@@ -287,7 +328,7 @@ void officeBlock(MeshBuilder& mb, const Vec3& foot, const BuildingDef& def, Rng&
     const Color frame = palette::jitter(palette::ConcreteDark, rng, 0.05f);
     const Color glass = palette::jitter(palette::GlassDay, rng, 0.07f);
 
-    mb.addGroundedBox(Vec3{}, {foot.x * 0.9f, h, foot.z * 0.9f}, frame);
+    massBlock(mb, Vec3{}, {foot.x * 0.9f, h, foot.z * 0.9f}, frame);
 
     // Continuous ribbon glazing reads as "office" instantly.
     for (int f = 0; f < floors; ++f) {
@@ -381,7 +422,7 @@ void barn(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     const float h = rng.range(1.1f, 1.45f);
     const Vec3 body{foot.x * 0.9f, 0.0f, foot.z * 0.9f};
 
-    mb.addGroundedBox(Vec3{}, {body.x, h, body.z}, wall);
+    massBlock(mb, Vec3{}, {body.x, h, body.z}, wall);
 
     // Gambrel roof: a shallow lower pitch and a steeper upper one, which is
     // the classic barn silhouette.
@@ -417,7 +458,7 @@ void farmhouse(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     const float h = rng.range(1.0f, 1.25f);
     const Vec3 body{foot.x * 0.8f, 0.0f, foot.z * 0.8f};
 
-    mb.addGroundedBox(Vec3{}, {body.x, h, body.z}, wall);
+    massBlock(mb, Vec3{}, {body.x, h, body.z}, wall);
     mb.addGableRoof({0.0f, h, 0.0f}, body, 0.62f, roof, foot.x >= foot.z, 0.12f);
 
     // Lean-to porch along the front.
@@ -844,7 +885,7 @@ void hospital(MeshBuilder& mb, const Vec3& foot, const BuildingDef& def, Rng& rn
     const Color wall = palette::hex("E8EDF0");
     const Vec3 body{foot.x * 0.9f, 0.0f, foot.z * 0.68f};
 
-    mb.addGroundedBox(Vec3{}, {body.x, h, body.z}, wall);
+    massBlock(mb, Vec3{}, {body.x, h, body.z}, wall);
     // Lower wing.
     mb.addGroundedBox({0.0f, 0.0f, foot.z * 0.36f},
                       {foot.x * 0.6f, h * 0.45f, foot.z * 0.3f}, palette::shade(wall, 0.06f));
@@ -877,7 +918,7 @@ void policeStation(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     const Color wall = palette::jitter(palette::hex("5A6472"), rng, 0.04f);
     const Vec3 body{foot.x * 0.88f, 0.0f, foot.z * 0.84f};
 
-    mb.addGroundedBox(Vec3{}, {body.x, h, body.z}, wall);
+    massBlock(mb, Vec3{}, {body.x, h, body.z}, wall);
     mb.addBox({0.0f, h + 0.06f, 0.0f}, {foot.x * 0.92f, 0.12f, foot.z * 0.88f},
               palette::ConcreteDark);
     windowBand(mb, body, 0.7f, 0.36f, palette::GlassDay, 1.0f);

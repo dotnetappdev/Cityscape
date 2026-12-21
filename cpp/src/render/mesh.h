@@ -103,6 +103,13 @@ public:
     void addGroundedBox(const Vec3& baseCentre, const Vec3& size, const Color& wall,
                         std::optional<Color> top = std::nullopt);
 
+    // A box with its vertical corners cut off, positioned like addGroundedBox.
+    // Four right-angled corners on every mass is what makes a town of boxes
+    // look like a town of boxes; taking a slice off each one reads as
+    // architecture at almost no cost.
+    void addChamferedBox(const Vec3& baseCentre, const Vec3& size, float chamfer,
+                         const Color& wall, std::optional<Color> top = std::nullopt);
+
     void addGableRoof(const Vec3& baseCentre, const Vec3& footprint, float height,
                       const Color& color, bool ridgeAlongZ = true, float overhang = 0.08f);
     void addHipRoof(const Vec3& baseCentre, const Vec3& footprint, float height,

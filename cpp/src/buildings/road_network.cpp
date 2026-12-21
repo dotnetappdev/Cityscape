@@ -9,13 +9,16 @@ namespace {
 
 float surfaceWidth(RoadClass rc) {
     switch (rc) {
-        case RoadClass::Footpath: return 0.40f;
-        case RoadClass::Dirt:     return 0.68f;
-        case RoadClass::Street:   return 0.80f;
-        case RoadClass::Avenue:   return 0.94f;
-        case RoadClass::Highway:  return 1.00f;
-        case RoadClass::Bridge:   return 0.80f;
-        default:                  return 0.80f;
+        // Narrow enough that the pavement either side is a real feature.
+        // At 0.80 a street left a tenth of a tile of kerb and junctions read
+        // as bare corners.
+        case RoadClass::Footpath: return 0.34f;
+        case RoadClass::Dirt:     return 0.58f;
+        case RoadClass::Street:   return 0.62f;
+        case RoadClass::Avenue:   return 0.78f;
+        case RoadClass::Highway:  return 0.92f;
+        case RoadClass::Bridge:   return 0.70f;
+        default:                  return 0.62f;
     }
 }
 
@@ -250,6 +253,11 @@ void RoadNetwork::rebuildChunk(const WorldGrid& grid, int chunkIndex) {
     builder_.toMesh(chunks_[size_t(chunkIndex)]);
 }
 
+uint8_t RoadNetwork::maskAt(Coord c) const {
+    if (!inBounds(c)) return 0;
+    return mask_[size_t(index(c))];
+}
+
 float RoadNetwork::drapeY(float x, float z, float lift) const {
     if (drapeFlat_ || drapeGrid_ == nullptr) return drapeFlatY_ + lift;
     return drapeGrid_->sampleHeight(x, z) + kSurfaceLift + lift;
@@ -262,6 +270,174 @@ void RoadNetwork::addDrapedRect(float cx, float cz, float sx, float sz, float li
                      {cx - hx, drapeY(cx - hx, cz + hz, lift), cz + hz},
                      {cx + hx, drapeY(cx + hx, cz + hz, lift), cz + hz},
                      {cx + hx, drapeY(cx + hx, cz - hz, lift), cz - hz}, col);
+}
+
+
+namespace {
+// Enough to read as a curve at the scale a city is viewed from, and cheap
+// enough to put on every bend in a large town.
+constexpr int   kArcSegments = 7;
+constexpr float kKerbHeight  = 0.07f;
+}  // namespace
+
+Vec3 RoadNetwork::arcPoint(const Vec3& pivot, float angle, float radius, float lift) const {
+    const float x = pivot.x + std::cos(angle) * radius;
+    const float z = pivot.z + std::sin(angle) * radius;
+    return {x, drapeY(x, z, lift), z};
+}
+
+void RoadNetwork::addGroundQuad(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d,
+                                const Color& col) {
+    // Walking an arc one way or the other flips the winding, and a
+    // backface-culled road surface is a hole in the map. Decide from the
+    // geometry rather than trusting the caller.
+    const float turn = (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+    if (turn <= 0.0f) builder_.addQuad(a, b, c, d, col);
+    else              builder_.addQuad(d, c, b, a, col);
+}
+
+void RoadNetwork::addArcBand(const Vec3& pivot, float a0, float a1, float rIn, float rOut,
+                             float lift, const Color& col) {
+    if (rOut <= rIn) return;
+    for (int i = 0; i < kArcSegments; ++i) {
+        const float b0 = lerpf(a0, a1, float(i) / kArcSegments);
+        const float b1 = lerpf(a0, a1, float(i + 1) / kArcSegments);
+        addGroundQuad(arcPoint(pivot, b0, rIn, lift), arcPoint(pivot, b0, rOut, lift),
+                      arcPoint(pivot, b1, rOut, lift), arcPoint(pivot, b1, rIn, lift), col);
+    }
+}
+
+void RoadNetwork::addArcKerb(const Vec3& pivot, float a0, float a1, float rMid, float kerbW) {
+    if (rMid <= 0.01f || kerbW <= 0.02f) return;
+    const float rIn = std::max(0.0f, rMid - kerbW * 0.5f), rOut = rMid + kerbW * 0.5f;
+
+    // The top of the kerb, draped like the road beside it.
+    addArcBand(pivot, a0, a1, rIn, rOut, kKerbHeight, palette::Pavement);
+
+    // Its faces. Wound both ways: which one the road is on depends on whether
+    // this is the inside or the outside of the turn.
+    for (int i = 0; i < kArcSegments; ++i) {
+        const float b0 = lerpf(a0, a1, float(i) / kArcSegments);
+        const float b1 = lerpf(a0, a1, float(i + 1) / kArcSegments);
+        for (float r : {rIn, rOut}) {
+            if (r <= 0.01f) continue;
+            const Vec3 p0 = arcPoint(pivot, b0, r), p1 = arcPoint(pivot, b1, r);
+            const Vec3 q0 = arcPoint(pivot, b0, r, kKerbHeight);
+            const Vec3 q1 = arcPoint(pivot, b1, r, kKerbHeight);
+            builder_.addQuad(p0, p1, q1, q0, palette::KerbFace);
+            builder_.addQuad(q0, q1, p1, p0, palette::KerbFace);
+        }
+    }
+}
+
+void RoadNetwork::addPavedCorner(const Vec3& pivot, float a0, float a1, float radius) {
+    if (radius <= 0.01f) return;
+    // Fill the whole rounded corner with pavement, then skirt it, so no
+    // slivers of grass survive between the kerbstones.
+    addKerbReturn(pivot, pivot, a0, a1, radius, palette::Pavement, kKerbHeight);
+    for (int i = 0; i < kArcSegments; ++i) {
+        const float b0 = lerpf(a0, a1, float(i) / kArcSegments);
+        const float b1 = lerpf(a0, a1, float(i + 1) / kArcSegments);
+        const Vec3 p0 = arcPoint(pivot, b0, radius), p1 = arcPoint(pivot, b1, radius);
+        const Vec3 q0 = arcPoint(pivot, b0, radius, kKerbHeight);
+        const Vec3 q1 = arcPoint(pivot, b1, radius, kKerbHeight);
+        builder_.addQuad(p0, p1, q1, q0, palette::KerbFace);
+        builder_.addQuad(q0, q1, p1, p0, palette::KerbFace);
+    }
+}
+
+void RoadNetwork::addKerbStrip(const Vec3& from, const Vec3& to, const Vec3& inward,
+                               float kerbW) {
+    if (kerbW <= 0.02f) return;
+    constexpr int kSteps = 4;
+    const Vec3 half = inward * (kerbW * 0.5f);
+
+    auto at = [&](float t, float side, float lift) {
+        const float x = lerpf(from.x, to.x, t) + half.x * side;
+        const float z = lerpf(from.z, to.z, t) + half.z * side;
+        return Vec3{x, drapeY(x, z, lift), z};
+    };
+
+    for (int i = 0; i < kSteps; ++i) {
+        const float t0 = float(i) / kSteps, t1 = float(i + 1) / kSteps;
+        // The top of the kerb.
+        addGroundQuad(at(t0, -1.0f, kKerbHeight), at(t0, 1.0f, kKerbHeight),
+                      at(t1, 1.0f, kKerbHeight), at(t1, -1.0f, kKerbHeight), palette::Pavement);
+        // The face the road sees. Both windings, because which way round it
+        // ends up depends on which edge of the tile this run is on.
+        const Vec3 a = at(t0, 1.0f, 0.0f), b = at(t1, 1.0f, 0.0f);
+        const Vec3 c = at(t1, 1.0f, kKerbHeight), d = at(t0, 1.0f, kKerbHeight);
+        builder_.addQuad(a, b, c, d, palette::KerbFace);
+        builder_.addQuad(d, c, b, a, palette::KerbFace);
+    }
+}
+
+void RoadNetwork::addKerbReturn(const Vec3& corner, const Vec3& pivot, float a0, float a1,
+                                float radius, const Color& col, float lift) {
+    // Fan from the inside corner out to the arc, so the notch between two
+    // arms of a junction is filled except for the rounded bit by the kerb.
+    if (radius <= 0.01f) return;
+    const Vec3 inner{corner.x, drapeY(corner.x, corner.z, lift), corner.z};
+    for (int i = 0; i < kArcSegments; ++i) {
+        const Vec3 p0 = arcPoint(pivot, lerpf(a0, a1, float(i) / kArcSegments), radius, lift);
+        const Vec3 p1 = arcPoint(pivot, lerpf(a0, a1, float(i + 1) / kArcSegments), radius, lift);
+        const float turn = (p0.x - inner.x) * (p1.z - inner.z) -
+                           (p0.z - inner.z) * (p1.x - inner.x);
+        if (turn <= 0.0f) builder_.addTriangle(inner, p0, p1, col);
+        else              builder_.addTriangle(inner, p1, p0, col);
+    }
+}
+
+bool RoadNetwork::isBend(uint8_t mask, int& d0, int& d1) {
+    int found[4]; int n = 0;
+    for (int d = 0; d < 4; ++d)
+        if ((mask & (1u << d)) != 0 && n < 4) found[n++] = d;
+    if (n != 2) return false;
+    const Coord a = gridmath::kNeighbours4[size_t(found[0])];
+    const Coord b = gridmath::kNeighbours4[size_t(found[1])];
+    if (a.x * b.x + a.z * b.z != 0) return false;   // straight through, not a bend
+    d0 = found[0];
+    d1 = found[1];
+    return true;
+}
+
+void RoadNetwork::buildBend(Coord c, RoadClass rc, int d0, int d1,
+                            const Vec3& centre, float width, const Color& surface) {
+    (void)c;
+    const Coord s0 = gridmath::kNeighbours4[size_t(d0)];
+    const Coord s1 = gridmath::kNeighbours4[size_t(d1)];
+    const Vec3 u{float(s0.x), 0.0f, float(s0.z)};
+    const Vec3 v{float(s1.x), 0.0f, float(s1.z)};
+
+    // The road turns about the tile corner between the two ways out, so the
+    // centre line is a quarter circle of radius half a tile. Entering and
+    // leaving at the edge midpoints, it meets its neighbours exactly.
+    const Vec3 pivot = centre + (u + v) * 0.5f;
+    const float a0 = std::atan2(-u.z, -u.x);
+    float a1 = std::atan2(-v.z, -v.x);
+    while (a1 - a0 >  kPi) a1 -= kTwoPi;
+    while (a1 - a0 < -kPi) a1 += kTwoPi;
+
+    const float half = width * 0.5f;
+    const float rIn  = std::max(0.0f, 0.5f - half);
+    const float rOut = 0.5f + half;
+
+    addArcBand(pivot, a0, a1, rIn, rOut, 0.0f, surface);
+
+    // Lane markings follow the curve rather than cutting the corner.
+    if (rc != RoadClass::Footpath && rc != RoadClass::Dirt) {
+        for (int i = 0; i < 3; ++i) {
+            const float t0 = (float(i) + 0.18f) / 3.0f, t1 = (float(i) + 0.82f) / 3.0f;
+            addArcBand(pivot, lerpf(a0, a1, t0), lerpf(a0, a1, t1), 0.475f, 0.525f, 0.012f,
+                       palette::RoadMarking);
+        }
+    }
+
+    if (rc != RoadClass::Dirt && rc != RoadClass::Footpath && rc != RoadClass::Highway) {
+        const float kerbW = (1.0f - width) * 0.5f;
+        addArcKerb(pivot, a0, a1, rOut + kerbW * 0.5f, kerbW);
+        if (rIn > kerbW * 0.5f) addArcKerb(pivot, a0, a1, rIn - kerbW * 0.5f, kerbW);
+    }
 }
 
 void RoadNetwork::buildTile(const WorldGrid& grid, Coord c, RoadClass rc,
@@ -283,6 +459,13 @@ void RoadNetwork::buildTile(const WorldGrid& grid, Coord c, RoadClass rc,
     const Vec3 centre = tileCentre(c, y);
     const Color surface = surfaceColor(rc, wear);
     const float width = surfaceWidth(rc);
+
+    // A bend is a curve, not two arms meeting at a right angle.
+    int bendA = 0, bendB = 0;
+    if (isBend(mask, bendA, bendB) && rc != RoadClass::Bridge) {
+        buildBend(c, rc, bendA, bendB, centre, width, surface);
+        return;
+    }
 
     // The carriageway: a central patch, plus an arm reaching towards each
     // connected neighbour. That is what turns a dragged line into junctions.
@@ -306,6 +489,35 @@ void RoadNetwork::buildTile(const WorldGrid& grid, Coord c, RoadClass rc,
                          drape(outer + perp * half), drape(outer - perp * half), surface);
     }
 
+    // Round off the inside angle wherever two arms meet, the way a kerb
+    // return does, instead of leaving a square notch at every junction.
+    const float half = width * 0.5f;
+    const float ret  = 0.5f - half;
+    if (ret > 0.02f) {
+        for (int d = 0; d < 4; ++d)
+        for (int e = d + 1; e < 4; ++e) {
+            if ((mask & (1u << d)) == 0 || (mask & (1u << e)) == 0) continue;
+            const Coord sa = gridmath::kNeighbours4[size_t(d)];
+            const Coord sb = gridmath::kNeighbours4[size_t(e)];
+            const Vec3 u{float(sa.x), 0.0f, float(sa.z)};
+            const Vec3 v{float(sb.x), 0.0f, float(sb.z)};
+            if (std::fabs(u.x * v.x + u.z * v.z) > 0.5f) continue;   // opposite, no corner
+
+            const Vec3 pivot = centre + (u + v) * 0.5f;
+            const Vec3 inner = centre + u * half + v * half;
+            const float b0 = std::atan2(-u.z, -u.x);
+            float b1 = std::atan2(-v.z, -v.x);
+            while (b1 - b0 >  kPi) b1 -= kTwoPi;
+            while (b1 - b0 < -kPi) b1 += kTwoPi;
+
+            addKerbReturn(inner, pivot, b0, b1, ret, surface, 0.0f);
+            if (rc != RoadClass::Dirt && rc != RoadClass::Footpath &&
+                rc != RoadClass::Highway) {
+                addPavedCorner(pivot, b0, b1, ret);
+            }
+        }
+    }
+
     buildMarkings(c, rc, mask, centre, width);
     buildKerbs(c, rc, mask, centre, width, y);
 }
@@ -318,8 +530,11 @@ void RoadNetwork::buildMarkings(Coord c, RoadClass rc, uint8_t mask,
     constexpr float kMarkLift = 0.012f;
     const Color paint = palette::RoadMarking;
 
-    const bool ns = (mask & (1u << 1)) != 0 || (mask & (1u << 3)) != 0;
-    const bool ew = (mask & (1u << 0)) != 0 || (mask & (1u << 2)) != 0;
+    // The neighbour order is east, west, then +z, -z, so the two axes are
+    // bits 0|1 and bits 2|3. Pairing them any other way makes every straight
+    // tile think it is a junction and paint stop lines across itself.
+    const bool ew = (mask & (1u << 0)) != 0 || (mask & (1u << 1)) != 0;
+    const bool ns = (mask & (1u << 2)) != 0 || (mask & (1u << 3)) != 0;
 
     if (ns && ew) {
         // Stop lines, rather than a centre line running through a junction.
@@ -375,12 +590,10 @@ void RoadNetwork::buildKerbs(Coord c, RoadClass rc, uint8_t mask,
         if ((mask & (1u << d)) != 0) continue;   // road this way, so no kerb
         const Coord step = gridmath::kNeighbours4[size_t(d)];
         const Vec3 dir{float(step.x), 0.0f, float(step.z)};
-        const Vec3 pos = centre + dir * (half + kerbW * 0.5f);
-
-        builder_.addGroundedBox({pos.x, drapeY(pos.x, pos.z) - 0.02f, pos.z},
-                                {std::fabs(dir.x) > 0.5f ? kerbW : 1.0f, 0.07f,
-                                 std::fabs(dir.z) > 0.5f ? kerbW : 1.0f},
-                                palette::Pavement);
+        const Vec3 along{-dir.z, 0.0f, dir.x};
+        const Vec3 line = centre + dir * (half + kerbW * 0.5f);
+        // Run the full width of the tile so it meets its neighbours' kerbs.
+        addKerbStrip(line - along * 0.5f, line + along * 0.5f, dir * -1.0f, kerbW);
     }
 }
 

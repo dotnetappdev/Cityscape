@@ -191,6 +191,48 @@ void MeshBuilder::addGroundedBox(const Vec3& baseCentre, const Vec3& size, const
     addBox({baseCentre.x, baseCentre.y + size.y * 0.5f, baseCentre.z}, size, wall, top);
 }
 
+void MeshBuilder::addChamferedBox(const Vec3& baseCentre, const Vec3& size, float chamfer,
+                                  const Color& wall, std::optional<Color> top) {
+    const float hx = size.x * 0.5f, hz = size.z * 0.5f;
+    const float c = std::min(chamfer, std::min(hx, hz) * 0.5f);
+    if (c <= 0.002f || size.y <= 0.0f) {
+        addGroundedBox(baseCentre, size, wall, top);
+        return;
+    }
+
+    const float y0 = baseCentre.y, y1 = baseCentre.y + size.y;
+    const float cx = baseCentre.x, cz = baseCentre.z;
+
+    // Walked in the same direction as addBox's faces, so each wall ends up
+    // wound counter-clockwise seen from outside and keeps its outward normal.
+    const float ox[8] = {-hx + c,  hx - c,  hx,      hx,     hx - c, -hx + c, -hx,     -hx};
+    const float oz[8] = { hz,      hz,      hz - c, -hz + c, -hz,    -hz,     -hz + c,  hz - c};
+
+    for (int i = 0; i < 8; ++i) {
+        const int j = (i + 1) % 8;
+        const float ax = cx + ox[i], az = cz + oz[i];
+        const float bx = cx + ox[j], bz = cz + oz[j];
+        if (std::fabs(ax - bx) < 1e-5f && std::fabs(az - bz) < 1e-5f) continue;
+
+        // Face the light the way a box does, so a chamfered wall sits beside
+        // a plain one without a seam in the shading.
+        const float dx = bx - ax, dz = bz - az;
+        const float len = std::sqrt(dx * dx + dz * dz);
+        const float nx = len > 0.0f ? -dz / len : 0.0f;
+        const float nz = len > 0.0f ?  dx / len : 0.0f;
+        const float lit = 0.955f - nx * 0.055f + nz * 0.045f;
+
+        addQuad({ax, y0, az}, {bx, y0, bz}, {bx, y1, bz}, {ax, y1, az}, wall.shaded(lit));
+    }
+
+    const Color topColor = top.value_or(wall.shaded(1.12f));
+    for (int i = 0; i < 8; ++i) {
+        const int j = (i + 1) % 8;
+        addTriangle({cx, y1, cz}, {cx + ox[i], y1, cz + oz[i]}, {cx + ox[j], y1, cz + oz[j]},
+                    topColor);
+    }
+}
+
 void MeshBuilder::addGableRoof(const Vec3& baseCentre, const Vec3& footprint, float height,
                                const Color& color, bool ridgeAlongZ, float overhang) {
     const float hx = footprint.x * 0.5f + overhang;

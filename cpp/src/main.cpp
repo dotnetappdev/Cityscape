@@ -81,6 +81,7 @@ int main(int argc, char** argv) {
     int inspectX = -1, inspectZ = -1, inspectR = 6;
     int forcedMouseX = -1, forcedMouseY = -1;
     bool demoTown = false;
+    bool roadMap = false;
     // Bit 0 ground, 1 roads, 2 buildings, 3 scenery, 4 water, 5 agents, 6 UI.
     int layers = 0x7F;   // bit 5 agents, bit 6 interface
 
@@ -104,6 +105,7 @@ int main(int argc, char** argv) {
         }
         else if (!std::strcmp(a, "--showcase") && i + 1 < argc) showcaseName = argv[++i];
         else if (!std::strcmp(a, "--town")) demoTown = true;
+        else if (!std::strcmp(a, "--roadmap")) roadMap = true;
         else if (!std::strcmp(a, "--tool") && i + 1 < argc) forcedTool = argv[++i];
         else if (!std::strcmp(a, "--simtest") && i + 1 < argc) simTestDays = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--warmup")  && i + 1 < argc) warmupDays  = std::atoi(argv[++i]);
@@ -261,6 +263,20 @@ int main(int argc, char** argv) {
                         if (sim.farms().isSown({x + dx, z + dz})) ++n;
                 if (n > bestDensity) { bestDensity = n; heart = {x, z}; }
             }
+        if (roadMap) {
+            // An ASCII map of the connection masks, because guessing what a
+            // road tile thinks it is from a screenshot does not work.
+            const int cx = 155, cz = 99;
+            for (int z = cz - 6; z <= cz + 6; ++z) {
+                for (int x = cx - 10; x <= cx + 10; ++x) {
+                    if (roads.classAt({x, z}) == RoadClass::None) { std::printf("."); continue; }
+                    const uint8_t m = roads.maskAt({x, z});
+                    const char* kClass = " fdSAHB";
+                    std::printf("%c%X", kClass[int(roads.classAt({x, z}))], unsigned(m));
+                }
+                std::printf("\n");
+            }
+        }
         std::printf("fields   : %d tiles sown", sownTiles);
         if (heart.valid())
             std::printf(", thickest at (%d,%d)", heart.x, heart.z);
