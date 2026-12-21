@@ -35,6 +35,11 @@ public:
     bool  hasRoad(Coord c)    const { return classAt(c) != RoadClass::None; }
     // Which ways out this tile has, as the four-bit mask the mesh is chosen from.
     uint8_t maskAt(Coord c) const;
+
+    // True where four ways meet on a road big enough to be worth islanding.
+    // Traffic circulates round these instead of stopping at lights, so the
+    // agents need to know as well as the mesh builder.
+    bool isRoundabout(Coord c) const;
     bool  isDrivable(Coord c) const;
     bool  isWalkable(Coord c) const;
     float speedLimit(Coord c) const;
@@ -102,6 +107,8 @@ private:
     // slope is half buried at one end and hanging at the other, which is what
     // broke the pavement into pieces.
     void  addKerbStrip(const Vec3& from, const Vec3& to, const Vec3& inward, float kerbW);
+    // The island in the middle of a roundabout, kerbed and planted.
+    void  addRoundaboutIsland(const Vec3& centre, float radius);
     // A signal head on a pole, facing the given heading in degrees.
     void  addTrafficSignal(const Vec3& pos, float facing);
     // A junction's rounded corner, paved all the way in.

@@ -297,7 +297,9 @@ int main(int argc, char** argv) {
                     if (roads.classAt({x, z}) == RoadClass::None) { std::printf("."); continue; }
                     const uint8_t m = roads.maskAt({x, z});
                     const char* kClass = " fdSAHB";
-                    std::printf("%c%X", kClass[int(roads.classAt({x, z}))], unsigned(m));
+                    std::printf("%c%s", kClass[int(roads.classAt({x, z}))],
+                                roads.isRoundabout({x, z}) ? "@" :
+                                (m == 0xF ? "+" : "-"));
                 }
                 std::printf("\n");
             }

@@ -158,8 +158,15 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
         const Vec3 forward = (b - a).normalised();
         const Vec3 right{forward.z, 0.0f, -forward.x};
 
-        // Advance along the current segment.
-        const Vec3 target = b + right * agent.laneOffset;
+        // Advance along the current segment. On a roundabout the lane swings
+        // wide, which carries traffic round the outside of the island instead
+        // of straight over the top of it.
+        float lane = agent.laneOffset;
+        if (roads.isRoundabout(next) || roads.isRoundabout(current)) {
+            const float wide = 0.31f;
+            lane = lane < 0.0f ? std::min(lane, -wide) : std::max(lane, wide);
+        }
+        const Vec3 target = b + right * lane;
         Vec3 flat{agent.position.x, 0.0f, agent.position.z};
         const Vec3 toTarget = target - flat;
         const float distance = toTarget.length();

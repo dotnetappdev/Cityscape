@@ -253,6 +253,24 @@ void RoadNetwork::rebuildChunk(const WorldGrid& grid, int chunkIndex) {
     builder_.toMesh(chunks_[size_t(chunkIndex)]);
 }
 
+bool RoadNetwork::isRoundabout(Coord c) const {
+    if (!inBounds(c)) return false;
+    const RoadClass rc = classAt(c);
+    if (rc != RoadClass::Street && rc != RoadClass::Avenue) return false;
+
+    const uint8_t m = mask_[size_t(index(c))];
+    int ways = 0;
+    for (int d = 0; d < 4; ++d) ways += (m & (1u << d)) != 0 ? 1 : 0;
+    if (ways < 4) return false;
+
+    // Every crossroads would be too many. Avenues always get one, because
+    // that is where the traffic is; streets get roughly one in three, picked
+    // from the position so the answer never changes under the same map.
+    if (rc == RoadClass::Avenue) return true;
+    const uint32_t h = (uint32_t(c.x) * 2654435761u) ^ (uint32_t(c.z) * 2246822519u);
+    return ((h >> 11) % 3u) == 0u;
+}
+
 uint8_t RoadNetwork::maskAt(Coord c) const {
     if (!inBounds(c)) return 0;
     return mask_[size_t(index(c))];
@@ -278,6 +296,8 @@ namespace {
 // enough to put on every bend in a large town.
 constexpr int   kArcSegments = 7;
 constexpr float kKerbHeight  = 0.07f;
+// Small enough that traffic swinging wide round it still clears the kerb.
+constexpr float kRoundaboutRadius = 0.17f;
 }  // namespace
 
 Vec3 RoadNetwork::arcPoint(const Vec3& pivot, float angle, float radius, float lift) const {
@@ -327,6 +347,36 @@ void RoadNetwork::addArcKerb(const Vec3& pivot, float a0, float a1, float rMid, 
             builder_.addQuad(p0, p1, q1, q0, palette::KerbFace);
             builder_.addQuad(q0, q1, p1, p0, palette::KerbFace);
         }
+    }
+}
+
+void RoadNetwork::addRoundaboutIsland(const Vec3& centre, float radius) {
+    const float ground = drapeY(centre.x, centre.z);
+
+    builder_.pushMatrix();
+    builder_.translate(centre.x, ground, centre.z);
+
+    // A kerbed ring standing proud, filled with grass, with something
+    // planted in it to break the skyline of the junction.
+    builder_.addCylinder(Vec3{}, radius, radius * 0.95f, kKerbHeight + 0.045f, 14,
+                         palette::tint(palette::Pavement, 0.14f), false);
+    builder_.addCylinder({0.0f, kKerbHeight + 0.028f, 0.0f}, radius * 0.86f, radius * 0.86f,
+                         0.016f, 14, palette::hex("6FA050"), true);
+    builder_.addCylinder({0.0f, kKerbHeight + 0.04f, 0.0f}, 0.024f, 0.019f, 0.17f, 5,
+                         palette::hex("5A4632"), false);
+    builder_.addFacetedSphere({0.0f, kKerbHeight + 0.3f, 0.0f}, {0.14f, 0.17f, 0.14f}, 2, 6,
+                              palette::hex("3E6B37"));
+    builder_.popMatrix();
+
+    // The give-way ring, in world space. Built under the transform above it
+    // came out facing the wrong way round half the circle and vanished.
+    const float rIn = radius + 0.055f, rOut = radius + 0.095f;
+    for (int i = 0; i < 14; ++i) {
+        const float a0 = float(i) / 14.0f * kTwoPi;
+        const float a1 = a0 + kTwoPi / 14.0f * 0.58f;
+        addGroundQuad(arcPoint(centre, a0, rIn,  0.013f), arcPoint(centre, a0, rOut, 0.013f),
+                      arcPoint(centre, a1, rOut, 0.013f), arcPoint(centre, a1, rIn,  0.013f),
+                      palette::RoadMarking);
     }
 }
 
@@ -523,8 +573,10 @@ void RoadNetwork::buildTile(const WorldGrid& grid, Coord c, RoadClass rc,
     // Four ways in, on a road big enough to carry traffic, gets lights.
     int ways = 0;
     for (int d = 0; d < 4; ++d) ways += (mask & (1u << d)) != 0 ? 1 : 0;
-    const bool signalised = ways >= 4 &&
+    const bool island     = isRoundabout(c);
+    const bool signalised = ways >= 4 && !island &&
                             (rc == RoadClass::Street || rc == RoadClass::Avenue);
+    if (island) addRoundaboutIsland(centre, kRoundaboutRadius);
     if (ret > 0.02f) {
         for (int d = 0; d < 4; ++d)
         for (int e = d + 1; e < 4; ++e) {
@@ -557,7 +609,9 @@ void RoadNetwork::buildTile(const WorldGrid& grid, Coord c, RoadClass rc,
         }
     }
 
-    buildMarkings(c, rc, mask, centre, width);
+    // A roundabout has no stop lines across it: painting the junction
+    // markings boxed the island in with a white square.
+    if (!island) buildMarkings(c, rc, mask, centre, width);
     buildKerbs(c, rc, mask, centre, width, y);
 }
 
