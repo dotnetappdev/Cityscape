@@ -289,6 +289,12 @@ bool RoadNetwork::isRoundabout(Coord c) const {
     return ((h >> 11) % 3u) == 0u;
 }
 
+bool RoadNetwork::isSignalised(Coord c) const {
+    const RoadClass rc = classAt(c);
+    return (rc == RoadClass::Street || rc == RoadClass::Avenue) && maskAt(c) == 0xF &&
+           !isRoundabout(c);
+}
+
 uint8_t RoadNetwork::maskAt(Coord c) const {
     if (!inBounds(c)) return 0;
     return mask_[size_t(index(c))];
@@ -539,7 +545,7 @@ void RoadNetwork::buildTile(const WorldGrid& grid, Coord c, RoadClass rc,
                             uint8_t mask, float wear) {
     // Asphalt: dark, fairly rough, but wet-looking enough at a glancing
     // angle to catch the sky down a street.
-    builder_.setSurface(surfaces::Asphalt);
+
     // Asphalt: matt, but smooth enough to go glossy in the wet.
     builder_.setSurface(surfaces::Asphalt);
     float y = grid.get(c.x, c.z).height + kSurfaceLift;
@@ -594,11 +600,8 @@ void RoadNetwork::buildTile(const WorldGrid& grid, Coord c, RoadClass rc,
     const float half = width * 0.5f;
     const float ret  = 0.5f - half;
     // Four ways in, on a road big enough to carry traffic, gets lights.
-    int ways = 0;
-    for (int d = 0; d < 4; ++d) ways += (mask & (1u << d)) != 0 ? 1 : 0;
     const bool island     = isRoundabout(c);
-    const bool signalised = ways >= 4 && !island &&
-                            (rc == RoadClass::Street || rc == RoadClass::Avenue);
+    const bool signalised = isSignalised(c);
     if (island) addRoundaboutIsland(centre, kRoundaboutRadius);
     if (ret > 0.02f) {
         for (int d = 0; d < 4; ++d)

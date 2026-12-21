@@ -156,6 +156,14 @@ void MeshBuilder::addTriangle(const Vec3& a, const Vec3& b, const Vec3& c, const
     indices_.push_back(base + 2);
 }
 
+void MeshBuilder::addSmoothTriangle(const Vec3 (&p)[3], const Vec3 (&n)[3], const Color (&c)[3]) {
+    const uint32_t base = uint32_t(vertices_.size());
+    for (int i = 0; i < 3; ++i) {
+        vertices_.push_back({transformPoint(p[i]), n[i].normalised(), c[i].packed(), surface_});
+        indices_.push_back(base + uint32_t(i));
+    }
+}
+
 void MeshBuilder::addQuad(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d,
                           const Color& color) {
     addTriangle(a, b, c, color);
@@ -239,7 +247,8 @@ void MeshBuilder::addChamferedBox(const Vec3& baseCentre, const Vec3& size, floa
 }
 
 void MeshBuilder::addGableRoof(const Vec3& baseCentre, const Vec3& footprint, float height,
-                               const Color& color, bool ridgeAlongZ, float overhang) {
+                               const Color& color, bool ridgeAlongZ, float overhang,
+                               std::optional<Color> gableWall, Surface gableSurface) {
     const float hx = footprint.x * 0.5f + overhang;
     const float hz = footprint.z * 0.5f + overhang;
     const float y0 = baseCentre.y;
@@ -248,23 +257,32 @@ void MeshBuilder::addGableRoof(const Vec3& baseCentre, const Vec3& footprint, fl
 
     const Color slopeA = color.shaded(1.05f);
     const Color slopeB = color.shaded(0.9f);
-    const Color gable  = color.shaded(0.82f);
+    const Color gable  = gableWall.value_or(color.shaded(0.82f));
+    // With a wall colour given, the gable is the wall carried up under the
+    // eaves: set back from the overhang and made of what the wall is made of.
+    const float in = gableWall ? overhang : 0.0f;
 
     if (ridgeAlongZ) {
         // Ridge runs along Z, so the two slopes face +X and -X.
         const Vec3 ridgeFront{cx, y1, cz + hz};
         const Vec3 ridgeBack {cx, y1, cz - hz};
-        addQuad({cx + hx, y0, cz - hz}, {cx + hx, y0, cz + hz}, ridgeFront, ridgeBack, slopeA);
-        addQuad({cx - hx, y0, cz + hz}, {cx - hx, y0, cz - hz}, ridgeBack, ridgeFront, slopeB);
-        addTriangle({cx - hx, y0, cz + hz}, ridgeFront, {cx + hx, y0, cz + hz}, gable);
-        addTriangle({cx + hx, y0, cz - hz}, ridgeBack,  {cx - hx, y0, cz - hz}, gable);
+        addQuad({cx + hx, y0, cz + hz}, {cx + hx, y0, cz - hz}, ridgeBack, ridgeFront, slopeA);
+        addQuad({cx - hx, y0, cz - hz}, {cx - hx, y0, cz + hz}, ridgeFront, ridgeBack, slopeB);
+        if (gableWall) pushSurface(gableSurface);
+        const float gx = hx - in, gz = hz - in, gy = y0 + height * in / hx;
+        addTriangle({cx - gx, gy, cz + gz}, {cx + gx, gy, cz + gz}, {cx, y1, cz + gz}, gable);
+        addTriangle({cx + gx, gy, cz - gz}, {cx - gx, gy, cz - gz}, {cx, y1, cz - gz}, gable);
+        if (gableWall) popSurface();
     } else {
         const Vec3 ridgeRight{cx + hx, y1, cz};
         const Vec3 ridgeLeft {cx - hx, y1, cz};
         addQuad({cx - hx, y0, cz + hz}, {cx + hx, y0, cz + hz}, ridgeRight, ridgeLeft, slopeA);
         addQuad({cx + hx, y0, cz - hz}, {cx - hx, y0, cz - hz}, ridgeLeft,  ridgeRight, slopeB);
-        addTriangle({cx + hx, y0, cz + hz}, ridgeRight, {cx + hx, y0, cz - hz}, gable);
-        addTriangle({cx - hx, y0, cz - hz}, ridgeLeft,  {cx - hx, y0, cz + hz}, gable);
+        if (gableWall) pushSurface(gableSurface);
+        const float gx = hx - in, gz = hz - in, gy = y0 + height * in / hz;
+        addTriangle({cx + gx, gy, cz + gz}, {cx + gx, gy, cz - gz}, {cx + gx, y1, cz}, gable);
+        addTriangle({cx - gx, gy, cz - gz}, {cx - gx, gy, cz + gz}, {cx - gx, y1, cz}, gable);
+        if (gableWall) popSurface();
     }
 }
 
@@ -284,10 +302,10 @@ void MeshBuilder::addHipRoof(const Vec3& baseCentre, const Vec3& footprint, floa
     const Color slopeB = color.shaded(0.9f);
     const Color hip    = color.shaded(0.96f);
 
-    addQuad({cx + hx, y0, cz - hz}, {cx + hx, y0, cz + hz}, ridgeFront, ridgeBack, slopeA);
-    addQuad({cx - hx, y0, cz + hz}, {cx - hx, y0, cz - hz}, ridgeBack,  ridgeFront, slopeB);
-    addTriangle({cx - hx, y0, cz + hz}, ridgeFront, {cx + hx, y0, cz + hz}, hip);
-    addTriangle({cx + hx, y0, cz - hz}, ridgeBack,  {cx - hx, y0, cz - hz}, hip);
+    addQuad({cx + hx, y0, cz + hz}, {cx + hx, y0, cz - hz}, ridgeBack, ridgeFront, slopeA);
+    addQuad({cx - hx, y0, cz - hz}, {cx - hx, y0, cz + hz}, ridgeFront, ridgeBack, slopeB);
+    addTriangle({cx - hx, y0, cz + hz}, {cx + hx, y0, cz + hz}, ridgeFront, hip);
+    addTriangle({cx + hx, y0, cz - hz}, {cx - hx, y0, cz - hz}, ridgeBack, hip);
 }
 
 void MeshBuilder::addPyramid(const Vec3& baseCentre, const Vec3& footprint, float height,
@@ -331,12 +349,12 @@ void MeshBuilder::addCylinder(const Vec3& baseCentre, float radiusBottom, float 
         // Facet shading follows the angle, so a cylinder reads as round even
         // with a low side count and no smooth normals.
         const float facing = 0.86f + 0.18f * (0.5f + 0.5f * c0);
-        addQuad(b0, b1, t1p, t0p, color.shaded(facing));
+        addQuad(b1, b0, t0p, t1p, color.shaded(facing));
 
         if (capTop && radiusTop > 1e-5f)
-            addTriangle(Vec3{baseCentre.x, y1, baseCentre.z}, t0p, t1p, cap);
+            addTriangle(Vec3{baseCentre.x, y1, baseCentre.z}, t1p, t0p, cap);
         if (capBottom && radiusBottom > 1e-5f)
-            addTriangle(Vec3{baseCentre.x, y0, baseCentre.z}, b1, b0, color.shaded(0.7f));
+            addTriangle(Vec3{baseCentre.x, y0, baseCentre.z}, b0, b1, color.shaded(0.7f));
     }
 }
 

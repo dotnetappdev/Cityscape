@@ -27,21 +27,27 @@ struct Surface {
     uint8_t roughness = 230;   // 0 mirror, 255 completely matt
     uint8_t metalness = 0;     // 0 dielectric, 255 metal
     uint8_t specular  = 40;    // reflectance at normal incidence, dielectrics
-    uint8_t spare     = 0;
+    uint8_t material  = 0;     // which procedural texture the shader draws
 };
 
 namespace surfaces {
+// Must match the material switch in kVertexColorLitFS.
+enum Material : uint8_t { Plain = 0, MasonryTex, BrickTex, TileTex, GlassTex,
+                          AsphaltTex, GroundTex, PlasterTex, FeltTex };
 // The materials a city is actually made of.
-inline constexpr Surface Matt     {245,   0,  28, 0};   // render, plaster, soil
-inline constexpr Surface Stone    {225,   0,  38, 0};   // masonry, concrete
-inline constexpr Surface Brick    {238,   0,  32, 0};
-inline constexpr Surface Tile     {205,   0,  52, 0};   // roof tiles, slate
-inline constexpr Surface Glass    { 28,   0, 150, 0};
+inline constexpr Surface Matt     {245,   0,  28, Plain};   // render, plaster, soil
+inline constexpr Surface Stone    {225,   0,  38, MasonryTex};   // masonry, concrete
+inline constexpr Surface Brick    {238,   0,  32, BrickTex};
+inline constexpr Surface Tile     {205,   0,  52, TileTex};   // roof tiles, slate
+inline constexpr Surface Glass    { 28,   0, 150, GlassTex};
 inline constexpr Surface Metal    { 95, 235,  60, 0};
 inline constexpr Surface Paint    {150,  20,  70, 0};   // vehicle bodywork
 inline constexpr Surface Foliage  {235,   0,  30, 0};
-inline constexpr Surface Asphalt  {215,   0,  34, 0};
+inline constexpr Surface Asphalt  {215,   0,  34, AsphaltTex};
 inline constexpr Surface Water    { 18,   0, 160, 0};
+inline constexpr Surface Ground   {245,   0,  24, GroundTex};
+inline constexpr Surface Plaster  {240,   0,  28, PlasterTex};
+inline constexpr Surface Felt     {235,   0,  26, FeltTex};
 }  // namespace surfaces
 
 #pragma pack(push, 1)
@@ -130,6 +136,10 @@ public:
         if (!surfaceStack_.empty()) { surface_ = surfaceStack_.back(); surfaceStack_.pop_back(); }
     }
 
+    // Per-corner normals and colours, for ground that should roll rather than
+    // break into facets. World space only: normals are not transformed.
+    void addSmoothTriangle(const Vec3 (&p)[3], const Vec3 (&n)[3], const Color (&c)[3]);
+
     void addBox(const Vec3& centre, const Vec3& size, const Color& wall,
                 std::optional<Color> top = std::nullopt,
                 std::optional<Color> bottom = std::nullopt);
@@ -148,7 +158,9 @@ public:
                          const Color& wall, std::optional<Color> top = std::nullopt);
 
     void addGableRoof(const Vec3& baseCentre, const Vec3& footprint, float height,
-                      const Color& color, bool ridgeAlongZ = true, float overhang = 0.08f);
+                      const Color& color, bool ridgeAlongZ = true, float overhang = 0.08f,
+                      std::optional<Color> gableWall = std::nullopt,
+                      Surface gableSurface = surfaces::Stone);
     void addHipRoof(const Vec3& baseCentre, const Vec3& footprint, float height,
                     const Color& color, float ridgeFraction = 0.4f, float overhang = 0.08f);
     void addPyramid(const Vec3& baseCentre, const Vec3& footprint, float height,

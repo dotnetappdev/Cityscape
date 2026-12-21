@@ -131,6 +131,16 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
     stranded_ = 0;
     vertices_.clear();
     indices_.clear();
+    clock_ += dt;
+
+    // Who is on which tile, so each driver only checks the cars near it.
+    byTile_.clear();
+    for (size_t i = 0; i < agents_.size(); ++i) {
+        const Agent& a = agents_[i];
+        if (a.onFoot || a.path.empty()) continue;
+        byTile_[tileKey(int(std::floor(a.position.x)), int(std::floor(a.position.z)))]
+            .push_back(int(i));
+    }
 
     for (Agent& agent : agents_) {
         // Give up and look for a new route if there is nowhere to go.
@@ -176,7 +186,15 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
             continue;
         }
 
-        const Vec3 step = toTarget / distance * std::min(distance, agent.speed * dt);
+        float pace = agent.speed;
+        if (!agent.onFoot) {
+            const bool held = mustWait(roads, agent, current, next, forward);
+            agent.waiting = held ? agent.waiting + dt : 0.0f;
+            // Patience runs out eventually, so a ring of queues cannot lock
+            // the town up for good.
+            if (held && agent.waiting < 12.0f) pace = 0.0f;
+        }
+        const Vec3 step = toTarget / distance * std::min(distance, pace * dt);
         flat += step;
 
         // Stand on whatever is under the wheels at this exact point, not at
@@ -217,6 +235,46 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
     refreshTimer_ += dt;
 }
 
+bool AgentManager::mustWait(const RoadNetwork& roads, const Agent& agent, Coord current,
+                            Coord next, const Vec3& forward) const {
+    const float mine = vehiclemesh::length(VehicleKind(agent.templateIndex / 3));
+
+    // Red light: hold at the line, but never stop once past it.
+    if (roads.isSignalised(next) && !roads.isSignalised(current)) {
+        const Vec3 centre{float(next.x) + 0.5f, 0.0f, float(next.z) + 0.5f};
+        const float toCentre = (centre.x - agent.position.x) * forward.x +
+                               (centre.z - agent.position.z) * forward.z;
+        const float line = 0.58f + mine * 0.5f;
+        const float phase = std::fmod(clock_ + float((next.x * 7 + next.z * 13) % 10), 10.0f);
+        const bool northSouth = std::fabs(forward.z) > std::fabs(forward.x);
+        const bool green = northSouth ? phase < 4.4f : (phase >= 5.0f && phase < 9.4f);
+        if (!green && toCentre > line - 0.12f && toCentre < line + 0.14f) return true;
+    }
+
+    // The car in front.
+    const int tx = int(std::floor(agent.position.x)), tz = int(std::floor(agent.position.z));
+    for (int dz = -2; dz <= 2; ++dz)
+        for (int dx = -2; dx <= 2; ++dx) {
+            const auto it = byTile_.find(tileKey(tx + dx, tz + dz));
+            if (it == byTile_.end()) continue;
+            for (int i : it->second) {
+                const Agent& other = agents_[size_t(i)];
+                if (&other == &agent) continue;
+                const float ox = other.position.x - agent.position.x;
+                const float oz = other.position.z - agent.position.z;
+                const float ahead = ox * forward.x + oz * forward.z;
+                const float aside = std::fabs(ox * forward.z - oz * forward.x);
+                if (ahead <= 0.01f || aside > 0.2f) continue;
+                // Only traffic going our way; crossing traffic is the lights' job.
+                const float h = other.heading * kDeg2Rad;
+                if (std::sin(h) * forward.x + std::cos(h) * forward.z < 0.3f) continue;
+                const float theirs = vehiclemesh::length(VehicleKind(other.templateIndex / 3));
+                if (ahead < (mine + theirs) * 0.5f + 0.14f) return true;
+            }
+        }
+    return false;
+}
+
 void AgentManager::appendTransformed(const Template& tpl, const Mat4& transform) {
     const uint32_t base = uint32_t(vertices_.size());
     vertices_.reserve(vertices_.size() + tpl.vertices.size());
@@ -228,6 +286,7 @@ void AgentManager::appendTransformed(const Template& tpl, const Mat4& transform)
         // rides the same matrix with translation dropped.
         out.normal   = transform.transformDirection(v.normal);
         out.color    = v.color;
+        out.surface  = v.surface;   // or bodywork and windscreens shade as chalk
         vertices_.push_back(out);
     }
 

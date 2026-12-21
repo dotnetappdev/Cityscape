@@ -48,14 +48,14 @@ struct Lighting {
     // strong barely darkens at all and the cast shadows disappear. Outdoors
     // the sun is several times the sky fill, and nothing clips any more
     // because the tone curve rolls the highlights off instead.
-    Color sunColor    = palette::hex("FFE9C4") * 1.25f;
-    Color skyColor    = palette::hex("5E7E9E") * 0.20f;
-    Color groundColor = palette::hex("3C3A33") * 0.15f;
+    Color sunColor    = palette::hex("FFEBCB") * 1.45f;
+    Color skyColor    = palette::hex("7E9CBE") * 0.62f;
+    Color groundColor = palette::hex("4A463C") * 0.40f;
     Color fogColor    = palette::hex("A8BBCB");
     float fogDensity  = 0.0032f;
     // How much light reaches the film before the tone curve. Lower for a
     // bright noon, higher for an overcast afternoon.
-    float exposure    = 0.86f;
+    float exposure    = 0.95f;
 };
 
 // Hands the shadow map to whichever shader is about to draw. With no map
@@ -73,6 +73,15 @@ void applyShadows(const Shader& shader, const ShadowMap& shadows, float strength
     shader.set("uLightViewProjection", shadows.lightViewProjection());
 }
 
+void applySkyOcclusion(const Shader& shader, const ShadowMap& top) {
+    shader.set("uTopTexel", top.valid() ? 1.0f / float(top.resolution()) : 0.0f);
+    shader.set("uTopMap", 2);
+    if (!top.valid()) return;
+    top.bindTexture(gl::TEXTURE1 + 1);
+    shader.set("uTopViewProjection", top.lightViewProjection());
+    shader.set("uTopDepthRange", top.depthRange());
+}
+
 void applyLighting(const Shader& shader, const Lighting& light, const Camera& camera) {
     shader.set("uSunDirection", light.sunDirection.normalised());
     shader.set("uSunColor",     Vec3{light.sunColor.r, light.sunColor.g, light.sunColor.b});
@@ -87,10 +96,8 @@ void applyLighting(const Shader& shader, const Lighting& light, const Camera& ca
     // Lighting is done in linear light now, so there has to be an exposure
     // before the tone map decides what counts as white.
     shader.set("uExposure",       light.exposure);
-    // Exposure, applied before the tone curve. Rather than clipping, bright
-    // surfaces now roll off, so this is a creative control rather than a
-    // brightness clamp.
-    shader.set("uExposure",       1.12f);
+    shader.set("uNight",          0.0f);   // no day and night cycle yet
+    shader.set("uTopTexel",       0.0f);   // set by applySkyOcclusion where wanted
 }
 
 } // namespace
@@ -183,6 +190,7 @@ int main(int argc, char** argv) {
     Shader groundShader, waterShader;
     Shader depthShader;
     ShadowMap shadows;
+    ShadowMap topDown;      // looking straight down, for sky occlusion
     WeatherSystem weather(uint32_t(terrainSettings.seed) ^ 0x5A17u);
     // Weather cannot be waited for in a render test, so it can be pinned.
     bool weatherPinned = false;
@@ -268,6 +276,8 @@ int main(int argc, char** argv) {
                             terrainSettings.seed ^ 0x5EED);
         std::printf("town     : %d road tiles (%d bridged), %d buildings, %d tiles zoned\n",
                     town.roadTiles, town.bridgeTiles, town.buildings, town.zonedTiles);
+        std::printf("frontage : %d of %d buildings face their street\n",
+                    town.facingRoad, town.needFrontage);
         if (town.farmSample.valid())
             std::printf("farmland : %d tiles, for example (%d,%d)\n",
                         town.farmTiles, town.farmSample.x, town.farmSample.z);
@@ -278,7 +288,7 @@ int main(int argc, char** argv) {
     if (demoTown) {
         // Traffic scales with the size of the network rather than a fixed
         // number, so a hamlet does not get city-centre congestion.
-        agents.setPopulation(std::min(260, roads.tileCount() / 5),
+        agents.setPopulation(std::min(200, roads.tileCount() / 8),
                              std::min(420, roads.tileCount() / 3));
     }
 
@@ -418,7 +428,8 @@ int main(int argc, char** argv) {
     const Lighting light;
     // A city with no cast shadows reads as cardboard laid on a table. If the
     // driver will not give us a depth framebuffer we carry on without it.
-    if (!shadows.create(2048))
+    topDown.create(1024);
+    if (!shadows.create(4096))
         std::fprintf(stderr, "shadow map unavailable; rendering without cast shadows\n");
 
 
@@ -607,6 +618,15 @@ int main(int argc, char** argv) {
             drawSolidWorld();
             shadows.endDepthPass(w, h);
         }
+        if (topDown.valid()) {
+            topDown.fit(camera.focus(), camera.distance() * 0.85f + 26.0f, {0.0f, 1.0f, 0.0f});
+            topDown.beginDepthPass(false);
+            depthShader.bind();
+            depthShader.set("uLightViewProjection", topDown.lightViewProjection());
+            depthShader.set("uModel", Mat4::identity());
+            drawSolidWorld();
+            topDown.endDepthPass(w, h);
+        }
 
         gl::ClearColor(lit.fogColor.r, lit.fogColor.g, lit.fogColor.b, 1.0f);
         gl::Clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
@@ -618,12 +638,7 @@ int main(int argc, char** argv) {
         applyLighting(groundShader, lit, camera);
         // Heavy cloud means no hard shadows, because there is no hard sun.
         applyShadows(groundShader, shadows, 1.0f * weather.sunFactor());
-        static int dbgFrame = 0;
-        if (++dbgFrame == 30)
-            std::printf("shadow   : valid=%d strength=%.2f sunDir=(%.2f,%.2f,%.2f)\n",
-                        int(shadows.valid()), double(0.82f * weather.sunFactor()),
-                        double(light.sunDirection.x), double(light.sunDirection.y),
-                        double(light.sunDirection.z));
+        applySkyOcclusion(groundShader, topDown);
         drawSolidWorld();
 
         if ((layers & 0x10) && terrainView.hasWater()) {

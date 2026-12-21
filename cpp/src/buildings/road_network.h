@@ -40,6 +40,8 @@ public:
     // Traffic circulates round these instead of stopping at lights, so the
     // agents need to know as well as the mesh builder.
     bool isRoundabout(Coord c) const;
+    // A crossroads with lights on it.
+    bool isSignalised(Coord c) const;
     bool  isDrivable(Coord c) const;
     bool  isWalkable(Coord c) const;
     float speedLimit(Coord c) const;

@@ -32,12 +32,29 @@ int dragRoad(WorldGrid& grid, RoadNetwork& roads, Coord from, Coord to,
     return placed;
 }
 
+// True when the side with the door on it has a road along it.
+bool frontsRoad(const WorldGrid& grid, const BuildingDef& def, Coord o, int rotation) {
+    const int sx = rotation % 2 == 0 ? def.sizeX : def.sizeZ;
+    const int sz = rotation % 2 == 0 ? def.sizeZ : def.sizeX;
+    const bool alongX = rotation % 2 == 0;
+    for (int i = 0; i < (alongX ? sx : sz); ++i) {
+        const Coord c = rotation == 0 ? Coord{o.x + i, o.z + sz}
+                      : rotation == 1 ? Coord{o.x + sx, o.z + i}
+                      : rotation == 2 ? Coord{o.x + i, o.z - 1}
+                                      : Coord{o.x - 1, o.z + i};
+        if (grid.inBounds(c) && grid.at(c).hasRoad()) return true;
+    }
+    return false;
+}
+
 // Tries a definition at every rotation and returns the first that validates.
 bool tryPlace(WorldGrid& grid, BuildingRegistry& registry, const BuildingDef& def,
-              Coord origin, Rng& rng, int& placed, int& rejected) {
-    const int startRotation = rng.range(0, 4);
-    for (int r = 0; r < 4; ++r) {
+              Coord origin, Rng& rng, int& placed, int& rejected, int facing = -1) {
+    const int startRotation = facing >= 0 ? facing : rng.range(0, 4);
+    const int tries = facing >= 0 ? 1 : 4;
+    for (int r = 0; r < tries; ++r) {
         const int rotation = (startRotation + r) & 3;
+        if (def.requiresRoad && !frontsRoad(grid, def, origin, rotation)) continue;
         if (registry.validate(def, origin, rotation) != PlacementResult::Ok) continue;
         if (registry.place(grid, def, origin, rotation,
                            int32_t(rng.nextUInt() & 0x7FFFFFFF)) >= 0) {
@@ -175,8 +192,6 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
         // The plot sits on one side of the road, far enough back that its
         // footprint does not start on the carriageway.
         for (const Coord& step : {Coord{1, 0}, Coord{-1, 0}, Coord{0, 1}, Coord{0, -1}}) {
-            if (!rng.chance(0.7f)) continue;
-
             const int dx = road.x - centre.x;
             const int dz = road.z - centre.z;
             const float distance = std::sqrt(float(dx * dx + dz * dz));
@@ -202,12 +217,17 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
 
             // Step off the road by one tile, then back off by the footprint on
             // the near side so the building faces the street.
+            // The door is on +Z, which rotations 0..3 turn to +Z, +X, -Z, -X.
+            const int facing = step.x > 0 ? 3 : step.x < 0 ? 1 : step.z > 0 ? 2 : 0;
+            const int sx = facing % 2 == 0 ? def->sizeX : def->sizeZ;
+            const int sz = facing % 2 == 0 ? def->sizeZ : def->sizeX;
             Coord origin{road.x + step.x, road.z + step.z};
-            if (step.x < 0) origin.x -= def->sizeX - 1;
-            if (step.z < 0) origin.z -= def->sizeZ - 1;
+            if (step.x < 0) origin.x -= sx - 1;
+            if (step.z < 0) origin.z -= sz - 1;
 
-            if (tryPlace(grid, registry, *def, origin, rng, report.buildings, report.rejected))
-                break;
+            if (tryPlace(grid, registry, *def, origin, rng, report.buildings, report.rejected,
+                         facing))
+                continue;
         }
     }
 
@@ -256,6 +276,12 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
                     report.farmSample = c;
             }
         }
+
+    for (const BuildingInstance& b : registry.buildings()) {
+        if (!b.def || !b.def->requiresRoad) continue;
+        ++report.needFrontage;
+        if (frontsRoad(grid, *b.def, b.origin, b.rotation)) ++report.facingRoad;
+    }
 
     registry.refresh(grid);
     return report;

@@ -133,8 +133,7 @@ void TerrainRenderer::refresh(const WorldGrid& grid) {
 
 void TerrainRenderer::buildChunk(const WorldGrid& grid, int cx, int cz, Chunk& chunk) {
     groundBuilder_.clear();
-    groundBuilder_.setSurface(surfaces::Matt);
-    groundBuilder_.setSurface(surfaces::Matt);
+    groundBuilder_.setSurface(surfaces::Ground);
     sceneryBuilder_.clear();
     waterBuilder_.clear();
 
@@ -142,6 +141,64 @@ void TerrainRenderer::buildChunk(const WorldGrid& grid, int cx, int cz, Chunk& c
     const int z0 = cz * kChunkSize;
     const int x1 = std::min(x0 + kChunkSize, grid.width());
     const int z1 = std::min(z0 + kChunkSize, grid.depth());
+
+    auto tileColor = [&](int x, int z) {
+        const Tile& tile = grid.at(x, z);
+        const float h00 = grid.getCorner(x, z),     h10 = grid.getCorner(x + 1, z);
+        const float h01 = grid.getCorner(x, z + 1), h11 = grid.getCorner(x + 1, z + 1);
+        const float slope = std::max(std::fabs(h00 - h11), std::fabs(h10 - h01));
+        Color color = isGrassy(tile.terrain)
+                          ? grassColor(x, z, tile.terrain, slope,
+                                       (h00 + h11) * 0.5f - WorldGrid::kSeaLevel)
+                          : terrainColor(tile.terrain, tileVariation(x, z));
+        // Worked land is bare earth between the rows, not meadow.
+        if (tile.zone == ZoneType::Farmland)
+            color = cityscape::lerp(color, palette::jitterBy(palette::Soil, tileVariation(x, z), 0.07f),
+                                    0.72f);
+        // Built-up land is yards and paving, not lawn. Streets take it too,
+        // so the verge beside a kerb matches the block behind it.
+        const bool urban = tile.zone == ZoneType::CommercialHigh ||
+                           tile.zone == ZoneType::CommercialLow ||
+                           tile.zone == ZoneType::ResidentialHigh ||
+                           tile.zone == ZoneType::Industrial || tile.zone == ZoneType::Office;
+        if (urban || tile.isOccupied())
+            color = cityscape::lerp(color, palette::hex("8F8A80"), urban ? 0.85f : 0.55f);
+        return color;
+    };
+    auto cornerWater = [&](int x, int z) {
+        // Levels differ from tile to tile down a river. Meeting at the corners
+        // makes one sloping sheet instead of a flight of steps.
+        float sum = 0.0f; int n = 0;
+        for (int dz = -1; dz <= 0; ++dz)
+            for (int dx = -1; dx <= 0; ++dx)
+                if (grid.inBounds(x + dx, z + dz) && grid.at(x + dx, z + dz).isWater()) {
+                    sum += grid.getWaterLevel(x + dx, z + dz); ++n;
+                }
+        return n > 0 ? sum / float(n) : 0.0f;
+    };
+    auto cornerDepth = [&](int x, int z) {
+        return saturate((cornerWater(x, z) - grid.getCorner(x, z)) / 2.2f);
+    };
+    auto cornerColor = [&](int x, int z) {
+        Color sum{0.0f, 0.0f, 0.0f, 1.0f};
+        int n = 0;
+        for (int dz = -1; dz <= 0; ++dz)
+            for (int dx = -1; dx <= 0; ++dx) {
+                if (!grid.inBounds(x + dx, z + dz)) continue;
+                const Color c = tileColor(x + dx, z + dz);
+                sum.r += c.r; sum.g += c.g; sum.b += c.b;
+                ++n;
+            }
+        const float k = 1.0f / float(std::max(1, n));
+        return Color{sum.r * k, sum.g * k, sum.b * k, 1.0f};
+    };
+    auto cornerNormal = [&](int x, int z) {
+        const int xa = std::max(0, x - 1), xb = std::min(grid.width(), x + 1);
+        const int za = std::max(0, z - 1), zb = std::min(grid.depth(), z + 1);
+        const float gx = (grid.getCorner(xb, z) - grid.getCorner(xa, z)) / float(std::max(1, xb - xa));
+        const float gz = (grid.getCorner(x, zb) - grid.getCorner(x, za)) / float(std::max(1, zb - za));
+        return Vec3{-gx, 1.0f, -gz}.normalised();
+    };
 
     for (int z = z0; z < z1; ++z) {
         for (int x = x0; x < x1; ++x) {
@@ -157,47 +214,39 @@ void TerrainRenderer::buildChunk(const WorldGrid& grid, int cx, int cz, Chunk& c
             const Vec3 p11{float(x + 1), h11, float(z + 1)};
             const Vec3 p01{float(x),     h01, float(z + 1)};
 
-            // Steepest drop across the tile, as a slope.
-            const float slope = std::max(std::fabs(h00 - h11), std::fabs(h10 - h01));
-            Color color = isGrassy(tile.terrain)
-                              ? grassColor(x, z, tile.terrain, slope,
-                                           (h00 + h11) * 0.5f - WorldGrid::kSeaLevel)
-                              : terrainColor(tile.terrain, tileVariation(x, z));
-            // Worked land is bare earth between the rows, not meadow. Without
-            // this a field reads as grass with something scattered on it.
-            if (tile.zone == ZoneType::Farmland)
-                color = cityscape::lerp(color,
-                                      palette::jitterBy(palette::Soil, tileVariation(x, z), 0.07f),
-                                      0.72f);
 
             // Wound counter-clockwise seen from above so the face normal
             // points at the sky; the split follows the shorter diagonal so a
             // saddle tile keeps its shape instead of folding the wrong way.
-            // The two halves of a tile are shaded very slightly apart. Flat
-            // ground otherwise reads as a grid of identical lozenges.
-            const float half = (tileVariation(x * 7 + 1, z * 3 + 5) - 0.5f) * 0.045f;
-            const Color ca = palette::jitterBy(color,  half, 1.0f);
-            const Color cb = palette::jitterBy(color, -half, 1.0f);
+            // Colour and normal are both blended at the corners, so the ground
+            // rolls instead of showing the grid it is built on.
+            const Color c00 = cornerColor(x, z),     c10 = cornerColor(x + 1, z);
+            const Color c01 = cornerColor(x, z + 1), c11 = cornerColor(x + 1, z + 1);
+            const Vec3 n00 = cornerNormal(x, z),     n10 = cornerNormal(x + 1, z);
+            const Vec3 n01 = cornerNormal(x, z + 1), n11 = cornerNormal(x + 1, z + 1);
             if (std::fabs(h00 - h11) <= std::fabs(h10 - h01)) {
-                groundBuilder_.addTriangle(p00, p01, p11, ca);
-                groundBuilder_.addTriangle(p00, p11, p10, cb);
+                groundBuilder_.addSmoothTriangle({p00, p01, p11}, {n00, n01, n11}, {c00, c01, c11});
+                groundBuilder_.addSmoothTriangle({p00, p11, p10}, {n00, n11, n10}, {c00, c11, c10});
             } else {
-                groundBuilder_.addTriangle(p00, p01, p10, ca);
-                groundBuilder_.addTriangle(p01, p11, p10, cb);
+                groundBuilder_.addSmoothTriangle({p00, p01, p10}, {n00, n01, n10}, {c00, c01, c10});
+                groundBuilder_.addSmoothTriangle({p01, p11, p10}, {n01, n11, n10}, {c01, c11, c10});
             }
 
             scatterScenery(grid, x, z, tile);
 
             if (tile.isWater()) {
-                const float surface = grid.getWaterLevel(x, z);
+                
                 // Alpha carries depth for the water shader to tint with.
-                const float depth = saturate(grid.waterDepthAt(x, z) / 4.0f);
-                const Color waterColor{1.0f, 1.0f, 1.0f, depth};
-                const Vec3 w00{float(x),     surface, float(z)};
-                const Vec3 w10{float(x + 1), surface, float(z)};
-                const Vec3 w11{float(x + 1), surface, float(z + 1)};
-                const Vec3 w01{float(x),     surface, float(z + 1)};
-                waterBuilder_.addQuad(w00, w01, w11, w10, waterColor);
+
+                const Vec3 w00{float(x),     cornerWater(x, z), float(z)};
+                const Vec3 w10{float(x + 1), cornerWater(x + 1, z), float(z)};
+                const Vec3 w11{float(x + 1), cornerWater(x + 1, z + 1), float(z + 1)};
+                const Vec3 w01{float(x),     cornerWater(x, z + 1), float(z + 1)};
+                const Vec3 up{0.0f, 1.0f, 0.0f};
+                const Color d00{1, 1, 1, cornerDepth(x, z)},     d10{1, 1, 1, cornerDepth(x + 1, z)};
+                const Color d01{1, 1, 1, cornerDepth(x, z + 1)}, d11{1, 1, 1, cornerDepth(x + 1, z + 1)};
+                waterBuilder_.addSmoothTriangle({w00, w01, w11}, {up, up, up}, {d00, d01, d11});
+                waterBuilder_.addSmoothTriangle({w00, w11, w10}, {up, up, up}, {d00, d11, d10});
             }
         }
     }

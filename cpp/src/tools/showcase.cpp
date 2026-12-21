@@ -25,8 +25,44 @@ void addGround(MeshBuilder& mb, float width, float depth) {
 // is wildly out of proportion to its footprint, or whose vertices are not
 // finite. A single stray vertex produces one enormous triangle, which is
 // obvious on screen but almost impossible to attribute by eye.
-int auditBuildings() {
+// Every closed primitive must have its faces pointing outwards. Ones wound the
+// other way are culled, and a building simply loses its roof: no crash, no
+// warning, just a town of open boxes.
+int auditWinding() {
     int problems = 0;
+    const Color c{0.5f, 0.5f, 0.5f, 1.0f};
+    auto check = [&](const char* name, const Vec3& inside, auto build) {
+        MeshBuilder m;
+        build(m);
+        const auto& v = m.vertices();
+        int bad = 0;
+        for (size_t i = 0; i + 2 < v.size(); i += 3) {
+            const Vec3 g = (v[i].position + v[i + 1].position + v[i + 2].position) * (1.0f / 3.0f) - inside;
+            const Vec3 n = v[i].normal;
+            if (g.x * n.x + g.y * n.y + g.z * n.z < -1e-5f) ++bad;
+        }
+        if (bad > 0) {
+            std::printf("  %-18s %d faces inside out\n", name, bad);
+            ++problems;
+        }
+    };
+    const Vec3 mid{0.0f, 0.5f, 0.0f}, low{0.0f, 0.2f, 0.0f}, o{};
+    check("box",       mid, [&](MeshBuilder& m) { m.addGroundedBox(o, {1, 1, 1}, c); });
+    check("chamfered", mid, [&](MeshBuilder& m) { m.addChamferedBox(o, {1, 1, 1}, 0.1f, c); });
+    for (bool z : {false, true}) {
+        check("gable",      low, [&](MeshBuilder& m) { m.addGableRoof(o, {1, 0, 1}, 0.6f, c, z); });
+        check("gable+wall", low, [&](MeshBuilder& m) { m.addGableRoof(o, {1, 0, 1}, 0.6f, c, z, 0.05f, c); });
+    }
+    check("hip",      low, [&](MeshBuilder& m) { m.addHipRoof(o, {1, 0, 1}, 0.6f, c); });
+    check("pyramid",  low, [&](MeshBuilder& m) { m.addPyramid(o, {1, 0, 1}, 0.6f, c); });
+    check("cylinder", mid, [&](MeshBuilder& m) { m.addCylinder(o, 0.5f, 0.4f, 1.0f, 8, c, true, true); });
+    check("cone",     low, [&](MeshBuilder& m) { m.addCone(o, 0.5f, 1.0f, 8, c); });
+    check("sphere",   o,   [&](MeshBuilder& m) { m.addFacetedSphere(o, {0.5f, 0.5f, 0.5f}, 4, 8, c); });
+    return problems;
+}
+
+int auditBuildings() {
+    int problems = auditWinding();
     MeshBuilder probe;
 
     for (const BuildingDef& def : buildingdb::all()) {

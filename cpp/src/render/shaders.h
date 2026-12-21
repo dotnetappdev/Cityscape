@@ -84,7 +84,128 @@ uniform float     uShadowTexel;     // 1 / resolution; 0 disables shadowing
 uniform float     uShadowStrength;
 uniform float     uExposure;
 
+uniform mat4      uTopViewProjection;   // straight down, for sky occlusion
+uniform sampler2D uTopMap;
+uniform float     uTopTexel;
+uniform float     uTopDepthRange;       // world units covered by 0..1
+uniform float     uNight;               // 0 day, 1 dark: how lit the windows are
+
 out vec4 FragColor;
+
+float hash21(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x),
+               mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y);
+}
+float fbm(vec2 p) {
+    float s = 0.0, a = 0.5;
+    for (int i = 0; i < 4; ++i) { s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; }
+    return s / 0.9375;
+}
+
+// Courses of blocks laid in running bond. Returns x: 1 in the joint, y: a
+// random number per block. Fades out before it can shimmer in the distance.
+vec2 courses(vec2 uv, vec2 size, float joint, float bond) {
+    float row = floor(uv.y / size.y);
+    uv.x += row * size.x * bond;
+    vec2 cell = floor(uv / size);
+    vec2 e = abs(fract(uv / size) - 0.5) * size;      // distance from centre
+    vec2 d = size * 0.5 - e;                          // distance to the joint
+    float w = max(fwidth(uv.x), fwidth(uv.y));
+    float line = 1.0 - smoothstep(joint, joint + w * 1.2, min(d.x, d.y));
+    float fade = 1.0 - smoothstep(size.y * 0.25, size.y * 0.7, w);
+    return vec2(line * fade, mix(0.5, hash21(cell), fade));
+}
+
+// Every surface texture in the game, worked out from world position. Buildings
+// only ever turn by right angles, so projecting along the dominant axis works.
+vec3 surfaceTexture(int m, vec3 albedo, vec3 p, vec3 n, inout float roughness) {
+    if (m == 0 || m == 4) return albedo;
+    vec3 an = abs(n);
+    vec2 uv = an.y > 0.75 ? p.xz : (an.x > an.z ? p.zy : p.xy);
+    float grime = 0.86 + 0.28 * fbm(uv * 1.7);
+
+    if (m == 2) {                                   // brick
+        vec2 b = courses(uv, vec2(0.13, 0.044), 0.0035, 0.5);
+        vec3 c = albedo * (0.74 + 0.52 * b.y) * grime;
+        c = mix(c, c * vec3(1.12, 0.92, 0.84), step(0.8, b.y));
+        return mix(c, vec3(0.42, 0.39, 0.34) * grime, b.x * 0.75);
+    }
+    if (m == 1) {                                   // dressed stone, concrete
+        vec2 b = courses(uv, vec2(0.30, 0.131), 0.004, 0.5);
+        vec3 c = albedo * 1.18 * (0.9 + 0.2 * b.y) * grime * (0.95 + 0.1 * vnoise(uv * 60.0));
+        return c * (1.0 - 0.28 * b.x);
+    }
+    if (m == 3) {                                   // roof tiles, following the slope
+        vec2 r = an.y > 0.98 ? p.xz : (an.x > an.z ? p.zy : p.xy);
+        r.y /= max(sqrt(1.0 - n.y * n.y), 0.25);
+        vec2 size = vec2(0.11, 0.105);
+        vec2 b = courses(r, size, 0.004, 0.5);
+        float lap = fract(r.y / size.y);
+        float w = fwidth(r.y) / size.y;
+        float lapShade = mix(1.0, 0.72 + 0.42 * lap, 1.0 - smoothstep(0.3, 0.9, w));
+        return albedo * (0.76 + 0.48 * b.y) * lapShade * grime * (1.0 - 0.45 * b.x);
+    }
+    if (m == 5) {                                   // asphalt
+        float patches = smoothstep(0.55, 0.62, fbm(p.xz * 0.9 + 40.0));
+        float grain = 0.84 + 0.32 * hash21(floor(p.xz * 70.0));
+        return albedo * mix(1.0, 0.8, patches) * grain * (0.85 + 0.3 * fbm(p.xz * 3.0));
+    }
+    if (m == 6) {                                   // turf, soil, sand, snow
+        float broad = fbm(p.xz * 0.45);
+        float mid   = fbm(p.xz * 2.6 + 9.0);
+        float w     = fwidth(p.x) + fwidth(p.z);
+        float blade = mix(vnoise(p.xz * vec2(46.0, 30.0)), 0.5, smoothstep(0.02, 0.09, w));
+        vec3 c = albedo * (0.66 + 0.34 * broad + 0.24 * mid + 0.26 * blade);
+        return mix(c, c * vec3(1.18, 1.02, 0.72), smoothstep(0.52, 0.8, mid) * 0.5);
+    }
+    if (m == 7) {                                   // render: stains run downward
+        float streak = fbm(vec2(uv.x * 9.0, uv.y * 0.9));
+        return albedo * (0.86 + 0.2 * streak) * (0.97 + 0.06 * vnoise(uv * 80.0));
+    }
+    // roofing felt: strips, patches and standing damp
+    float seam = 1.0 - smoothstep(0.01, 0.02 + fwidth(p.x), abs(fract(p.x / 0.6) - 0.5) * 0.6);
+    return albedo * (0.72 + 0.5 * fbm(p.xz * 2.2)) * (1.0 - 0.25 * seam);
+}
+
+// What a reflection or a miss sees: horizon haze up to a deeper blue.
+vec3 skyAt(vec3 d) {
+    vec3 zenith = vec3(0.10, 0.23, 0.50), horizon = vec3(0.55, 0.66, 0.76);
+    vec3 sky = mix(horizon, zenith, pow(clamp(d.y, 0.0, 1.0), 0.55));
+    float cloud = smoothstep(0.52, 0.78, fbm(d.xz / max(d.y + 0.25, 0.1) * 1.6));
+    sky = mix(sky, vec3(0.85), cloud * 0.7 * clamp(d.y * 3.0, 0.0, 1.0));
+    vec3 city = vec3(0.10, 0.10, 0.11);             // below the horizon
+    return mix(city, sky, smoothstep(-0.06, 0.05, d.y)) * dot(uSunColor, vec3(0.33));
+}
+
+// How much open sky this point has above it, from a height map taken looking
+// straight down. This is what sits buildings on the ground.
+float skyVisibility(vec3 worldPos, vec3 n) {
+    if (uTopTexel <= 0.0) return 1.0;
+    vec3 start = worldPos + n * 0.06;
+    vec4 clip = uTopViewProjection * vec4(start, 1.0);
+    vec3 q = clip.xyz * 0.5 + 0.5;
+    if (any(lessThan(q.xy, vec2(0.02))) || any(greaterThan(q.xy, vec2(0.98)))) return 1.0;
+    float spin = hash21(gl_FragCoord.xy) * 6.2831853;
+    float occluded = 0.0;
+    for (int i = 0; i < 16; ++i) {
+        float t = (float(i) + 0.5) / 16.0;
+        float r = 1.5 * t;                           // world units
+        float a = spin + float(i) * 2.399963;
+        vec2 dir = vec2(cos(a), sin(a));
+        vec4 c2 = uTopViewProjection * vec4(start + vec3(dir.x, 0.0, dir.y) * r, 1.0);
+        float top = texture(uTopMap, c2.xy * 0.5 + 0.5).r;
+        float rise = (q.z - top) * uTopDepthRange;   // how far it stands above us
+        occluded += clamp(rise / (r + 0.12) - 0.08, 0.0, 1.0);
+    }
+    return clamp(1.0 - occluded / 16.0 * 0.95, 0.12, 1.0);
+}
 
 // How much sun reaches this point: 1 full, 0 fully shadowed.
 float sunVisibility(vec3 worldPos, float ndl) {
@@ -156,7 +277,8 @@ void main() {
     // Surface colours are authored in gamma and have to be decoded. Light
     // colours are intensities, not pictures of anything, so they are already
     // linear: decoding them as well darkened the whole scene twice over.
-    vec3 albedo = toLinear(vColor.rgb);
+    int  material = int(vSurface.w * 255.0 + 0.5);
+    vec3 albedo = surfaceTexture(material, toLinear(vColor.rgb), vWorldPos, n, roughness);
     vec3 sunCol = uSunColor;
     vec3 skyCol = uSkyColor;
     vec3 grdCol = uGroundColor;
@@ -168,7 +290,11 @@ void main() {
 
     float ndl = max(dot(n, l), 0.0);
     // Wrapped diffuse softens the terminator, which suits the stylised look.
-    float wrapped = ndl * 0.82 + 0.18;
+    float wrapped = ndl;
+    float open = skyVisibility(vWorldPos, n);
+    ambient *= open;
+    // Sunlit ground lights the walls that face it.
+    ambient += sunCol * vec3(0.30, 0.28, 0.22) * 0.16 * (1.0 - hemi * 0.8) * open;
 
     // Cast shadows take out the direct sun only. The ambient term stays, so
     // what is in shadow is still readable rather than black.
@@ -205,9 +331,21 @@ void main() {
 
     vec3 lit = diffuse + direct + reflected;
 
+    if (material == 4) {
+        // A window by day is a dark room behind a mirror. The room varies from
+        // pane to pane; the mirror shows the sky, more so at a glance.
+        vec3 room = albedo * 0.16;
+        vec3 wobble = (vec3(hash21(floor(vWorldPos.xz * 3.0) + floor(vWorldPos.y * 1.5)),
+                            hash21(floor(vWorldPos.zx * 3.0) + 7.0), 0.5) - 0.5) * 0.10;
+        vec3 mirror = skyAt(normalize(reflect(-v, normalize(n + wobble))));
+        float f = 0.16 + 0.84 * pow(1.0 - ndv, 4.0);
+        lit = room * (0.5 + 0.5 * open) + mirror * f + direct;
+    }
+
     // Emissive mask: alpha below 1 marks lit windows and signs, which should
     // keep their colour at night rather than going dark with the rest.
     float emissive = 1.0 - vColor.a;
+    if (material == 4) emissive *= uNight;            // windows light up after dark
     lit = mix(lit, albedo * 1.15, emissive);
 
     // Tone map in linear, then fog in display space: fog is what the air
@@ -275,7 +413,25 @@ uniform vec3  uFogColor;
 uniform float uFogDensity;
 uniform vec3  uCameraPos;
 
+uniform float uTime;
+
 out vec4 FragColor;
+
+float hash21(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x),
+               mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y);
+}
+float ripple(vec2 p) {
+    return vnoise(p * 3.1 + vec2(uTime * 0.5, uTime * 0.2)) * 0.6 +
+           vnoise(p * 7.3 - vec2(uTime * 0.3, uTime * 0.6)) * 0.3;
+}
 
 void main() {
     vec3 n = normalize(vNormal);
@@ -284,20 +440,26 @@ void main() {
     // Vertex alpha carries depth: shallow water is clearer and lighter.
     float depth = vColor.a;
 
-    vec3 shallow = vec3(0.38, 0.68, 0.70);
-    vec3 deep    = vec3(0.07, 0.21, 0.38);
+    vec3 shallow = vec3(0.16, 0.34, 0.33);
+    vec3 deep    = vec3(0.03, 0.12, 0.19);
     vec3 base    = mix(shallow, deep, depth);
 
-    float ndl = max(dot(n, normalize(uSunDirection)), 0.0);
-    vec3 lit = base * (uSkyColor * 0.55 + uSunColor * (ndl * 0.5 + 0.5));
+    // Ripples: two drifting noise fields, tilting the normal. The big waves
+    // are in the vertices; these are what catch the light.
+    vec2 p = vWorldPos.xz;
+    float e = 0.05;
+    float h0 = ripple(p), hx = ripple(p + vec2(e, 0.0)), hz = ripple(p + vec2(0.0, e));
+    float calm = 1.0 / (1.0 + length(vWorldPos - uCameraPos) * 0.035);
+    n = normalize(n + vec3(h0 - hx, 0.0, h0 - hz) * 1.5 * calm);
 
-    // Specular glint, and a Fresnel rim so grazing angles turn sky-coloured.
-    vec3 halfway = normalize(normalize(uSunDirection) + viewDir);
-    float spec = pow(max(dot(n, halfway), 0.0), 64.0);
-    lit += uSunColor * spec * 0.6;
+    vec3 sunDir = normalize(uSunDirection);
+    vec3 lit = base * (0.55 + 0.6 * max(dot(n, sunDir), 0.0)) * dot(uSunColor, vec3(0.28));
 
-    float fresnel = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
-    lit = mix(lit, uSkyColor, fresnel * 0.45);
+    vec3 r = reflect(-viewDir, n);
+    vec3 sky = mix(vec3(0.68, 0.76, 0.83), vec3(0.22, 0.38, 0.60), pow(clamp(r.y, 0.0, 1.0), 0.6));
+    float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(n, viewDir), 0.0), 4.0);
+    lit = mix(lit, sky * dot(uSunColor, vec3(0.28)), clamp(fresnel, 0.0, 0.9));
+    lit += uSunColor * pow(max(dot(r, sunDir), 0.0), 220.0) * 1.1;
 
     float dist = length(vWorldPos - uCameraPos);
     float fog  = 1.0 - exp(-dist * uFogDensity);
@@ -305,7 +467,7 @@ void main() {
 
     // Shallow edges fade out so the shoreline is a soft meeting rather than a
     // hard polygon seam against the sand.
-    float alpha = mix(0.72, 0.95, depth);
+    float alpha = mix(0.35, 0.94, smoothstep(0.0, 0.45, depth));
     FragColor = vec4(lit, alpha);
 }
 )GLSL";

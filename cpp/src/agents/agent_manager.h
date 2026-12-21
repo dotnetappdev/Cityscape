@@ -16,6 +16,8 @@
 #include "render/mesh.h"
 #include "world/grid.h"
 
+#include <cstdint>
+#include <unordered_map>
 #include <vector>
 
 namespace cityscape {
@@ -49,10 +51,15 @@ private:
         std::vector<Coord> path;
         size_t pathIndex = 0;
         float  repathTimer = 0.0f;
+        float  waiting = 0.0f;    // seconds held in a queue or at a light
     };
 
     bool chooseRoute(const RoadNetwork& roads, Agent& agent, Rng& rng);
     Coord randomTile(const RoadNetwork& roads, Rng& rng, bool onFoot) const;
+    // True when a light or the vehicle in front says stop.
+    bool  mustWait(const RoadNetwork& roads, const Agent& agent, Coord current, Coord next,
+                   const Vec3& forward) const;
+    static int64_t tileKey(int x, int z) { return (int64_t(x) << 32) ^ uint32_t(z); }
     void  appendTransformed(const Template& tpl, const Mat4& transform);
 
     std::vector<Template> templates_;
@@ -74,6 +81,8 @@ private:
     int pedestrianCount_ = 0;
     int stranded_ = 0;
     float refreshTimer_ = 0.0f;
+    float clock_ = 0.0f;
+    std::unordered_map<int64_t, std::vector<int>> byTile_;
 };
 
 } // namespace cityscape

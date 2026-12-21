@@ -60,9 +60,10 @@ void ShadowMap::fit(const Vec3& centre, float radius, const Vec3& sunDirection) 
     const Mat4 view = Mat4::lookAt(eye, centre, up);
     const Mat4 proj = Mat4::orthographic(-span, span, -span, span, 1.0f, back + span * 2.4f);
     lightViewProjection_ = proj * view;
+    depthRange_ = back + span * 2.4f - 1.0f;
 }
 
-void ShadowMap::beginDepthPass() {
+void ShadowMap::beginDepthPass(bool cullFront) {
     gl::BindFramebuffer(gl::FRAMEBUFFER, fbo_);
     gl::Viewport(0, 0, resolution_, resolution_);
     gl::Clear(gl::DEPTH_BUFFER_BIT);
@@ -70,7 +71,7 @@ void ShadowMap::beginDepthPass() {
     // the one compared against itself, which removes almost all the acne
     // without needing a large bias that would detach shadows from their feet.
     gl::Enable(gl::CULL_FACE);
-    gl::CullFace(gl::FRONT);
+    gl::CullFace(cullFront ? gl::FRONT : gl::BACK);
 }
 
 void ShadowMap::endDepthPass(int viewportWidth, int viewportHeight) {

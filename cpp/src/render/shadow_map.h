@@ -28,6 +28,7 @@ public:
 
     bool valid() const { return fbo_ != 0; }
     int  resolution() const { return resolution_; }
+    float depthRange() const { return depthRange_; }   // world units over 0..1
 
     // Points the light at a box of the given radius around `centre`, looking
     // along `sunDirection` (which points from the ground towards the sun).
@@ -35,7 +36,8 @@ public:
 
     // Binds the framebuffer and clears it. Draw the scene after this with a
     // depth-only shader, then call endDepthPass().
-    void beginDepthPass();
+    // `cullFront` keeps acne off a shadow map; a height map wants top faces.
+    void beginDepthPass(bool cullFront = true);
     void endDepthPass(int viewportWidth, int viewportHeight);
 
     void bindTexture(gl::GLenum unit) const;
@@ -46,6 +48,7 @@ private:
     gl::GLuint fbo_        = 0;
     gl::GLuint texture_    = 0;
     int    resolution_ = 0;
+    float  depthRange_ = 1.0f;
     Mat4   lightViewProjection_ = Mat4::identity();
 };
 
