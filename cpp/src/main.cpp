@@ -9,6 +9,9 @@
 #include "world/terrain.h"
 #include "world/terrain_renderer.h"
 #include "tools/showcase.h"
+#include "tools/demo_town.h"
+#include "buildings/road_network.h"
+#include "buildings/building_registry.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -20,12 +23,17 @@ using namespace cityscape;
 namespace {
 
 struct Lighting {
-    Vec3  sunDirection{0.42f, 0.78f, 0.46f};   // towards the sun
-    Color sunColor   = palette::hex("FFE9C4");
-    Color skyColor   = palette::hex("5E7E9E");
-    Color groundColor= palette::hex("3C3A33");
-    Color fogColor   = palette::hex("A8BBCB");
-    float fogDensity = 0.0032f;
+    Vec3 sunDirection{0.42f, 0.78f, 0.46f};   // towards the sun
+
+    // Ambient and sun are scaled so a fully lit upward face lands just under
+    // 1.0. Left at full strength they sum to about 1.4, and every pale
+    // surface -- concrete, plaster, paving -- clips to flat white and loses
+    // all its detail.
+    Color sunColor    = palette::hex("FFE9C4") * 0.70f;
+    Color skyColor    = palette::hex("5E7E9E") * 0.55f;
+    Color groundColor = palette::hex("3C3A33") * 0.55f;
+    Color fogColor    = palette::hex("A8BBCB");
+    float fogDensity  = 0.0032f;
 };
 
 void applyLighting(const Shader& shader, const Lighting& light, const Camera& camera) {
@@ -53,6 +61,9 @@ int main(int argc, char** argv) {
     float camDistance = 110.0f, camYaw = 35.0f, camPitch = 34.0f;
     int   focusX = -1, focusZ = -1;
     std::string showcaseName;
+    bool demoTown = false;
+    // Bit 0 ground, 1 roads, 2 buildings, 3 scenery, 4 water.
+    int layers = 0x1F;
 
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
@@ -73,6 +84,8 @@ int main(int argc, char** argv) {
             focusZ = std::atoi(argv[++i]);
         }
         else if (!std::strcmp(a, "--showcase") && i + 1 < argc) showcaseName = argv[++i];
+        else if (!std::strcmp(a, "--town")) demoTown = true;
+        else if (!std::strcmp(a, "--layers") && i + 1 < argc) layers = int(std::strtol(argv[++i], nullptr, 0));
         else if (!std::strcmp(a, "--no-vsync"))   cfg.vsync = false;
         else if (!std::strcmp(a, "--fullscreen")) cfg.fullscreen = true;
     }
@@ -144,6 +157,19 @@ int main(int argc, char** argv) {
                 grid->width(), grid->depth(), terrainSettings.seed,
                 report.riversCarved, int(report.waterShare * 100.0f + 0.5f));
 
+    RoadNetwork roads;
+    BuildingRegistry registry;
+    roads.initialise(*grid);
+    registry.initialise(*grid, roads);
+
+    if (demoTown) {
+        const demo::TownReport town =
+            demo::buildTown(*grid, roads, registry, report.startingSite,
+                            terrainSettings.seed ^ 0x5EED);
+        std::printf("town     : %d road tiles (%d bridged), %d buildings, %d plots rejected\n",
+                    town.roadTiles, town.bridgeTiles, town.buildings, town.rejected);
+    }
+
     TerrainRenderer terrainView;
     terrainView.setHeightScale(terrainSettings.heightScale);
     terrainView.setSeason(0.35f);
@@ -205,10 +231,12 @@ int main(int argc, char** argv) {
         gl::DepthMask(gl::TRUE_);
         groundShader.bind();
         applyLighting(groundShader, light, camera);
-        terrainView.drawGround();
-        terrainView.drawScenery();
+        if (layers & 0x01) terrainView.drawGround();
+        if (layers & 0x02) roads.draw();
+        if (layers & 0x04) registry.draw();
+        if (layers & 0x08) terrainView.drawScenery();
 
-        if (terrainView.hasWater()) {
+        if ((layers & 0x10) && terrainView.hasWater()) {
             gl::Enable(gl::BLEND);
             gl::BlendFunc(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
             // Water still tests depth but does not write it, so overlapping

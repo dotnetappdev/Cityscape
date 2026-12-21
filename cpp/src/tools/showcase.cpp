@@ -4,6 +4,8 @@
 #include "buildings/building_database.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 
 namespace cityscape::showcase {
 namespace {
@@ -17,7 +19,88 @@ void addGround(MeshBuilder& mb, float width, float depth) {
 
 } // namespace
 
+// Builds every definition at several seeds and reports any mesh whose extent
+// is wildly out of proportion to its footprint, or whose vertices are not
+// finite. A single stray vertex produces one enormous triangle, which is
+// obvious on screen but almost impossible to attribute by eye.
+int auditBuildings() {
+    int problems = 0;
+    MeshBuilder probe;
+
+    for (const BuildingDef& def : buildingdb::all()) {
+        if (def.isZoneTool || def.isRoadTool) continue;
+
+        for (int s = 0; s < 6; ++s) {
+            probe.clear();
+            buildingmesh::build(probe, def, 7000 + s * 991);
+            if (probe.empty()) {
+                std::printf("  %-18s seed %d: produced no geometry\n", def.id.c_str(), s);
+                ++problems;
+                continue;
+            }
+
+            Vec3 lo = probe.vertices()[0].position;
+            Vec3 hi = lo;
+            bool finite = true;
+            for (const Vertex& v : probe.vertices()) {
+                if (!std::isfinite(v.position.x) || !std::isfinite(v.position.y) ||
+                    !std::isfinite(v.position.z)) { finite = false; break; }
+                lo = minv(lo, v.position);
+                hi = maxv(hi, v.position);
+            }
+            if (!finite) {
+                std::printf("  %-18s seed %d: non-finite vertex\n", def.id.c_str(), s);
+                ++problems;
+                continue;
+            }
+
+            // Hunt for large, very pale, near-ground triangles: the signature
+            // of a stray slab sitting in the street.
+            const auto& idx = probe.indices();
+            const auto& vtx = probe.vertices();
+            for (size_t t = 0; t + 2 < idx.size(); t += 3) {
+                const Vertex& a = vtx[idx[t]];
+                const Vertex& b = vtx[idx[t + 1]];
+                const Vertex& c = vtx[idx[t + 2]];
+                if (a.position.y > 0.3f || b.position.y > 0.3f || c.position.y > 0.3f) continue;
+                const float area = cross(b.position - a.position,
+                                         c.position - a.position).length() * 0.5f;
+                if (area < 1.2f) continue;
+                const uint32_t col = a.color;
+                const int r = int(col & 0xFF), g = int((col >> 8) & 0xFF),
+                          bl = int((col >> 16) & 0xFF);
+                if (r > 215 && g > 215 && bl > 215) {
+                    std::printf("  %-18s seed %d: pale ground triangle, area %.1f, rgb %d,%d,%d\n",
+                                def.id.c_str(), s, area, r, g, bl);
+                    ++problems;
+                    break;
+                }
+            }
+
+            const Vec3 size = hi - lo;
+            // A building may overhang its plot a little -- canopies, roof
+            // eaves, chimneys -- but not by multiples of it.
+            const float allowedX = float(def.sizeX) * 2.0f + 4.0f;
+            const float allowedZ = float(def.sizeZ) * 2.0f + 4.0f;
+            const float allowedY = 32.0f;
+            if (size.x > allowedX || size.z > allowedZ || size.y > allowedY) {
+                std::printf("  %-18s seed %d: extent %.1f x %.1f x %.1f for a %dx%d plot\n",
+                            def.id.c_str(), s, size.x, size.y, size.z, def.sizeX, def.sizeZ);
+                ++problems;
+            }
+        }
+    }
+    std::printf("audit: %d problem%s\n", problems, problems == 1 ? "" : "s");
+    return problems;
+}
+
 bool build(const std::string& name, MeshBuilder& mb, float& widthOut) {
+    if (name == "audit") {
+        auditBuildings();
+        widthOut = 1.0f;
+        return true;
+    }
+
     if (name == "trees") {
         constexpr int   kKinds  = int(TreeKind::Count);
         constexpr float spacing = 4.0f;

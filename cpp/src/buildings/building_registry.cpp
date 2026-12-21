@@ -1,0 +1,229 @@
+#include "buildings/building_registry.h"
+#include "mesh/building_mesh.h"
+#include "world/gridmath.h"
+
+#include <algorithm>
+
+namespace cityscape {
+
+const char* describe(PlacementResult result) {
+    switch (result) {
+        case PlacementResult::Ok:               return "Ready to build";
+        case PlacementResult::OutOfBounds:      return "Outside the map";
+        case PlacementResult::Occupied:         return "Something is already here";
+        case PlacementResult::TooSteep:         return "The ground is too steep";
+        case PlacementResult::OnWater:          return "This cannot be built on water";
+        case PlacementResult::NotOnWater:       return "This must be built on water";
+        case PlacementResult::NoWaterAdjacency: return "This must be beside water";
+        case PlacementResult::NoRoadAccess:     return "No road connection";
+        case PlacementResult::TooExpensive:     return "You cannot afford this";
+        case PlacementResult::Locked:           return "Not unlocked yet";
+    }
+    return "Cannot build here";
+}
+
+void BuildingRegistry::initialise(const WorldGrid& grid, const RoadNetwork& roads) {
+    grid_  = &grid;
+    roads_ = &roads;
+    instances_.clear();
+    liveCount_ = 0;
+
+    chunksX_ = (grid.width() + kChunkSize - 1) / kChunkSize;
+    chunksZ_ = (grid.depth() + kChunkSize - 1) / kChunkSize;
+    chunks_.clear();
+    chunks_.resize(size_t(chunksX_) * size_t(chunksZ_));
+    chunkDirty_.assign(size_t(chunksX_) * size_t(chunksZ_), 0);
+}
+
+PlacementResult BuildingRegistry::validate(const BuildingDef& def, Coord origin,
+                                           int rotation, int playerLevel, int funds) const {
+    if (!grid_ || !roads_) return PlacementResult::OutOfBounds;
+    if (def.requiredLevel > playerLevel) return PlacementResult::Locked;
+    if (def.cost > funds)                return PlacementResult::TooExpensive;
+
+    const int sx = (rotation % 2 == 0) ? def.sizeX : def.sizeZ;
+    const int sz = (rotation % 2 == 0) ? def.sizeZ : def.sizeX;
+
+    if (!grid_->inBounds(origin, sx, sz)) return PlacementResult::OutOfBounds;
+
+    bool anyWater = false;
+    bool allWater = true;
+
+    for (int z = origin.z; z < origin.z + sz; ++z)
+        for (int x = origin.x; x < origin.x + sx; ++x) {
+            const Tile t = grid_->get(x, z);
+            if (t.buildingId >= 0)       return PlacementResult::Occupied;
+            if (roads_->hasRoad({x, z})) return PlacementResult::Occupied;
+            if (t.isWater()) anyWater = true; else allWater = false;
+            if ((t.flags & TF_Blocked) != 0 && !def.placeOnWater)
+                return PlacementResult::TooSteep;
+        }
+
+    if (anyWater && !def.placeOnWater)  return PlacementResult::OnWater;
+    if (def.placeOnWater && !anyWater)  return PlacementResult::NotOnWater;
+
+    if (def.requiresFlat && !allWater &&
+        grid_->maxSlopeInFootprint(origin, sx, sz) > def.maxSlope)
+        return PlacementResult::TooSteep;
+
+    if (def.requiresWaterAdjacency && !anyWater) {
+        bool nearWater = false;
+        for (int z = origin.z; z < origin.z + sz && !nearWater; ++z)
+            for (int x = origin.x; x < origin.x + sx; ++x)
+                if (grid_->isWaterAdjacent({x, z})) { nearWater = true; break; }
+        if (!nearWater) return PlacementResult::NoWaterAdjacency;
+    }
+
+    if (def.requiresRoad) {
+        Coord road;
+        if (!tryFindFrontage(origin, sx, sz, road)) return PlacementResult::NoRoadAccess;
+    }
+
+    return PlacementResult::Ok;
+}
+
+// Finds an adjacent road a building may front onto -- so, not a highway.
+bool BuildingRegistry::tryFindFrontage(Coord origin, int sx, int sz, Coord& road) const {
+    auto consider = [&](Coord c) {
+        if (roads_->allowsFrontage(c)) { road = c; return true; }
+        return false;
+    };
+    for (int x = origin.x - 1; x <= origin.x + sx; ++x) {
+        if (consider({x, origin.z - 1}))  return true;
+        if (consider({x, origin.z + sz})) return true;
+    }
+    for (int z = origin.z - 1; z <= origin.z + sz; ++z) {
+        if (consider({origin.x - 1, z}))  return true;
+        if (consider({origin.x + sx, z})) return true;
+    }
+    return false;
+}
+
+int32_t BuildingRegistry::place(WorldGrid& grid, const BuildingDef& def, Coord origin,
+                                int rotation, int32_t seed, bool levelGround) {
+    const int sx = (rotation % 2 == 0) ? def.sizeX : def.sizeZ;
+    const int sz = (rotation % 2 == 0) ? def.sizeZ : def.sizeX;
+    if (!grid.inBounds(origin, sx, sz)) return -1;
+
+    BuildingInstance inst;
+    inst.id       = int32_t(instances_.size());
+    inst.def      = &def;
+    inst.origin   = origin;
+    inst.rotation = rotation & 3;
+    inst.seed     = seed;
+
+    // Levelling makes the footprint flat. On load the ground is already as it
+    // was left, so re-levelling would compound its own rounding every time.
+    const float groundY = levelGround ? grid.levelFootprint(origin, sx, sz)
+                                      : grid.averageCornerHeight(origin, sx, sz);
+
+    inst.worldCentre = {float(origin.x) + float(sx) * 0.5f, groundY,
+                        float(origin.z) + float(sz) * 0.5f};
+
+    for (int z = origin.z; z < origin.z + sz; ++z)
+        for (int x = origin.x; x < origin.x + sx; ++x) {
+            Tile& t = grid.at(x, z);
+            t.buildingId = inst.id;
+            t.flags |= TF_Occupied;
+        }
+
+    Coord road;
+    if (tryFindFrontage(origin, sx, sz, road)) {
+        inst.frontDoor     = road;
+        inst.hasRoadAccess = true;
+    }
+
+    instances_.push_back(inst);
+    ++liveCount_;
+    markDirty(origin);
+    markDirty({origin.x + sx - 1, origin.z + sz - 1});
+    return inst.id;
+}
+
+bool BuildingRegistry::demolish(WorldGrid& grid, Coord c) {
+    if (!grid.inBounds(c)) return false;
+    const int32_t id = grid.at(c).buildingId;
+    if (id < 0 || size_t(id) >= instances_.size()) return false;
+
+    BuildingInstance& inst = instances_[size_t(id)];
+    if (!inst.def) return false;
+
+    const int sx = inst.sizeX(), sz = inst.sizeZ();
+    for (int z = inst.origin.z; z < inst.origin.z + sz; ++z)
+        for (int x = inst.origin.x; x < inst.origin.x + sx; ++x) {
+            if (!grid.inBounds(x, z)) continue;
+            Tile& t = grid.at(x, z);
+            t.buildingId = -1;
+            t.flags = uint16_t(t.flags & ~TF_Occupied);
+        }
+
+    markDirty(inst.origin);
+    markDirty({inst.origin.x + sx - 1, inst.origin.z + sz - 1});
+    // The slot is left in place so ids stay stable; a null def marks it dead.
+    inst.def = nullptr;
+    --liveCount_;
+    return true;
+}
+
+const BuildingInstance* BuildingRegistry::at(Coord c) const {
+    if (!grid_ || !grid_->inBounds(c)) return nullptr;
+    const int32_t id = grid_->at(c).buildingId;
+    if (id < 0 || size_t(id) >= instances_.size()) return nullptr;
+    const BuildingInstance& inst = instances_[size_t(id)];
+    return inst.def ? &inst : nullptr;
+}
+
+BuildingInstance* BuildingRegistry::mutableAt(Coord c) {
+    return const_cast<BuildingInstance*>(at(c));
+}
+
+void BuildingRegistry::markDirty(Coord c) {
+    if (chunksX_ <= 0) return;
+    const int cx = std::clamp(c.x / kChunkSize, 0, chunksX_ - 1);
+    const int cz = std::clamp(c.z / kChunkSize, 0, chunksZ_ - 1);
+    chunkDirty_[size_t(cz) * size_t(chunksX_) + size_t(cx)] = 1;
+}
+
+void BuildingRegistry::refresh(const WorldGrid& grid) {
+    grid_ = &grid;
+    for (size_t i = 0; i < chunkDirty_.size(); ++i)
+        if (chunkDirty_[i]) {
+            rebuildChunk(grid, int(i));
+            chunkDirty_[i] = 0;
+        }
+}
+
+void BuildingRegistry::rebuildChunk(const WorldGrid& grid, int chunkIndex) {
+    const int cx = chunkIndex % chunksX_;
+    const int cz = chunkIndex / chunksX_;
+    const int minX = cx * kChunkSize, minZ = cz * kChunkSize;
+    const int maxX = minX + kChunkSize, maxZ = minZ + kChunkSize;
+
+    builder_.clear();
+
+    for (const BuildingInstance& inst : instances_) {
+        if (!inst.def) continue;
+        // A building belongs to the chunk holding its origin, so one that
+        // straddles a seam is still emitted exactly once.
+        if (inst.origin.x < minX || inst.origin.x >= maxX) continue;
+        if (inst.origin.z < minZ || inst.origin.z >= maxZ) continue;
+
+        const int sx = inst.sizeX(), sz = inst.sizeZ();
+        const float groundY = grid.averageCornerHeight(inst.origin, sx, sz);
+
+        builder_.pushMatrix();
+        builder_.translate(float(inst.origin.x) + float(sx) * 0.5f, groundY,
+                           float(inst.origin.z) + float(sz) * 0.5f);
+        builder_.rotateY(float(inst.rotation) * 90.0f);
+        buildingmesh::build(builder_, *inst.def, inst.seed);
+        builder_.popMatrix();
+    }
+
+    builder_.toMesh(chunks_[size_t(chunkIndex)]);
+}
+
+void BuildingRegistry::draw() const {
+    for (const Mesh& m : chunks_) m.draw();
+}
+
+} // namespace cityscape

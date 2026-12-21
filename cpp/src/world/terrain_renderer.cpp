@@ -139,8 +139,18 @@ void TerrainRenderer::buildChunk(const WorldGrid& grid, int cx, int cz, Chunk& c
 }
 
 void TerrainRenderer::scatterScenery(const WorldGrid& grid, int x, int z, const Tile& tile) {
-    if (tile.isWater() || tile.isOccupied()) return;
+    if (tile.isWater() || tile.isOccupied() || tile.hasRoad()) return;
     if (sceneryDensity_ <= 0.0f) return;
+
+    // A tree is far wider than the tile it stands on, so one planted beside a
+    // street or a wall hangs over it. Keeping a one-tile margin around
+    // anything built is what stops a town filling up with trees growing
+    // through its own roofs.
+    for (int dz = -1; dz <= 1; ++dz)
+        for (int dx = -1; dx <= 1; ++dx) {
+            const Tile n = grid.get(x + dx, z + dz);
+            if (n.isOccupied() || n.hasRoad()) return;
+        }
 
     // One stream per tile, seeded from the coordinates, so the same map always
     // grows the same forest no matter which chunk is rebuilt or when.
