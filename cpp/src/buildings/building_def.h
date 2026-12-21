@@ -16,7 +16,7 @@ namespace cityscape {
 
 // Top-level grouping. Drives the toolbar and the radial picker's outer ring.
 enum class BuildCategory : uint8_t {
-    Zoning = 0, Roads, Farming, Power, WaterWorks, Services,
+    Zoning = 0, Roads, Buildings, Farming, Power, WaterWorks, Services,
     Education, Leisure, Transport, Industry, Terraform, Demolish, Count
 };
 

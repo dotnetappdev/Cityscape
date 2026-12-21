@@ -15,17 +15,20 @@ struct CategoryEntry {
 
 // Terraform and Demolish sit at the end, away from the building tools, so a
 // mis-click does not bulldoze anything.
-constexpr std::array<CategoryEntry, 12> kCategories = {{
+constexpr std::array<CategoryEntry, 13> kCategories = {{
     {BuildCategory::Zoning,     "ZONE",   "1"},
     {BuildCategory::Roads,      "ROAD",   "2"},
-    {BuildCategory::Farming,    "FARM",   "3"},
-    {BuildCategory::Power,      "POWER",  "4"},
-    {BuildCategory::WaterWorks, "WATER",  "5"},
-    {BuildCategory::Services,   "SERV",   "6"},
-    {BuildCategory::Education,  "EDU",    "7"},
-    {BuildCategory::Leisure,    "PARK",   "8"},
-    {BuildCategory::Transport,  "TRANS",  "9"},
-    {BuildCategory::Industry,   "IND",    "0"},
+    // Houses, shops and offices, placed directly rather than waiting for a
+    // zone to grow them.
+    {BuildCategory::Buildings,  "BUILD",  "3"},
+    {BuildCategory::Farming,    "FARM",   "4"},
+    {BuildCategory::Power,      "POWER",  "5"},
+    {BuildCategory::WaterWorks, "WATER",  "6"},
+    {BuildCategory::Services,   "SERV",   "7"},
+    {BuildCategory::Education,  "EDU",    "8"},
+    {BuildCategory::Leisure,    "PARK",   "9"},
+    {BuildCategory::Transport,  "TRANS",  "0"},
+    {BuildCategory::Industry,   "IND",    "I"},
     {BuildCategory::Terraform,  "LAND",   "-"},
     {BuildCategory::Demolish,   "RAZE",   "="},
 }};
@@ -34,6 +37,7 @@ Color categoryColor(BuildCategory c) {
     switch (c) {
         case BuildCategory::Zoning:     return palette::hex("5BC27A");
         case BuildCategory::Roads:      return palette::hex("9A9A94");
+        case BuildCategory::Buildings:  return palette::hex("C8A878");
         case BuildCategory::Farming:    return palette::hex("C2B45A");
         case BuildCategory::Power:      return palette::hex("E8C54A");
         case BuildCategory::WaterWorks: return palette::hex("4FA8D4");
@@ -75,6 +79,20 @@ void Hud::drawCategoryIcon(UiRenderer& ui, BuildCategory c,
                 ui.rect(x + u * (1.5f + float(i) * 2.0f), y + u * 3.7f, u, u * 0.6f,
                         palette::UiPanel);
             break;
+        case BuildCategory::Buildings: {
+            // A low block beside a taller one, with windows: the plainest
+            // thing that reads as "put up a building" at this size.
+            ui.rect(x + u * 1.2f, y + u * 3.2f, u * 2.6f, u * 3.6f, tint);
+            ui.rect(x + u * 4.4f, y + u * 1.4f, u * 2.4f, u * 5.4f, tint);
+            for (int i = 0; i < 2; ++i)
+                for (int j = 0; j < 2; ++j)
+                    ui.rect(x + u * (1.7f + float(i) * 1.2f), y + u * (3.8f + float(j) * 1.3f),
+                            u * 0.7f, u * 0.8f, palette::UiPanel);
+            for (int j = 0; j < 3; ++j)
+                ui.rect(x + u * 5.1f, y + u * (2.0f + float(j) * 1.4f), u * 0.9f, u * 0.8f,
+                        palette::UiPanel);
+            break;
+        }
         case BuildCategory::Farming:
             for (int i = 0; i < 3; ++i)
                 ui.rect(x + u * (1.5f + float(i) * 2.0f), y + u * 2.0f, u, u * 4.0f, tint);

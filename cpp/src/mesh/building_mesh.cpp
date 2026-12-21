@@ -142,6 +142,36 @@ void massBlock(MeshBuilder& mb, const Vec3& base, const Vec3& size, const Color&
 
     mb.addChamferedBox({base.x, y, base.z}, {size.x, body, size.z}, chamfer, wall);
 
+    // Articulation. A flat painted wall is the main thing that reads as
+    // amateur: real facades are broken up either horizontally, by a course
+    // of stone at every floor, or vertically, by piers standing proud at the
+    // corners. Which one a building gets is fixed by its own position and
+    // size, so a street has both kinds in it but each building keeps its own.
+    const float style  = windowHash(base.x + size.x * 3.1f, base.z - size.z, size.y);
+    const int   floors = std::max(1, int(body / kFloor + 0.5f));
+
+    if (style < 0.44f && floors >= 2) {
+        for (int f = 1; f < floors; ++f) {
+            const float by = y + body * float(f) / float(floors);
+            mb.addChamferedBox({base.x, by - 0.026f, base.z},
+                               {size.x + 0.035f, 0.052f, size.z + 0.035f}, chamfer,
+                               palette::shade(wall, 0.13f));
+        }
+    } else if (style < 0.76f) {
+        // Piers set into the cut corners, so they read as stonework holding
+        // the corner rather than as posts bolted onto a box.
+        const float px = size.x * 0.5f - chamfer * 0.34f;
+        const float pz = size.z * 0.5f - chamfer * 0.34f;
+        const Color pier = style < 0.6f ? palette::tint(wall, 0.11f)
+                                        : palette::shade(wall, 0.11f);
+        for (int i = 0; i < 4; ++i) {
+            const float sx = (i & 1) ? 1.0f : -1.0f;
+            const float sz = (i & 2) ? 1.0f : -1.0f;
+            mb.addGroundedBox({base.x + px * sx, y, base.z + pz * sz},
+                              {0.1f, body, 0.1f}, pier);
+        }
+    }
+
     if (cornice) {
         // The rim of the parapet, standing proud of the wall...
         mb.addChamferedBox({base.x, y + body, base.z},

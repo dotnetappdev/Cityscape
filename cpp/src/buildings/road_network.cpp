@@ -221,6 +221,24 @@ float RoadNetwork::surfaceY(Coord c) const {
     return grid_->get(c.x, c.z).height + kSurfaceLift;
 }
 
+float RoadNetwork::surfaceYAt(float worldX, float worldZ) const {
+    if (!grid_) return 0.0f;
+    const Coord c{int(std::floor(worldX)), int(std::floor(worldZ))};
+
+    // A bridge deck really is flat, so there the tile's own height is right.
+    if (inBounds(c) && class_[size_t(index(c))] == RoadClass::Bridge)
+        return grid_->getWaterLevel(c.x, c.z) + 0.55f;
+
+    // Everywhere else the carriageway is draped on the heightfield, so the
+    // only height that puts a vehicle on the road rather than through it is
+    // the one sampled at the point the vehicle is actually standing. Taking
+    // the next tile's single height instead dropped traffic a whole tile's
+    // worth of fall on a slope.
+    const float ground = grid_->sampleHeight(worldX, worldZ);
+    const bool onRoad = inBounds(c) && class_[size_t(index(c))] != RoadClass::None;
+    return onRoad ? ground + kSurfaceLift : ground;
+}
+
 float RoadNetwork::neighbourSurfaceY(const WorldGrid& grid, Coord n) const {
     if (classAt(n) == RoadClass::Bridge) return grid.getWaterLevel(n.x, n.z) + 0.55f;
     return grid.get(n.x, n.z).height + kSurfaceLift;

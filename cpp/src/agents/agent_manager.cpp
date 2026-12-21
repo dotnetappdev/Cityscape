@@ -179,9 +179,18 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
         const Vec3 step = toTarget / distance * std::min(distance, agent.speed * dt);
         flat += step;
 
-        // Ride the terrain, or the bridge deck where there is one.
-        const float groundY = roads.hasRoad(next) ? roads.surfaceY(next)
-                                                  : grid.sampleHeight(flat.x, flat.z);
+        // Stand on whatever is under the wheels at this exact point, not at
+        // the middle of the tile being driven towards. Sampling the next
+        // tile sank traffic into the road on every slope and dropped it
+        // through the carriageway at the crest of a hill.
+        float groundY = roads.surfaceYAt(flat.x, flat.z);
+
+        // Nothing is ever allowed under the ground. Bridges aside, this is
+        // the floor: if the road lookup disagrees with the terrain, the
+        // terrain wins.
+        if (!roads.isBridge(roads.hasRoad(next) ? next : current))
+            groundY = std::max(groundY, grid.sampleHeight(flat.x, flat.z));
+
         agent.position = {flat.x, groundY, flat.z};
 
         // Turn towards the direction of travel rather than snapping, so

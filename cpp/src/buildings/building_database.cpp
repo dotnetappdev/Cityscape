@@ -47,7 +47,9 @@ void addGrowable(const char* id, const char* name, BuildingArchetype archetype,
     BuildingDef d;
     d.id              = id;
     d.displayName     = name;
-    d.category        = BuildCategory::Zoning;
+    // Growable, but also offered in the build category so a player can put
+    // one up directly instead of painting a zone and waiting for it.
+    d.category        = BuildCategory::Buildings;
     d.archetype       = archetype;
     d.isGrowable      = true;
     d.growsIn         = zone;
@@ -1553,7 +1555,10 @@ std::vector<const BuildingDef*> inCategory(BuildCategory category, int maxLevel)
     ensureBuilt();
     std::vector<const BuildingDef*> result;
     for (const BuildingDef& d : g_all)
-        if (d.category == category && d.requiredLevel <= maxLevel && !d.isGrowable)
+        // The build category is where the growables live when a player wants
+        // to put one up directly instead of zoning and waiting.
+        if (d.category == category && d.requiredLevel <= maxLevel &&
+            (!d.isGrowable || category == BuildCategory::Buildings))
             result.push_back(&d);
     return result;
 }

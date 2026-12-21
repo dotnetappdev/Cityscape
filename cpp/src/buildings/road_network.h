@@ -62,6 +62,11 @@ public:
     void  forEachNeighbour(Coord c, bool onFoot, const std::function<void(Coord)>& visit) const;
 
     float surfaceY(Coord c) const;
+    bool  isBridge(Coord c) const { return classAt(c) == RoadClass::Bridge; }
+    // The height of whatever a vehicle is standing on at an exact position:
+    // the draped carriageway, a bridge deck, or bare ground. Per-tile heights
+    // are not enough now that roads follow the terrain between tiles.
+    float surfaceYAt(float worldX, float worldZ) const;
 
     void refresh(const WorldGrid& grid);   // rebuilds any dirty chunks
     void draw() const;
