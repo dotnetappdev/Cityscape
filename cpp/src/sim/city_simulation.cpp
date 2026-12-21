@@ -1,5 +1,6 @@
 #include "sim/city_simulation.h"
 #include "buildings/building_database.h"
+#include "farming/crop_def.h"
 
 #include <algorithm>
 #include <cmath>
@@ -19,6 +20,8 @@ void CitySimulation::initialise(const WorldGrid& grid, const RoadNetwork& roads,
     utilities_.initialise(grid, roads);
     fields_.initialise(grid);
     zones_.initialise(grid, seed);
+    farms_.initialise(grid, seed ^ 0x3A17);
+    farms_.irrigationCheck = [this](Coord c) { return utilities_.hasIrrigation(c); };
     demand_.fill(0.5f);
     alerts_.clear();
     accumulatedDays_ = 0.0;
@@ -58,6 +61,24 @@ void CitySimulation::tickDay(WorldGrid& grid, RoadNetwork& roads, BuildingRegist
                              CityState& city, float days) {
     utilities_.recalculate(grid, roads, buildings);
     fields_.recalculate(grid, roads, buildings, days);
+
+    // Farming runs before the economy so the harvest lands in the same tick
+    // it was earned.
+    const Season season = cropdb::seasonFor(city.season01);
+    const HarvestReport harvest = farms_.tickDay(grid, days, season, rainfall_, frost_);
+    if (harvest.tiles > 0) {
+        foodStored_ += harvest.food;
+        city.funds  += int64_t(harvest.value);
+        if (harvest.tiles >= 8)
+            post(city, "HARVEST IN",
+                 std::to_string(harvest.tiles) + " tiles of " +
+                 cropdb::get(harvest.crop).displayName, 1);
+    }
+    foodPerDay_ = farms_.projectedDailyFood(grid);
+    // The city eats. A shortfall is felt in happiness rather than starvation,
+    // which would be punishing in a builder.
+    foodStored_ = std::max(0.0f, foodStored_ - float(city.population) * 0.02f * days);
+    farms_.refresh(grid);
 
     updatePopulation(buildings, city, days);
     updateEconomy(buildings, city, days);

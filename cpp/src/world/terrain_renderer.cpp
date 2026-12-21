@@ -104,7 +104,13 @@ void TerrainRenderer::buildChunk(const WorldGrid& grid, int cx, int cz, Chunk& c
             const Vec3 p11{float(x + 1), h11, float(z + 1)};
             const Vec3 p01{float(x),     h01, float(z + 1)};
 
-            const Color color = terrainColor(tile.terrain, tileVariation(x, z));
+            Color color = terrainColor(tile.terrain, tileVariation(x, z));
+            // Worked land is bare earth between the rows, not meadow. Without
+            // this a field reads as grass with something scattered on it.
+            if (tile.zone == ZoneType::Farmland)
+                color = cityscape::lerp(color,
+                                      palette::jitterBy(palette::Soil, tileVariation(x, z), 0.07f),
+                                      0.72f);
 
             // Wound counter-clockwise seen from above so the face normal
             // points at the sky; the split follows the shorter diagonal so a
@@ -140,6 +146,9 @@ void TerrainRenderer::buildChunk(const WorldGrid& grid, int cx, int cz, Chunk& c
 
 void TerrainRenderer::scatterScenery(const WorldGrid& grid, int x, int z, const Tile& tile) {
     if (tile.isWater() || tile.isOccupied() || tile.hasRoad()) return;
+    // Zoned land is managed land: a tree standing in the middle of a sown
+    // field is wrong, and it hides the crop underneath it.
+    if (tile.zone != ZoneType::None) return;
     if (sceneryDensity_ <= 0.0f) return;
 
     // A tree is far wider than the tile it stands on, so one planted beside a
@@ -149,7 +158,7 @@ void TerrainRenderer::scatterScenery(const WorldGrid& grid, int x, int z, const 
     for (int dz = -1; dz <= 1; ++dz)
         for (int dx = -1; dx <= 1; ++dx) {
             const Tile n = grid.get(x + dx, z + dz);
-            if (n.isOccupied() || n.hasRoad()) return;
+            if (n.isOccupied() || n.hasRoad() || n.zone != ZoneType::None) return;
         }
 
     // One stream per tile, seeded from the coordinates, so the same map always

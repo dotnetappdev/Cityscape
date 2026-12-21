@@ -69,6 +69,22 @@ private:
     void  buildTile(const WorldGrid& grid, Coord c, RoadClass rc, uint8_t mask, float wear);
     void  buildMarkings(Coord c, RoadClass rc, uint8_t mask, const Vec3& centre, float width);
     void  buildKerbs(Coord c, RoadClass rc, uint8_t mask, const Vec3& centre, float width, float y);
+
+    // Draping. A road tile is not flat: its surface follows the terrain under
+    // it, or the ground falls away beneath the downhill edge and the
+    // carriageway hangs in the air like a diving board. These hold whatever
+    // the tile being built needs, so the helpers below can sample it.
+    const WorldGrid* drapeGrid_ = nullptr;
+    bool             drapeFlat_ = false;   // bridges: a level deck, not terrain
+    float            drapeFlatY_ = 0.0f;
+
+    // Ground height at a world position, plus the surface lift.
+    float drapeY(float x, float z, float lift = 0.0f) const;
+    Vec3  drape(const Vec3& p, float lift = 0.0f) const {
+        return {p.x, drapeY(p.x, p.z, lift), p.z};
+    }
+    // An axis-aligned patch whose four corners each sit on the ground.
+    void  addDrapedRect(float cx, float cz, float sx, float sz, float lift, const Color& col);
     void  buildBridgeStructure(const WorldGrid& grid, Coord c, float deckY);
     float neighbourSurfaceY(const WorldGrid& grid, Coord n) const;
 

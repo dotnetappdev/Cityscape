@@ -241,12 +241,20 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
                                                            : ZoneType::CommercialHigh;
             else if (distance < 14.0f) zone = roll < 0.55f ? ZoneType::ResidentialMedium
                                                            : ZoneType::CommercialLow;
-            else if (distance < 20.0f) zone = (dx > 8 && roll < 0.5f) ? ZoneType::Industrial
+            else if (distance < 18.0f) zone = (dx > 8 && roll < 0.5f) ? ZoneType::Industrial
                                                                       : ZoneType::ResidentialLow;
-            else                       zone = roll < 0.6f ? ZoneType::Farmland
-                                                          : ZoneType::ResidentialLow;
+            else                       zone = roll < 0.82f ? ZoneType::Farmland
+                                                           : ZoneType::ResidentialLow;
             t.zone = zone;
             ++report.zonedTiles;
+            if (zone == ZoneType::Farmland) {
+                ++report.farmTiles;
+                // Keep the one furthest out, which is the middle of a block of
+                // fields rather than a stray tile on the town's edge.
+                if (!report.farmSample.valid() ||
+                    gridmath::euclidean(c, centre) > gridmath::euclidean(report.farmSample, centre))
+                    report.farmSample = c;
+            }
         }
 
     registry.refresh(grid);

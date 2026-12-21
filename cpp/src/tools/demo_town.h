@@ -19,6 +19,10 @@ struct TownReport {
     int buildings      = 0;
     int rejected       = 0;
     int zonedTiles     = 0;
+    int farmTiles      = 0;
+    // A tile that really is farmland. The centroid of a ring of fields is
+    // the city in the middle of it, which is not where to point a camera.
+    Coord farmSample = Coord::invalid();
     Coord centre       = Coord::invalid();
 };
 

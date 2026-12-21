@@ -1,6 +1,8 @@
 #include "tools/showcase.h"
 #include "mesh/nature.h"
 #include "mesh/building_mesh.h"
+#include "mesh/crop_mesh.h"
+#include "farming/crop_def.h"
 #include "buildings/building_database.h"
 
 #include <algorithm>
@@ -94,7 +96,8 @@ int auditBuildings() {
     return problems;
 }
 
-bool build(const std::string& name, MeshBuilder& mb, float& widthOut) {
+bool build(const std::string& name, MeshBuilder& mb, float& widthOut, float& depthOut) {
+    depthOut = 1.0f;
     if (name == "audit") {
         auditBuildings();
         widthOut = 1.0f;
@@ -158,6 +161,85 @@ bool build(const std::string& name, MeshBuilder& mb, float& widthOut) {
         mb.addFlatQuad({maxX * 0.5f, -0.01f, maxZ * 0.5f},
                        maxX + cell, maxZ + cell, palette::hex("7B9E5C"));
         widthOut = maxX + cell;
+        depthOut = maxZ + cell;
+        return true;
+    }
+
+    // "def:<id>" renders one definition on its own, at several seeds. Far
+    // easier than hunting an archetype down in a city.
+    if (name.rfind("def:", 0) == 0) {
+        const std::string id = name.substr(4);
+        const BuildingDef* def = buildingdb::get(id);
+        if (!def) return false;
+
+        const float cell = float(std::max(def->sizeX, def->sizeZ)) + 3.0f;
+        constexpr int variants = 4;
+        for (int v = 0; v < variants; ++v) {
+            mb.pushMatrix();
+            mb.translate(float(v) * cell, 0.0f, 0.0f);
+            buildingmesh::build(mb, *def, 5500 + v * 211);
+            mb.popMatrix();
+        }
+        mb.addFlatQuad({float(variants - 1) * cell * 0.5f, -0.01f, 0.0f},
+                       float(variants) * cell, cell, palette::hex("7B9E5C"));
+        widthOut = float(variants) * cell;
+        depthOut = cell;
+        return true;
+    }
+
+    if (name == "crops") {
+        // Every crop at full growth, one tile each, on a strip of soil.
+        // One long row: a crop is built for a single tile, so it is shown at
+        // tile scale rather than blown up to fill a showcase cell.
+        const auto& crops = cropdb::all();
+        constexpr float cell = 1.15f;
+        const int perRow = int(crops.size());
+
+        int slot = 0;
+        float maxX = 0.0f, maxZ = 0.0f;
+        for (const CropDef& def : crops) {
+            const float x = float(slot % perRow) * cell;
+            const float z = float(slot / perRow) * cell;
+            maxX = std::max(maxX, x);
+            maxZ = std::max(maxZ, z);
+
+            // A ploughed tile under each, so a crop is seen in a field rather
+            // than floating on nothing.
+            mb.addFlatQuad({x, 0.01f, z}, cell * 0.96f, cell * 0.96f,
+                           palette::jitterBy(palette::Soil, float((slot % 5) - 2) * 0.4f, 0.05f));
+            mb.pushMatrix();
+            mb.translate(x, 0.0f, z);
+            cropmesh::build(mb, def.type, cropmesh::kStageCount - 1, 2200 + slot * 61);
+            mb.popMatrix();
+            ++slot;
+        }
+
+        widthOut = maxX + cell;
+        depthOut = maxZ + cell;
+        return true;
+    }
+
+    if (name == "growth") {
+        // One crop through every stage, which is the only way to see that the
+        // stages actually progress rather than jumping.
+        const CropType shown[] = {CropType::Onion, CropType::Wheat, CropType::Corn,
+                                  CropType::Pumpkin, CropType::Grapes};
+        constexpr float cell = 1.15f;
+        int row = 0;
+        for (CropType type : shown) {
+            for (int stage = 0; stage < cropmesh::kStageCount; ++stage) {
+                const float x = float(stage) * cell;
+                const float z = float(row) * cell;
+                mb.addFlatQuad({x, 0.01f, z}, cell * 0.96f, cell * 0.96f, palette::Soil);
+                mb.pushMatrix();
+                mb.translate(x, 0.0f, z);
+                cropmesh::build(mb, type, stage, 3300 + row * 37);
+                mb.popMatrix();
+            }
+            ++row;
+        }
+        widthOut = float(cropmesh::kStageCount) * cell;
+        depthOut = float(row) * cell;
         return true;
     }
 

@@ -17,6 +17,8 @@
 #include "ui/hud.h"
 #include "sim/city_state.h"
 #include "sim/city_simulation.h"
+#include "farming/crop_def.h"
+#include "math/rng.h"
 #include "buildings/placement.h"
 #include "buildings/building_database.h"
 
@@ -76,6 +78,7 @@ int main(int argc, char** argv) {
     std::string forcedTool;
     int simTestDays = 0;
     int warmupDays = 0;
+    int inspectX = -1, inspectZ = -1, inspectR = 6;
     int forcedMouseX = -1, forcedMouseY = -1;
     bool demoTown = false;
     // Bit 0 ground, 1 roads, 2 buildings, 3 scenery, 4 water, 5 agents, 6 UI.
@@ -104,6 +107,11 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--tool") && i + 1 < argc) forcedTool = argv[++i];
         else if (!std::strcmp(a, "--simtest") && i + 1 < argc) simTestDays = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--warmup")  && i + 1 < argc) warmupDays  = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--inspect") && i + 3 < argc) {
+            inspectX = std::atoi(argv[++i]);
+            inspectZ = std::atoi(argv[++i]);
+            inspectR = std::atoi(argv[++i]);
+        }
         else if (!std::strcmp(a, "--mouse") && i + 2 < argc) {
             forcedMouseX = std::atoi(argv[++i]);
             forcedMouseY = std::atoi(argv[++i]);
@@ -134,8 +142,8 @@ int main(int argc, char** argv) {
 
     if (!showcaseName.empty()) {
         MeshBuilder builder;
-        float sceneWidth = 0.0f;
-        if (!showcase::build(showcaseName, builder, sceneWidth)) {
+        float sceneWidth = 0.0f, sceneDepth = 0.0f;
+        if (!showcase::build(showcaseName, builder, sceneWidth, sceneDepth)) {
             std::fprintf(stderr, "unknown showcase scene: %s\n", showcaseName.c_str());
             return 3;
         }
@@ -146,8 +154,12 @@ int main(int argc, char** argv) {
 
         Camera showcaseCamera;
         showcaseCamera.setDistanceLimits(1.0f, 900.0f);
-        showcaseCamera.setFocus({sceneWidth * 0.5f, 2.0f, 0.0f});
-        showcaseCamera.setDistance(camDistance > 0.0f ? camDistance : sceneWidth * 0.85f);
+        // Frame the whole scene, including its depth, rather than assuming a
+        // single row along X.
+        showcaseCamera.setFocus({sceneWidth * 0.5f, 1.0f, sceneDepth * 0.5f});
+        showcaseCamera.setDistance(camDistance > 0.0f
+                                   ? camDistance
+                                   : std::max(sceneWidth, sceneDepth) * 0.9f + 4.0f);
         showcaseCamera.setYaw(camYaw);
         showcaseCamera.setPitch(camPitch);
 
@@ -191,6 +203,9 @@ int main(int argc, char** argv) {
                             terrainSettings.seed ^ 0x5EED);
         std::printf("town     : %d road tiles (%d bridged), %d buildings, %d tiles zoned\n",
                     town.roadTiles, town.bridgeTiles, town.buildings, town.zonedTiles);
+        if (town.farmSample.valid())
+            std::printf("farmland : %d tiles, for example (%d,%d)\n",
+                        town.farmTiles, town.farmSample.x, town.farmSample.z);
     }
 
     AgentManager agents;
@@ -208,6 +223,49 @@ int main(int argc, char** argv) {
     CitySimulation sim;
     sim.initialise(*grid, roads, terrainSettings.seed ^ 0x51A7);
     sim.zones().recountZones(*grid);
+
+    if (demoTown) {
+        // Sow the farmland the demo zoned, so the fields are not bare earth.
+        // A spread of crops rather than one, since the point is to see them.
+        // Only what will actually take this season, or most of the fields
+        // refuse the sowing and stay bare.
+        const Season sowSeason = cropdb::seasonFor(city.season01);
+        const auto sowable = cropdb::sowableIn(sowSeason, 99);
+        Rng sowRng(terrainSettings.seed ^ 0x7A1F);
+        int sownTiles = 0;
+        std::string why;
+        for (int z = 0; z < grid->depth(); ++z)
+            for (int x = 0; x < grid->width(); ++x) {
+                if (grid->at(x, z).zone != ZoneType::Farmland) continue;
+                // One crop per block, so a field reads as a field rather than
+                // a patchwork of single tiles.
+                if (sowable.empty()) continue;
+                // One crop per block, so a field reads as a field rather than
+                // a patchwork of single tiles.
+                const CropType crop =
+                    sowable[size_t(((x / 5) * 7 + (z / 5) * 13) % sowable.size())]->type;
+                if (sim.farms().trySow(*grid, {x, z}, crop, sowSeason, 99, why))
+                    ++sownTiles;
+            }
+        sim.farms().refresh(*grid);
+        // The middle of the thickest block of sown tiles, which is where a
+        // camera should look. The centroid of the farmland ring is the town.
+        Coord heart = Coord::invalid();
+        int bestDensity = -1;
+        for (int z = 0; z < grid->depth(); ++z)
+            for (int x = 0; x < grid->width(); ++x) {
+                if (!sim.farms().isSown({x, z})) continue;
+                int n = 0;
+                for (int dz = -4; dz <= 4; ++dz)
+                    for (int dx = -4; dx <= 4; ++dx)
+                        if (sim.farms().isSown({x + dx, z + dz})) ++n;
+                if (n > bestDensity) { bestDensity = n; heart = {x, z}; }
+            }
+        std::printf("fields   : %d tiles sown", sownTiles);
+        if (heart.valid())
+            std::printf(", thickest at (%d,%d)", heart.x, heart.z);
+        std::printf("\n");
+    }
 
     UiRenderer ui;
     if (!ui.initialise(error)) {
@@ -337,6 +395,21 @@ int main(int argc, char** argv) {
                     sim.zones().totalGrown(), sim.zones().totalAbandoned());
     }
 
+    // Name what is standing in a patch of the map. Far quicker than trying
+    // to identify an archetype from a screenshot.
+    if (inspectX >= 0) {
+        std::printf("\nbuildings within %d tiles of (%d,%d):\n", inspectR, inspectX, inspectZ);
+        for (const BuildingInstance& b : registry.buildings()) {
+            if (!b.def) continue;
+            const int dx = b.origin.x - inspectX;
+            const int dz = b.origin.z - inspectZ;
+            if (dx * dx + dz * dz > inspectR * inspectR) continue;
+            std::printf("  %-18s at (%3d,%3d) %dx%d rot %d\n", b.def->id.c_str(),
+                        b.origin.x, b.origin.z, b.sizeX(), b.sizeZ(), b.rotation);
+        }
+        return 0;
+    }
+
     InputState input;
     double previous = platform->now();
     bool toolLocked = !forcedTool.empty();
@@ -386,7 +459,7 @@ int main(int argc, char** argv) {
         applyLighting(groundShader, light, camera);
         if (layers & 0x01) terrainView.drawGround();
         if (layers & 0x02) roads.draw();
-        if (layers & 0x04) registry.draw();
+        if (layers & 0x04) { registry.draw(); sim.farms().draw(); }
         if (layers & 0x20) {
             agents.update(*grid, roads, std::min(dt, 0.1f));
             agents.draw();

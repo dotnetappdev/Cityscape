@@ -250,13 +250,33 @@ void RoadNetwork::rebuildChunk(const WorldGrid& grid, int chunkIndex) {
     builder_.toMesh(chunks_[size_t(chunkIndex)]);
 }
 
+float RoadNetwork::drapeY(float x, float z, float lift) const {
+    if (drapeFlat_ || drapeGrid_ == nullptr) return drapeFlatY_ + lift;
+    return drapeGrid_->sampleHeight(x, z) + kSurfaceLift + lift;
+}
+
+void RoadNetwork::addDrapedRect(float cx, float cz, float sx, float sz, float lift,
+                                const Color& col) {
+    const float hx = sx * 0.5f, hz = sz * 0.5f;
+    builder_.addQuad({cx - hx, drapeY(cx - hx, cz - hz, lift), cz - hz},
+                     {cx - hx, drapeY(cx - hx, cz + hz, lift), cz + hz},
+                     {cx + hx, drapeY(cx + hx, cz + hz, lift), cz + hz},
+                     {cx + hx, drapeY(cx + hx, cz - hz, lift), cz - hz}, col);
+}
+
 void RoadNetwork::buildTile(const WorldGrid& grid, Coord c, RoadClass rc,
                             uint8_t mask, float wear) {
     float y = grid.get(c.x, c.z).height + kSurfaceLift;
 
+    drapeGrid_  = &grid;
+    drapeFlat_  = false;
+    drapeFlatY_ = y;
+
     // Bridges sit on the water surface on piers rather than on the riverbed.
     if (rc == RoadClass::Bridge) {
         y = grid.getWaterLevel(c.x, c.z) + 0.55f;
+        drapeFlat_  = true;      // a bridge deck really is level
+        drapeFlatY_ = y;
         buildBridgeStructure(grid, c, y);
     }
 
@@ -266,26 +286,24 @@ void RoadNetwork::buildTile(const WorldGrid& grid, Coord c, RoadClass rc,
 
     // The carriageway: a central patch, plus an arm reaching towards each
     // connected neighbour. That is what turns a dragged line into junctions.
-    builder_.addFlatQuad(centre, width, width, surface);
+    addDrapedRect(centre.x, centre.z, width, width, 0.0f, surface);
 
     for (int d = 0; d < 4; ++d) {
         if ((mask & (1u << d)) == 0) continue;
         const Coord step = gridmath::kNeighbours4[size_t(d)];
-        const Coord n = c + step;
-        const float ny = grid.inBounds(n) ? neighbourSurfaceY(grid, n) : y;
 
         const Vec3 dir{float(step.x), 0.0f, float(step.z)};
         const Vec3 perp{-dir.z, 0.0f, dir.x};
         const float half = width * 0.5f;
 
         const Vec3 inner = centre + dir * half;
-        Vec3 outer = centre + dir * 0.5f;
-        // Meet the neighbour half way in height, so a road over a slope is
-        // continuous instead of stepping at every tile edge.
-        outer.y = lerpf(y, ny, 0.5f);
+        const Vec3 outer = centre + dir * 0.5f;
 
-        builder_.addQuad(inner - perp * half, inner + perp * half,
-                         outer + perp * half, outer - perp * half, surface);
+        // Each corner sits on the ground. The outer pair land exactly on the
+        // tile edge, which is the heightmap row the neighbour starts from, so
+        // the carriageway is continuous without matching heights by hand.
+        builder_.addQuad(drape(inner - perp * half), drape(inner + perp * half),
+                         drape(outer + perp * half), drape(outer - perp * half), surface);
     }
 
     buildMarkings(c, rc, mask, centre, width);
@@ -297,7 +315,7 @@ void RoadNetwork::buildMarkings(Coord c, RoadClass rc, uint8_t mask,
     (void)c;
     if (rc == RoadClass::Footpath || rc == RoadClass::Dirt) return;
 
-    const Vec3 up{0.0f, 0.012f, 0.0f};
+    constexpr float kMarkLift = 0.012f;
     const Color paint = palette::RoadMarking;
 
     const bool ns = (mask & (1u << 1)) != 0 || (mask & (1u << 3)) != 0;
@@ -310,11 +328,11 @@ void RoadNetwork::buildMarkings(Coord c, RoadClass rc, uint8_t mask,
             const Coord step = gridmath::kNeighbours4[size_t(d)];
             const Vec3 dir{float(step.x), 0.0f, float(step.z)};
             const Vec3 perp{-dir.z, 0.0f, dir.x};
-            const Vec3 p = centre + up + dir * (width * 0.46f);
-            builder_.addQuad(p - perp * (width * 0.46f) - dir * 0.03f,
-                             p + perp * (width * 0.46f) - dir * 0.03f,
-                             p + perp * (width * 0.46f) + dir * 0.03f,
-                             p - perp * (width * 0.46f) + dir * 0.03f, paint);
+            const Vec3 p = centre + dir * (width * 0.46f);
+            builder_.addQuad(drape(p - perp * (width * 0.46f) - dir * 0.03f, kMarkLift),
+                             drape(p + perp * (width * 0.46f) - dir * 0.03f, kMarkLift),
+                             drape(p + perp * (width * 0.46f) + dir * 0.03f, kMarkLift),
+                             drape(p - perp * (width * 0.46f) + dir * 0.03f, kMarkLift), paint);
         }
         return;
     }
@@ -326,27 +344,27 @@ void RoadNetwork::buildMarkings(Coord c, RoadClass rc, uint8_t mask,
 
     for (int i = 0; i < dashes; ++i) {
         const float offset = -0.45f + (float(i) * 2.0f + 0.5f) * dashLen;
-        const Vec3 p = centre + up +
-                       (alongX ? Vec3{offset, 0.0f, 0.0f} : Vec3{0.0f, 0.0f, offset});
-        builder_.addFlatQuad(p, alongX ? dashLen : 0.05f, alongX ? 0.05f : dashLen, paint);
+        const Vec3 p = centre + (alongX ? Vec3{offset, 0.0f, 0.0f} : Vec3{0.0f, 0.0f, offset});
+        addDrapedRect(p.x, p.z, alongX ? dashLen : 0.05f, alongX ? 0.05f : dashLen,
+                      kMarkLift, paint);
     }
 
     // Avenues get a planted median; highways get solid edge lines.
     if (rc == RoadClass::Avenue) {
-        builder_.addFlatQuad(centre + up, alongX ? 1.0f : 0.14f, alongX ? 0.14f : 1.0f,
-                             palette::hex("4A7A3A"));
+        addDrapedRect(centre.x, centre.z, alongX ? 1.0f : 0.14f, alongX ? 0.14f : 1.0f,
+                      kMarkLift, palette::hex("4A7A3A"));
     } else if (rc == RoadClass::Highway) {
         const float edge = width * 0.42f;
-        const Vec3 a = centre + up + (alongX ? Vec3{0.0f, 0.0f,  edge} : Vec3{ edge, 0.0f, 0.0f});
-        const Vec3 b = centre + up + (alongX ? Vec3{0.0f, 0.0f, -edge} : Vec3{-edge, 0.0f, 0.0f});
-        builder_.addFlatQuad(a, alongX ? 1.0f : 0.045f, alongX ? 0.045f : 1.0f, paint);
-        builder_.addFlatQuad(b, alongX ? 1.0f : 0.045f, alongX ? 0.045f : 1.0f, paint);
+        const Vec3 a = centre + (alongX ? Vec3{0.0f, 0.0f,  edge} : Vec3{ edge, 0.0f, 0.0f});
+        const Vec3 b = centre + (alongX ? Vec3{0.0f, 0.0f, -edge} : Vec3{-edge, 0.0f, 0.0f});
+        addDrapedRect(a.x, a.z, alongX ? 1.0f : 0.045f, alongX ? 0.045f : 1.0f, kMarkLift, paint);
+        addDrapedRect(b.x, b.z, alongX ? 1.0f : 0.045f, alongX ? 0.045f : 1.0f, kMarkLift, paint);
     }
 }
 
 void RoadNetwork::buildKerbs(Coord c, RoadClass rc, uint8_t mask,
                              const Vec3& centre, float width, float y) {
-    (void)c;
+    (void)c; (void)y;
     if (rc == RoadClass::Dirt || rc == RoadClass::Footpath || rc == RoadClass::Highway) return;
 
     const float half  = width * 0.5f;
@@ -359,7 +377,7 @@ void RoadNetwork::buildKerbs(Coord c, RoadClass rc, uint8_t mask,
         const Vec3 dir{float(step.x), 0.0f, float(step.z)};
         const Vec3 pos = centre + dir * (half + kerbW * 0.5f);
 
-        builder_.addGroundedBox({pos.x, y - 0.02f, pos.z},
+        builder_.addGroundedBox({pos.x, drapeY(pos.x, pos.z) - 0.02f, pos.z},
                                 {std::fabs(dir.x) > 0.5f ? kerbW : 1.0f, 0.07f,
                                  std::fabs(dir.z) > 0.5f ? kerbW : 1.0f},
                                 palette::Pavement);

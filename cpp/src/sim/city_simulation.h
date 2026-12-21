@@ -14,6 +14,7 @@
 #include "sim/city_state.h"
 #include "sim/coverage_fields.h"
 #include "sim/utility_networks.h"
+#include "farming/farming_system.h"
 #include "world/grid.h"
 
 #include <array>
@@ -43,6 +44,15 @@ public:
     const CoverageFields&  fields()    const { return fields_; }
     const UtilityNetworks& utilities() const { return utilities_; }
     ZoneSystem&            zones()           { return zones_; }
+    FarmingSystem&         farms()           { return farms_; }
+    const FarmingSystem&   farms()     const { return farms_; }
+
+    // Weather drives crop growth; the weather system sets these.
+    void setRainfall(float rain01) { rainfall_ = saturate(rain01); }
+    void setFrost(bool frost)      { frost_ = frost; }
+
+    float foodStored()    const { return foodStored_; }
+    float foodPerDay()    const { return foodPerDay_; }
 
     const std::vector<CityAlert>& alerts() const { return alerts_; }
     void clearAlerts() { alerts_.clear(); }
@@ -58,6 +68,7 @@ private:
               const std::string& detail, int severity);
 
     UtilityNetworks utilities_;
+    FarmingSystem   farms_;
     CoverageFields  fields_;
     ZoneSystem      zones_;
 
@@ -67,6 +78,10 @@ private:
     double accumulatedDays_ = 0.0;
     float  sinceSlowTick_   = 0.0f;
     bool   warnedPower_ = false, warnedWater_ = false, warnedFunds_ = false;
+    float  rainfall_ = 0.45f;
+    bool   frost_ = false;
+    float  foodStored_ = 0.0f;
+    float  foodPerDay_ = 0.0f;
 };
 
 } // namespace cityscape

@@ -383,10 +383,24 @@ void barn(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
 
     mb.addGroundedBox(Vec3{}, {body.x, h, body.z}, wall);
 
-    // Gambrel-ish roof: two slopes stacked, the classic barn silhouette.
-    mb.addGableRoof({0.0f, h, 0.0f}, body, 0.32f, roof, foot.x >= foot.z, 0.1f);
-    mb.addGableRoof({0.0f, h + 0.32f, 0.0f}, {foot.x * 0.56f, 0.0f, body.z},
-                    0.52f, roof, foot.x >= foot.z, 0.02f);
+    // Gambrel roof: a shallow lower pitch and a steeper upper one, which is
+    // the classic barn silhouette.
+    constexpr float lowerRise = 0.32f;
+    constexpr float upperFraction = 0.56f;
+    const bool ridgeAlongZ = foot.x >= foot.z;
+
+    mb.addGableRoof({0.0f, h, 0.0f}, body, lowerRise, roof, ridgeAlongZ, 0.1f);
+
+    // The upper pitch has to start where the lower slope has already narrowed
+    // to the upper roof's width. Started at the lower ridge instead, its eaves
+    // hang in mid-air and the barn sprouts a pair of dark wings twice its own
+    // width -- which is exactly what it was doing.
+    const float upperBase = h + lowerRise * (1.0f - upperFraction);
+    const Vec3 upperFootprint = ridgeAlongZ
+        ? Vec3{body.x * upperFraction, 0.0f, body.z}
+        : Vec3{body.x, 0.0f, body.z * upperFraction};
+    mb.addGableRoof({0.0f, upperBase, 0.0f}, upperFootprint, 0.52f, roof,
+                    ridgeAlongZ, 0.02f);
 
     // Big sliding door with cross-bracing.
     const float doorW = std::min(1.1f, foot.x * 0.5f);
