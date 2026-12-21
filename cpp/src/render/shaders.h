@@ -10,6 +10,27 @@ namespace cityscape::shaders {
 
 // Common vertex stage: everything in the world is flat-shaded vertex-coloured
 // geometry, so one vertex shader serves the whole scene.
+
+// Depth-only, for filling the shadow map. Position is all that matters, so
+// the vertex format is shared with the lit pass and the rest is ignored.
+inline constexpr const char* kShadowDepthVS = R"GLSL(
+#version 330 core
+
+layout(location = 0) in vec3 aPosition;
+
+uniform mat4 uLightViewProjection;
+uniform mat4 uModel;
+
+void main() {
+    gl_Position = uLightViewProjection * uModel * vec4(aPosition, 1.0);
+}
+)GLSL";
+
+inline constexpr const char* kShadowDepthFS = R"GLSL(
+#version 330 core
+void main() {}
+)GLSL";
+
 inline constexpr const char* kVertexColorLitVS = R"GLSL(
 #version 330 core
 
@@ -53,7 +74,42 @@ uniform vec3  uCameraPos;
 // and translucent through the same pipeline as everything else.
 uniform vec4  uTint;
 
+uniform mat4      uLightViewProjection;
+uniform sampler2D uShadowMap;
+uniform float     uShadowTexel;     // 1 / resolution; 0 disables shadowing
+uniform float     uShadowStrength;
+
 out vec4 FragColor;
+
+// How much sun reaches this point: 1 full, 0 fully shadowed.
+float sunVisibility(vec3 worldPos, float ndl) {
+    if (uShadowTexel <= 0.0) return 1.0;
+
+    vec4 lightClip = uLightViewProjection * vec4(worldPos, 1.0);
+    vec3 proj = lightClip.xyz / lightClip.w * 0.5 + 0.5;
+
+    // Outside the fitted box, or behind the light, there is nothing to test
+    // against, so treat it as lit rather than as a hard dark edge.
+    if (proj.z > 1.0 ||
+        proj.x < 0.0 || proj.x > 1.0 ||
+        proj.y < 0.0 || proj.y > 1.0) return 1.0;
+
+    // Slope scaled: a surface nearly edge-on to the sun needs more room
+    // before it stops shadowing itself.
+    float bias = clamp(0.0016 * tan(acos(clamp(ndl, 0.0, 1.0))), 0.0005, 0.006);
+
+    // Three by three, which is enough to take the stair-stepping off an edge
+    // at this scale.
+    float lit = 0.0;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            float closest = texture(uShadowMap,
+                                    proj.xy + vec2(float(x), float(y)) * uShadowTexel).r;
+            lit += (proj.z - bias) <= closest ? 1.0 : 0.0;
+        }
+    }
+    return lit / 9.0;
+}
 
 void main() {
     vec3 n = normalize(vNormal);
@@ -66,6 +122,11 @@ void main() {
     float ndl = max(dot(n, normalize(uSunDirection)), 0.0);
     // Wrapped diffuse softens the terminator, which suits the stylised look.
     float wrapped = ndl * 0.82 + 0.18;
+
+    // Cast shadows take out the direct sun only. The ambient term stays, so
+    // what is in shadow is still readable rather than black.
+    float visible = mix(1.0, sunVisibility(vWorldPos, ndl), uShadowStrength);
+    wrapped *= visible;
 
     vec3 lit = vColor.rgb * (ambient + uSunColor * wrapped);
 

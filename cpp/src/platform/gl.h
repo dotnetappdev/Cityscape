@@ -114,13 +114,16 @@ constexpr GLenum SRGB8_ALPHA8                 = 0x8C43;
 constexpr GLenum R8                           = 0x8229;
 constexpr GLenum DEPTH_COMPONENT              = 0x1902;
 constexpr GLenum DEPTH_COMPONENT24            = 0x81A6;
+constexpr GLenum CLAMP_TO_BORDER              = 0x812D;
+constexpr GLenum TEXTURE_BORDER_COLOR         = 0x1004;
+constexpr GLenum NONE_                        = 0x0000;
+constexpr GLenum TEXTURE1                     = 0x84C1;
+constexpr GLenum DEPTH_ATTACHMENT             = 0x8D00;
+constexpr GLenum FRAMEBUFFER_COMPLETE         = 0x8CD5;
 
 constexpr GLenum FRAMEBUFFER                  = 0x8D40;
 constexpr GLenum RENDERBUFFER                 = 0x8D41;
 constexpr GLenum COLOR_ATTACHMENT0            = 0x8CE0;
-constexpr GLenum DEPTH_ATTACHMENT             = 0x8D00;
-constexpr GLenum FRAMEBUFFER_COMPLETE         = 0x8CD5;
-
 constexpr GLenum VENDOR                       = 0x1F00;
 constexpr GLenum RENDERER                     = 0x1F01;
 constexpr GLenum VERSION                      = 0x1F02;
@@ -211,7 +214,9 @@ constexpr GLenum UNPACK_ALIGNMENT             = 0x0CF5;
     X(void,           DeleteRenderbuffers,  (GLsizei, const GLuint*))                             \
     X(void,           BindRenderbuffer,     (GLenum, GLuint))                                     \
     X(void,           RenderbufferStorage,  (GLenum, GLenum, GLsizei, GLsizei))                   \
-    X(void,           FramebufferRenderbuffer, (GLenum, GLenum, GLenum, GLuint))
+    X(void,           FramebufferRenderbuffer, (GLenum, GLenum, GLenum, GLuint))             \
+    X(void,           DrawBuffer,           (GLenum))                                             \
+    X(void,           ReadBuffer,           (GLenum))
 
 // Declare one function pointer per entry, named after the GL function.
 #define X(ret, name, params) extern ret (*name) params;

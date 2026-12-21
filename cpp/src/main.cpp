@@ -6,6 +6,7 @@
 #include "render/camera.h"
 #include "render/shader.h"
 #include "render/shaders.h"
+#include "render/shadow_map.h"
 #include "world/terrain.h"
 #include "world/terrain_renderer.h"
 #include "tools/showcase.h"
@@ -46,6 +47,21 @@ struct Lighting {
     Color fogColor    = palette::hex("A8BBCB");
     float fogDensity  = 0.0032f;
 };
+
+// Hands the shadow map to whichever shader is about to draw. With no map
+// the texel size is zero, which the shader reads as "no shadows".
+void applyShadows(const Shader& shader, const ShadowMap& shadows) {
+    if (!shadows.valid()) {
+        shader.set("uShadowTexel", 0.0f);
+        shader.set("uShadowStrength", 0.0f);
+        return;
+    }
+    shadows.bindTexture(gl::TEXTURE1);
+    shader.set("uShadowMap", 1);
+    shader.set("uShadowTexel", 1.0f / float(shadows.resolution()));
+    shader.set("uShadowStrength", 0.82f);
+    shader.set("uLightViewProjection", shadows.lightViewProjection());
+}
 
 void applyLighting(const Shader& shader, const Lighting& light, const Camera& camera) {
     shader.set("uSunDirection", light.sunDirection.normalised());
@@ -135,8 +151,12 @@ int main(int argc, char** argv) {
     std::printf("GL       : %s\n", reinterpret_cast<const char*>(gl::GetString(gl::VERSION)));
 
     Shader groundShader, waterShader;
+    Shader depthShader;
+    ShadowMap shadows;
     if (!groundShader.build("vertex-color-lit", shaders::kVertexColorLitVS,
                             shaders::kVertexColorLitFS, error) ||
+        !depthShader.build("shadow-depth", shaders::kShadowDepthVS,
+                           shaders::kShadowDepthFS, error) ||
         !waterShader.build("water", shaders::kWaterVS, shaders::kWaterFS, error)) {
         std::fprintf(stderr, "shader build failed:\n%s\n", error.c_str());
         return 2;
@@ -333,6 +353,11 @@ int main(int argc, char** argv) {
     camera.setPitch(camPitch);
 
     const Lighting light;
+    // A city with no cast shadows reads as cardboard laid on a table. If the
+    // driver will not give us a depth framebuffer we carry on without it.
+    if (!shadows.create(2048))
+        std::fprintf(stderr, "shadow map unavailable; rendering without cast shadows\n");
+
 
     gl::Enable(gl::DEPTH_TEST);
     gl::DepthFunc(gl::LEQUAL);
@@ -465,6 +490,33 @@ int main(int argc, char** argv) {
         camera.setViewport(w, h);
         gl::Viewport(0, 0, w, h);
 
+        if (layers & 0x20) agents.update(*grid, roads, std::min(dt, 0.1f));
+
+        // Everything solid, in one place, so the shadow pass and the lit pass
+        // cannot disagree about what casts and what does not.
+        auto drawSolidWorld = [&] {
+            if (layers & 0x01) terrainView.drawGround();
+            if (layers & 0x02) roads.draw();
+            if (layers & 0x04) { registry.draw(); sim.farms().draw(); }
+            if (layers & 0x20) agents.draw();
+            if (layers & 0x08) terrainView.drawScenery();
+        };
+
+        // --- shadow pass ---
+        if (shadows.valid()) {
+            // Fit the map to what the camera can actually see. Covering the
+            // whole map instead would spend almost all of the resolution on
+            // ground nobody is looking at.
+            shadows.fit(camera.focus(), camera.distance() * 0.85f + 26.0f,
+                        light.sunDirection);
+            shadows.beginDepthPass();
+            depthShader.bind();
+            depthShader.set("uLightViewProjection", shadows.lightViewProjection());
+            depthShader.set("uModel", Mat4::identity());
+            drawSolidWorld();
+            shadows.endDepthPass(w, h);
+        }
+
         gl::ClearColor(light.fogColor.r, light.fogColor.g, light.fogColor.b, 1.0f);
         gl::Clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
 
@@ -473,14 +525,8 @@ int main(int argc, char** argv) {
         gl::DepthMask(gl::TRUE_);
         groundShader.bind();
         applyLighting(groundShader, light, camera);
-        if (layers & 0x01) terrainView.drawGround();
-        if (layers & 0x02) roads.draw();
-        if (layers & 0x04) { registry.draw(); sim.farms().draw(); }
-        if (layers & 0x20) {
-            agents.update(*grid, roads, std::min(dt, 0.1f));
-            agents.draw();
-        }
-        if (layers & 0x08) terrainView.drawScenery();
+        applyShadows(groundShader, shadows);
+        drawSolidWorld();
 
         if ((layers & 0x10) && terrainView.hasWater()) {
             gl::Enable(gl::BLEND);
@@ -490,6 +536,7 @@ int main(int argc, char** argv) {
             gl::DepthMask(gl::FALSE_);
             waterShader.bind();
             applyLighting(waterShader, light, camera);
+            applyShadows(waterShader, shadows);
             waterShader.set("uTime", float(current));
             terrainView.drawWater();
             gl::DepthMask(gl::TRUE_);
