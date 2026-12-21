@@ -1,0 +1,28 @@
+// ---------------------------------------------------------------------------
+//  Builds a mesh for any building in the catalogue.
+//
+//  Roughly forty archetypes cover every definition, and each is driven by the
+//  footprint, storey count and a per-instance seed, so two factories of the
+//  same type on the same street still look like two buildings rather than a
+//  copy-paste.
+//
+//  Geometry is emitted into a caller-supplied builder at its current
+//  transform, so a whole block can be batched into one mesh.
+// ---------------------------------------------------------------------------
+#pragma once
+
+#include "buildings/building_def.h"
+#include "render/mesh.h"
+
+namespace cityscape::buildingmesh {
+
+void build(MeshBuilder& mb, const BuildingDef& def, int32_t seed);
+
+// Height of one storey, in world units. Exposed so placement and the camera
+// can reason about how tall a definition will end up.
+inline constexpr float kFloorHeight = 1.05f;
+
+// Approximate finished height, without building the mesh.
+float estimateHeight(const BuildingDef& def);
+
+} // namespace cityscape::buildingmesh

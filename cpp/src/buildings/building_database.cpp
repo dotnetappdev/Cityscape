@@ -1,0 +1,1592 @@
+#include "buildings/building_database.h"
+
+#include <algorithm>
+#include <mutex>
+#include <unordered_map>
+#include <utility>
+
+namespace cityscape::buildingdb {
+namespace {
+
+std::vector<BuildingDef>                             g_all;
+std::unordered_map<std::string, const BuildingDef*>  g_byId;
+
+void add(BuildingDef&& def) { g_all.push_back(std::move(def)); }
+
+// Zoning tools paint intent; the simulation grows the actual buildings.
+void addZone(const char* id, const char* name, const Color& color,
+             int level, int cost, const char* description) {
+    BuildingDef d;
+    d.id            = id;
+    d.displayName   = name;
+    d.category      = BuildCategory::Zoning;
+    d.isZoneTool    = true;
+    d.sizeX         = 1;
+    d.sizeZ         = 1;
+    d.cost          = cost;
+    d.upkeepPerDay  = 0;
+    d.requiresRoad  = false;
+    d.requiresFlat  = false;
+    d.maxSlope      = 1.8f;
+    d.rotatable     = false;
+    d.requiredLevel = level;
+    d.xpReward      = 1;
+    d.iconColor     = color;
+    d.description   = description;
+    add(std::move(d));
+}
+
+// Grown by the simulation rather than placed, so these never reach the
+// toolbar. Service demand scales with how many people use the building.
+void addGrowable(const char* id, const char* name, BuildingArchetype archetype,
+                 ZoneType zone, int tier, int sizeX, int sizeZ, int floors,
+                 int residents, int jobs, int cost, float landValue,
+                 float pollution = 0.0f) {
+    const float people = float(residents + jobs);
+
+    BuildingDef d;
+    d.id              = id;
+    d.displayName     = name;
+    d.category        = BuildCategory::Zoning;
+    d.archetype       = archetype;
+    d.isGrowable      = true;
+    d.growsIn         = zone;
+    d.densityTier     = tier;
+    d.minLandValue    = landValue;
+    d.sizeX           = sizeX;
+    d.sizeZ           = sizeZ;
+    d.floors          = floors;
+    d.cost            = cost;
+    d.upkeepPerDay    = std::max(1, cost / 120);
+    d.residents       = residents;
+    d.jobs            = jobs;
+    d.powerDemand     = people * 0.075f + 0.4f;
+    d.waterDemand     = people * 0.06f + 0.3f;
+    d.sewageOutput    = people * 0.05f + 0.2f;
+    d.pollutionPerDay = pollution;
+    d.noisePerDay     = pollution * 0.4f + (jobs > 40 ? 3.0f : 0.0f);
+    d.landValueBonus  = zone == ZoneType::Industrial ? -pollution * 0.4f : 0.0f;
+    d.requiresRoad    = true;
+    d.maxSlope        = 1.4f;
+    d.xpReward        = 4 + tier * 6;
+    d.iconColor       = palette::UiAccent;
+    d.description     = name;
+    add(std::move(d));
+}
+
+void buildZoning() {
+    addZone("zone_res_low",   "Low-density housing",    palette::hex("5BC27A"), 0,  8,
+            "Cottages and houses. Grows slowly, asks little of your services.");
+    addZone("zone_res_med",   "Medium-density housing", palette::hex("3FA862"), 2, 14,
+            "Townhouses and small blocks. Needs schools and a water main.");
+    addZone("zone_res_high",  "High-density housing",   palette::hex("2E8C52"), 5, 22,
+            "Apartment towers. Enormous demand on power, water and transit.");
+    addZone("zone_com_low",   "Local shops",            palette::hex("4FA8D4"), 1, 10,
+            "Corner shops and cafes serving the streets around them.");
+    addZone("zone_com_high",  "Commercial centre",      palette::hex("3A86B5"), 4, 18,
+            "Department stores and nightlife. Wants footfall and parking.");
+    addZone("zone_office",    "Offices",                palette::hex("7A8CD4"), 6, 20,
+            "Clean jobs for educated residents. No pollution, high land value.");
+    addZone("zone_industry",  "Industry",               palette::hex("D4A03A"), 1, 16,
+            "Workshops and factories. Jobs for everyone, smoke for the neighbours.");
+    addZone("zone_farm",      "Farmland",               palette::hex("C2B45A"), 0,  6,
+            "Mark fields for cultivation, then choose what to sow in each one.");
+    addZone("zone_park",      "Parkland",               palette::hex("8FD46A"), 0,  6,
+            "Protected green space. Lifts land value and happiness nearby.");
+}
+
+void buildGrowables() {
+    // Residential
+    addGrowable("grow_res_cottage",  "Cottage",           BuildingArchetype::Cottage,        ZoneType::ResidentialLow,    0, 2, 2,  1,   4,   0,   70, 0.00f);
+    addGrowable("grow_res_house",    "House",             BuildingArchetype::House,          ZoneType::ResidentialLow,    1, 2, 2,  2,   6,   0,  120, 0.25f);
+    addGrowable("grow_res_terrace",  "Terrace",           BuildingArchetype::Townhouse,      ZoneType::ResidentialMedium, 0, 3, 2,  3,  18,   2,  260, 0.20f);
+    addGrowable("grow_res_block",    "Apartment block",   BuildingArchetype::ApartmentBlock, ZoneType::ResidentialMedium, 1, 3, 3,  5,  48,   4,  560, 0.45f);
+    addGrowable("grow_res_tower",    "Residential tower", BuildingArchetype::Tower,          ZoneType::ResidentialHigh,   0, 3, 3, 12, 160,  10, 1600, 0.60f);
+    addGrowable("grow_res_highrise", "High-rise",         BuildingArchetype::Tower,          ZoneType::ResidentialHigh,   1, 4, 4, 20, 320,  18, 3200, 0.78f);
+
+    // Commercial
+    addGrowable("grow_com_shop",     "Corner shop",       BuildingArchetype::Shop,           ZoneType::CommercialLow,     0, 2, 2,  1,   0,   6,  110, 0.00f);
+    addGrowable("grow_com_parade",   "Shopping parade",   BuildingArchetype::Shop,           ZoneType::CommercialLow,     1, 3, 2,  2,   4,  16,  280, 0.30f);
+    addGrowable("grow_com_store",    "Department store",  BuildingArchetype::BigBox,         ZoneType::CommercialHigh,    0, 4, 3,  2,   0,  44,  760, 0.42f);
+    addGrowable("grow_com_mall",     "Shopping centre",   BuildingArchetype::BigBox,         ZoneType::CommercialHigh,    1, 5, 4,  3,   0,  96, 1800, 0.60f);
+
+    // Offices
+    addGrowable("grow_off_low",      "Office building",   BuildingArchetype::OfficeBlock,    ZoneType::Office,            0, 3, 3,  5,   0,  60,  900, 0.40f);
+    addGrowable("grow_off_tower",    "Office tower",      BuildingArchetype::Tower,          ZoneType::Office,            1, 4, 4, 16,   0, 220, 3400, 0.72f);
+
+    // Industry
+    addGrowable("grow_ind_workshop", "Workshop",          BuildingArchetype::Factory,        ZoneType::Industrial,        0, 2, 2,  1,   0,  12,  150, 0.00f,  4.0f);
+    addGrowable("grow_ind_works",    "Works",             BuildingArchetype::Warehouse,      ZoneType::Industrial,        1, 3, 3,  1,   0,  30,  420, 0.15f,  9.0f);
+    addGrowable("grow_ind_plant",    "Industrial plant",  BuildingArchetype::Factory,        ZoneType::Industrial,        2, 4, 4,  2,   0,  70, 1100, 0.30f, 18.0f);
+}
+
+// Everything the player places directly. Converted from the original
+// balance tables, so the numbers are unchanged.
+void buildPlaceables() {
+    {
+        BuildingDef d;
+        d.id            = "road_dirt";
+        d.displayName   = "Dirt track";
+        d.category      = BuildCategory::Roads;
+        d.isRoadTool    = true;
+        d.cost          = 4;
+        d.upkeepPerDay  = 0;
+        d.requiresRoad  = false;
+        d.requiresFlat  = false;
+        d.maxSlope      = 2.2f;
+        d.rotatable     = false;
+        d.requiredLevel = 0;
+        d.xpReward      = 1;
+        d.iconColor     = palette::hex("8A7352");
+        d.description   = "Cheap and slow. Good enough for farm access.";
+        d.shortcut      = "1";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id            = "road_street";
+        d.displayName   = "Street";
+        d.category      = BuildCategory::Roads;
+        d.isRoadTool    = true;
+        d.cost          = 10;
+        d.upkeepPerDay  = 1;
+        d.requiresRoad  = false;
+        d.requiresFlat  = false;
+        d.maxSlope      = 1.9f;
+        d.rotatable     = false;
+        d.requiredLevel = 0;
+        d.xpReward      = 1;
+        d.iconColor     = palette::hex("5A5F66");
+        d.description   = "The everyday two-lane street. Carries houses and shops.";
+        d.shortcut      = "2";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id            = "road_avenue";
+        d.displayName   = "Avenue";
+        d.category      = BuildCategory::Roads;
+        d.isRoadTool    = true;
+        d.cost          = 26;
+        d.upkeepPerDay  = 3;
+        d.requiresRoad  = false;
+        d.requiresFlat  = false;
+        d.maxSlope      = 1.5f;
+        d.rotatable     = false;
+        d.requiredLevel = 3;
+        d.xpReward      = 2;
+        d.iconColor     = palette::hex("44484E");
+        d.description   = "Four lanes and a planted median. Moves real traffic.";
+        d.shortcut      = "3";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id            = "road_highway";
+        d.displayName   = "Highway";
+        d.category      = BuildCategory::Roads;
+        d.isRoadTool    = true;
+        d.cost          = 70;
+        d.upkeepPerDay  = 8;
+        d.requiresRoad  = false;
+        d.requiresFlat  = false;
+        d.maxSlope      = 1.1f;
+        d.rotatable     = false;
+        d.requiredLevel = 7;
+        d.xpReward      = 4;
+        d.iconColor     = palette::hex("32363B");
+        d.description   = "High capacity, no frontage. Buildings cannot connect directly.";
+        d.shortcut      = "4";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id            = "road_bridge";
+        d.displayName   = "Bridge";
+        d.category      = BuildCategory::Roads;
+        d.isRoadTool    = true;
+        d.cost          = 95;
+        d.upkeepPerDay  = 5;
+        d.requiresRoad  = false;
+        d.requiresFlat  = false;
+        d.maxSlope      = 4.0f;
+        d.rotatable     = false;
+        d.requiredLevel = 2;
+        d.xpReward      = 15;
+        d.placeOnWater  = true;
+        d.iconColor     = palette::hex("9A9A94");
+        d.description   = "Carries a street over water. Your first river crossing is a milestone.";
+        d.shortcut      = "5";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id            = "path_foot";
+        d.displayName   = "Footpath";
+        d.category      = BuildCategory::Roads;
+        d.isRoadTool    = true;
+        d.cost          = 3;
+        d.upkeepPerDay  = 0;
+        d.requiresRoad  = false;
+        d.requiresFlat  = false;
+        d.maxSlope      = 2.4f;
+        d.rotatable     = false;
+        d.requiredLevel = 1;
+        d.xpReward      = 1;
+        d.iconColor     = palette::hex("B0A890");
+        d.description   = "Pedestrians only. Cuts through parks and between blocks.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id            = "farmhouse";
+        d.displayName   = "Farmhouse";
+        d.category      = BuildCategory::Farming;
+        d.archetype     = BuildingArchetype::Farmhouse;
+        d.sizeX         = 2;
+        d.sizeZ         = 2;
+        d.cost          = 220;
+        d.upkeepPerDay  = 3;
+        d.residents     = 4;
+        d.jobs          = 6;
+        d.powerDemand   = 2.0f;
+        d.waterDemand   = 2.0f;
+        d.sewageOutput  = 1.5f;
+        d.foodStorage   = 200.0f;
+        d.requiredLevel = 0;
+        d.xpReward      = 40;
+        d.iconColor     = palette::hex("C2A765");
+        d.description   = "Houses a farming family and manages the fields around it.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id            = "barn";
+        d.displayName   = "Barn";
+        d.category      = BuildCategory::Farming;
+        d.archetype     = BuildingArchetype::Barn;
+        d.sizeX         = 3;
+        d.sizeZ         = 2;
+        d.cost          = 180;
+        d.upkeepPerDay  = 2;
+        d.jobs          = 4;
+        d.foodStorage   = 500.0f;
+        d.requiredLevel = 0;
+        d.xpReward      = 30;
+        d.iconColor     = palette::hex("9E5240");
+        d.description   = "Stores harvested crops so they do not spoil in the field.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id            = "granary";
+        d.displayName   = "Granary";
+        d.category      = BuildCategory::Farming;
+        d.archetype     = BuildingArchetype::Silo;
+        d.sizeX         = 2;
+        d.sizeZ         = 2;
+        d.cost          = 300;
+        d.upkeepPerDay  = 4;
+        d.jobs          = 3;
+        d.foodStorage   = 1400.0f;
+        d.powerDemand   = 2.0f;
+        d.requiredLevel = 2;
+        d.xpReward      = 45;
+        d.iconColor     = palette::hex("C7C2B0");
+        d.description   = "Bulk grain storage. Keeps the city fed through a bad winter.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id                 = "greenhouse";
+        d.displayName        = "Greenhouse";
+        d.category           = BuildCategory::Farming;
+        d.archetype          = BuildingArchetype::Greenhouse;
+        d.sizeX              = 3;
+        d.sizeZ              = 2;
+        d.cost               = 420;
+        d.upkeepPerDay       = 7;
+        d.jobs               = 5;
+        d.powerDemand        = 6.0f;
+        d.waterDemand        = 5.0f;
+        d.foodProducedPerDay = 8.0f;
+        d.requiredLevel      = 4;
+        d.xpReward           = 60;
+        d.iconColor          = palette::hex("A8D4C2");
+        d.description        = "Grows tender crops out of season. Expensive, but frost-proof.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id                 = "windmill";
+        d.displayName        = "Windmill";
+        d.category           = BuildCategory::Farming;
+        d.archetype          = BuildingArchetype::Windmill;
+        d.sizeX              = 2;
+        d.sizeZ              = 2;
+        d.cost               = 340;
+        d.upkeepPerDay       = 3;
+        d.jobs               = 3;
+        d.foodProducedPerDay = 4.0f;
+        d.landValueBonus     = 4.0f;
+        d.requiredLevel      = 1;
+        d.xpReward           = 55;
+        d.iconColor          = palette::hex("E0D7C4");
+        d.description        = "Mills grain into flour. Also the prettiest thing on the skyline.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id            = "well";
+        d.displayName   = "Farm well";
+        d.category      = BuildCategory::Farming;
+        d.archetype     = BuildingArchetype::PumpHouse;
+        d.sizeX         = 1;
+        d.sizeZ         = 1;
+        d.cost          = 60;
+        d.upkeepPerDay  = 1;
+        d.waterProduced = 6.0f;
+        d.utilityRadius = 9.0f;
+        d.requiresRoad  = false;
+        d.requiredLevel = 0;
+        d.xpReward      = 15;
+        d.iconColor     = palette::hex("8FB5C2");
+        d.description   = "Draws groundwater for nearby fields and cottages.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id                     = "irrigation_pump";
+        d.displayName            = "Irrigation pump";
+        d.category               = BuildCategory::Farming;
+        d.archetype              = BuildingArchetype::PumpHouse;
+        d.sizeX                  = 2;
+        d.sizeZ                  = 1;
+        d.cost                   = 260;
+        d.upkeepPerDay           = 5;
+        d.jobs                   = 2;
+        d.powerDemand            = 4.0f;
+        d.waterProduced          = 24.0f;
+        d.utilityRadius          = 16.0f;
+        d.requiresWaterAdjacency = true;
+        d.requiredLevel          = 2;
+        d.xpReward               = 50;
+        d.iconColor              = palette::hex("5CAFB8");
+        d.description            = "Lifts river water onto the fields. Must sit on a bank.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id                 = "stable";
+        d.displayName        = "Stable";
+        d.category           = BuildCategory::Farming;
+        d.archetype          = BuildingArchetype::Barn;
+        d.sizeX              = 2;
+        d.sizeZ              = 2;
+        d.cost               = 200;
+        d.upkeepPerDay       = 3;
+        d.jobs               = 3;
+        d.foodProducedPerDay = 3.0f;
+        d.requiredLevel      = 1;
+        d.xpReward           = 30;
+        d.iconColor          = palette::hex("8B6A45");
+        d.description        = "Livestock shelter. Pasture nearby keeps the animals productive.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "market";
+        d.displayName     = "Farmers' market";
+        d.category        = BuildCategory::Farming;
+        d.archetype       = BuildingArchetype::Market;
+        d.sizeX           = 3;
+        d.sizeZ           = 3;
+        d.cost            = 380;
+        d.upkeepPerDay    = 6;
+        d.jobs            = 12;
+        d.landValueBonus  = 8.0f;
+        d.service         = ServiceKind::Leisure;
+        d.serviceRadius   = 14.0f;
+        d.serviceStrength = 0.6f;
+        d.foodStorage     = 300.0f;
+        d.requiredLevel   = 2;
+        d.xpReward        = 70;
+        d.iconColor       = palette::hex("E0A046");
+        d.description     = "Turns produce into money and gives the neighbourhood somewhere to go.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "power_coal";
+        d.displayName     = "Coal power station";
+        d.category        = BuildCategory::Power;
+        d.archetype       = BuildingArchetype::PowerPlant;
+        d.sizeX           = 4;
+        d.sizeZ           = 4;
+        d.cost            = 1200;
+        d.upkeepPerDay    = 30;
+        d.jobs            = 24;
+        d.powerProduced   = 160.0f;
+        d.waterDemand     = 12.0f;
+        d.utilityRadius   = 26.0f;
+        d.pollutionPerDay = 26.0f;
+        d.noisePerDay     = 10.0f;
+        d.landValueBonus  = -12.0f;
+        d.requiredLevel   = 0;
+        d.xpReward        = 120;
+        d.iconColor       = palette::hex("6A6A72");
+        d.description     = "Cheap, filthy and dependable. Put it downwind of your housing.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "power_gas";
+        d.displayName     = "Gas turbine plant";
+        d.category        = BuildCategory::Power;
+        d.archetype       = BuildingArchetype::PowerPlant;
+        d.sizeX           = 3;
+        d.sizeZ           = 3;
+        d.cost            = 1600;
+        d.upkeepPerDay    = 38;
+        d.jobs            = 16;
+        d.powerProduced   = 180.0f;
+        d.waterDemand     = 8.0f;
+        d.utilityRadius   = 26.0f;
+        d.pollutionPerDay = 11.0f;
+        d.noisePerDay     = 8.0f;
+        d.landValueBonus  = -5.0f;
+        d.requiredLevel   = 3;
+        d.xpReward        = 140;
+        d.iconColor       = palette::hex("A7ADB5");
+        d.description     = "Half the smoke of coal for a higher running cost.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id            = "power_solar";
+        d.displayName   = "Solar array";
+        d.category      = BuildCategory::Power;
+        d.archetype     = BuildingArchetype::SolarArray;
+        d.sizeX         = 4;
+        d.sizeZ         = 4;
+        d.cost          = 1400;
+        d.upkeepPerDay  = 10;
+        d.jobs          = 4;
+        d.powerProduced = 70.0f;
+        d.utilityRadius = 20.0f;
+        d.requiredLevel = 5;
+        d.xpReward      = 150;
+        d.iconColor     = palette::hex("3A5A8C");
+        d.description   = "Silent and clean, but output drops at night and under heavy cloud.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id            = "power_wind";
+        d.displayName   = "Wind turbine";
+        d.category      = BuildCategory::Power;
+        d.archetype     = BuildingArchetype::WindTurbine;
+        d.sizeX         = 2;
+        d.sizeZ         = 2;
+        d.cost          = 520;
+        d.upkeepPerDay  = 6;
+        d.jobs          = 1;
+        d.powerProduced = 26.0f;
+        d.utilityRadius = 14.0f;
+        d.noisePerDay   = 3.0f;
+        d.requiredLevel = 4;
+        d.xpReward      = 80;
+        d.iconColor     = palette::hex("E8EEF4");
+        d.description   = "Needs open, exposed ground. Produces more in a storm.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id                     = "power_hydro";
+        d.displayName            = "Hydroelectric dam";
+        d.category               = BuildCategory::Power;
+        d.archetype              = BuildingArchetype::HydroDam;
+        d.sizeX                  = 4;
+        d.sizeZ                  = 2;
+        d.cost                   = 2600;
+        d.upkeepPerDay           = 24;
+        d.jobs                   = 18;
+        d.powerProduced          = 220.0f;
+        d.utilityRadius          = 30.0f;
+        d.waterProduced          = 30.0f;
+        d.requiresWaterAdjacency = true;
+        d.placeOnWater           = true;
+        d.requiresFlat           = false;
+        d.requiredLevel          = 6;
+        d.xpReward               = 220;
+        d.iconColor              = palette::hex("8FB5C2");
+        d.description            = "Dams a river for power and water at once. Must span the channel.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "power_nuclear";
+        d.displayName     = "Nuclear plant";
+        d.category        = BuildCategory::Power;
+        d.archetype       = BuildingArchetype::CoolingTower;
+        d.sizeX           = 5;
+        d.sizeZ           = 5;
+        d.cost            = 6500;
+        d.upkeepPerDay    = 90;
+        d.jobs            = 60;
+        d.powerProduced   = 640.0f;
+        d.waterDemand     = 40.0f;
+        d.utilityRadius   = 40.0f;
+        d.pollutionPerDay = 4.0f;
+        d.landValueBonus  = -18.0f;
+        d.requiredLevel   = 9;
+        d.xpReward        = 400;
+        d.iconColor       = palette::hex("C2D4C7");
+        d.description     = "Vast output, vast cost, and a very unhappy neighbourhood.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id            = "power_substation";
+        d.displayName   = "Substation";
+        d.category      = BuildCategory::Power;
+        d.archetype     = BuildingArchetype::PumpHouse;
+        d.sizeX         = 2;
+        d.sizeZ         = 2;
+        d.cost          = 240;
+        d.upkeepPerDay  = 4;
+        d.powerDemand   = 0.0f;
+        d.utilityRadius = 24.0f;
+        d.requiredLevel = 1;
+        d.xpReward      = 35;
+        d.iconColor     = palette::hex("E0B33A");
+        d.description   = "Extends the grid. Chain these out to reach distant districts.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id                     = "water_pump";
+        d.displayName            = "Water pumping station";
+        d.category               = BuildCategory::WaterWorks;
+        d.archetype              = BuildingArchetype::PumpHouse;
+        d.sizeX                  = 2;
+        d.sizeZ                  = 2;
+        d.cost                   = 320;
+        d.upkeepPerDay           = 6;
+        d.jobs                   = 4;
+        d.powerDemand            = 5.0f;
+        d.waterProduced          = 60.0f;
+        d.utilityRadius          = 22.0f;
+        d.requiresWaterAdjacency = true;
+        d.requiredLevel          = 0;
+        d.xpReward               = 60;
+        d.iconColor              = palette::hex("5CAFB8");
+        d.description            = "Takes raw water from a river or lake. Pollution upstream matters.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id            = "water_tower";
+        d.displayName   = "Water tower";
+        d.category      = BuildCategory::WaterWorks;
+        d.archetype     = BuildingArchetype::WaterTower;
+        d.sizeX         = 2;
+        d.sizeZ         = 2;
+        d.cost          = 280;
+        d.upkeepPerDay  = 4;
+        d.powerDemand   = 1.0f;
+        d.waterProduced = 0.0f;
+        d.utilityRadius = 22.0f;
+        d.requiredLevel = 1;
+        d.xpReward      = 45;
+        d.iconColor     = palette::hex("B6B4AC");
+        d.description   = "Stores water and holds pressure. Keeps taps running during a spike.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id                     = "water_treatment";
+        d.displayName            = "Water treatment works";
+        d.category               = BuildCategory::WaterWorks;
+        d.archetype              = BuildingArchetype::TreatmentWorks;
+        d.sizeX                  = 4;
+        d.sizeZ                  = 3;
+        d.cost                   = 900;
+        d.upkeepPerDay           = 18;
+        d.jobs                   = 14;
+        d.powerDemand            = 10.0f;
+        d.waterProduced          = 120.0f;
+        d.utilityRadius          = 28.0f;
+        d.requiresWaterAdjacency = true;
+        d.requiredLevel          = 3;
+        d.xpReward               = 110;
+        d.iconColor              = palette::hex("7FC2D4");
+        d.description            = "Clean drinking water regardless of how dirty the river has become.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id                     = "sewage_outlet";
+        d.displayName            = "Sewage outfall";
+        d.category               = BuildCategory::WaterWorks;
+        d.archetype              = BuildingArchetype::PumpHouse;
+        d.sizeX                  = 2;
+        d.sizeZ                  = 2;
+        d.cost                   = 180;
+        d.upkeepPerDay           = 3;
+        d.powerDemand            = 2.0f;
+        d.sewageCapacity         = 50.0f;
+        d.utilityRadius          = 20.0f;
+        d.pollutionPerDay        = 14.0f;
+        d.requiresWaterAdjacency = true;
+        d.requiredLevel          = 0;
+        d.xpReward               = 40;
+        d.iconColor              = palette::hex("7A6A4A");
+        d.description            = "Dumps waste straight into the water. Cheap now, costly later.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "sewage_treatment";
+        d.displayName     = "Sewage treatment plant";
+        d.category        = BuildCategory::WaterWorks;
+        d.archetype       = BuildingArchetype::TreatmentWorks;
+        d.sizeX           = 4;
+        d.sizeZ           = 4;
+        d.cost            = 1100;
+        d.upkeepPerDay    = 22;
+        d.jobs            = 16;
+        d.powerDemand     = 14.0f;
+        d.sewageCapacity  = 220.0f;
+        d.utilityRadius   = 30.0f;
+        d.pollutionPerDay = 3.0f;
+        d.noisePerDay     = 4.0f;
+        d.landValueBonus  = -8.0f;
+        d.requiredLevel   = 4;
+        d.xpReward        = 150;
+        d.iconColor       = palette::hex("8C9E7A");
+        d.description     = "Processes waste properly. Your rivers will thank you.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "recycling";
+        d.displayName     = "Recycling centre";
+        d.category        = BuildCategory::WaterWorks;
+        d.archetype       = BuildingArchetype::Warehouse;
+        d.sizeX           = 3;
+        d.sizeZ           = 3;
+        d.cost            = 760;
+        d.upkeepPerDay    = 14;
+        d.jobs            = 20;
+        d.powerDemand     = 8.0f;
+        d.pollutionPerDay = -8.0f;
+        d.requiredLevel   = 6;
+        d.xpReward        = 120;
+        d.iconColor       = palette::hex("5BC27A");
+        d.description     = "Actively reduces pollution across the district.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "police_post";
+        d.displayName     = "Police post";
+        d.category        = BuildCategory::Services;
+        d.archetype       = BuildingArchetype::PoliceStation;
+        d.sizeX           = 2;
+        d.sizeZ           = 2;
+        d.cost            = 360;
+        d.upkeepPerDay    = 12;
+        d.jobs            = 8;
+        d.powerDemand     = 3.0f;
+        d.waterDemand     = 2.0f;
+        d.sewageOutput    = 1.5f;
+        d.service         = ServiceKind::Police;
+        d.serviceRadius   = 16.0f;
+        d.serviceStrength = 0.7f;
+        d.requiredLevel   = 1;
+        d.xpReward        = 60;
+        d.iconColor       = palette::hex("4F7FD4");
+        d.description     = "Keeps crime down on the streets around it.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "police_station";
+        d.displayName     = "Police station";
+        d.category        = BuildCategory::Services;
+        d.archetype       = BuildingArchetype::PoliceStation;
+        d.sizeX           = 3;
+        d.sizeZ           = 3;
+        d.cost            = 980;
+        d.upkeepPerDay    = 28;
+        d.jobs            = 26;
+        d.powerDemand     = 7.0f;
+        d.waterDemand     = 5.0f;
+        d.sewageOutput    = 4.0f;
+        d.service         = ServiceKind::Police;
+        d.serviceRadius   = 30.0f;
+        d.serviceStrength = 1.2f;
+        d.requiredLevel   = 4;
+        d.xpReward        = 140;
+        d.iconColor       = palette::hex("2F6FB5");
+        d.description     = "District-wide coverage with patrol cars that actually drive around.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "fire_post";
+        d.displayName     = "Fire post";
+        d.category        = BuildCategory::Services;
+        d.archetype       = BuildingArchetype::FireStation;
+        d.sizeX           = 2;
+        d.sizeZ           = 2;
+        d.cost            = 380;
+        d.upkeepPerDay    = 12;
+        d.jobs            = 8;
+        d.powerDemand     = 3.0f;
+        d.waterDemand     = 6.0f;
+        d.sewageOutput    = 2.0f;
+        d.service         = ServiceKind::Fire;
+        d.serviceRadius   = 16.0f;
+        d.serviceStrength = 0.7f;
+        d.requiredLevel   = 1;
+        d.xpReward        = 60;
+        d.iconColor       = palette::hex("E05A4A");
+        d.description     = "A single engine and crew. Fires outside its reach burn.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "fire_station";
+        d.displayName     = "Fire station";
+        d.category        = BuildCategory::Services;
+        d.archetype       = BuildingArchetype::FireStation;
+        d.sizeX           = 3;
+        d.sizeZ           = 3;
+        d.cost            = 1020;
+        d.upkeepPerDay    = 30;
+        d.jobs            = 24;
+        d.powerDemand     = 7.0f;
+        d.waterDemand     = 14.0f;
+        d.sewageOutput    = 5.0f;
+        d.service         = ServiceKind::Fire;
+        d.serviceRadius   = 30.0f;
+        d.serviceStrength = 1.3f;
+        d.requiredLevel   = 4;
+        d.xpReward        = 150;
+        d.iconColor       = palette::hex("C23B3B");
+        d.description     = "Full appliance hall. Industry needs this nearby or it will burn.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "clinic";
+        d.displayName     = "Clinic";
+        d.category        = BuildCategory::Services;
+        d.archetype       = BuildingArchetype::Hospital;
+        d.sizeX           = 2;
+        d.sizeZ           = 2;
+        d.cost            = 420;
+        d.upkeepPerDay    = 14;
+        d.jobs            = 10;
+        d.powerDemand     = 4.0f;
+        d.waterDemand     = 5.0f;
+        d.sewageOutput    = 4.0f;
+        d.service         = ServiceKind::Health;
+        d.serviceRadius   = 15.0f;
+        d.serviceStrength = 0.6f;
+        d.requiredLevel   = 2;
+        d.xpReward        = 70;
+        d.iconColor       = palette::hex("5BC2A8");
+        d.description     = "Day-to-day care. Enough for a village, not for a city.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "hospital";
+        d.displayName     = "Hospital";
+        d.category        = BuildCategory::Services;
+        d.archetype       = BuildingArchetype::Hospital;
+        d.sizeX           = 4;
+        d.sizeZ           = 4;
+        d.cost            = 2200;
+        d.upkeepPerDay    = 60;
+        d.jobs            = 80;
+        d.powerDemand     = 20.0f;
+        d.waterDemand     = 24.0f;
+        d.sewageOutput    = 20.0f;
+        d.service         = ServiceKind::Health;
+        d.serviceRadius   = 34.0f;
+        d.serviceStrength = 1.5f;
+        d.landValueBonus  = 6.0f;
+        d.requiredLevel   = 5;
+        d.xpReward        = 250;
+        d.iconColor       = palette::hex("3FA896");
+        d.description     = "Serious medicine. Raises happiness and life expectancy citywide.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "cemetery";
+        d.displayName     = "Cemetery";
+        d.category        = BuildCategory::Services;
+        d.archetype       = BuildingArchetype::Cemetery;
+        d.sizeX           = 3;
+        d.sizeZ           = 3;
+        d.cost            = 300;
+        d.upkeepPerDay    = 5;
+        d.jobs            = 3;
+        d.service         = ServiceKind::Faith;
+        d.serviceRadius   = 12.0f;
+        d.serviceStrength = 0.4f;
+        d.requiredLevel   = 3;
+        d.xpReward        = 50;
+        d.iconColor       = palette::hex("9AA7B4");
+        d.description     = "Every city needs one eventually.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "church";
+        d.displayName     = "Church";
+        d.category        = BuildCategory::Services;
+        d.archetype       = BuildingArchetype::Church;
+        d.sizeX           = 3;
+        d.sizeZ           = 3;
+        d.cost            = 640;
+        d.upkeepPerDay    = 8;
+        d.jobs            = 4;
+        d.powerDemand     = 2.0f;
+        d.waterDemand     = 2.0f;
+        d.service         = ServiceKind::Faith;
+        d.serviceRadius   = 20.0f;
+        d.serviceStrength = 0.8f;
+        d.landValueBonus  = 7.0f;
+        d.requiredLevel   = 2;
+        d.xpReward        = 100;
+        d.iconColor       = palette::hex("D8CFB8");
+        d.description     = "A spire to build the old town around.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id             = "town_hall";
+        d.displayName    = "Town hall";
+        d.category       = BuildCategory::Services;
+        d.archetype      = BuildingArchetype::CivicHall;
+        d.sizeX          = 4;
+        d.sizeZ          = 3;
+        d.cost           = 1500;
+        d.upkeepPerDay   = 24;
+        d.jobs           = 30;
+        d.powerDemand    = 10.0f;
+        d.waterDemand    = 8.0f;
+        d.sewageOutput   = 6.0f;
+        d.landValueBonus = 14.0f;
+        d.requiredLevel  = 3;
+        d.xpReward       = 300;
+        d.iconColor      = palette::hex("E0D7C4");
+        d.description    = "The seat of the city. Unlocks the budget and taxation panels.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "school_primary";
+        d.displayName     = "Primary school";
+        d.category        = BuildCategory::Education;
+        d.archetype       = BuildingArchetype::SchoolBlock;
+        d.sizeX           = 3;
+        d.sizeZ           = 3;
+        d.cost            = 680;
+        d.upkeepPerDay    = 20;
+        d.jobs            = 18;
+        d.powerDemand     = 6.0f;
+        d.waterDemand     = 8.0f;
+        d.sewageOutput    = 6.0f;
+        d.service         = ServiceKind::Education;
+        d.serviceRadius   = 20.0f;
+        d.serviceStrength = 1.0f;
+        d.landValueBonus  = 5.0f;
+        d.requiredLevel   = 1;
+        d.xpReward        = 110;
+        d.iconColor       = palette::hex("E0A046");
+        d.description     = "Children must be able to walk here. Watch the catchment overlay.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "school_high";
+        d.displayName     = "High school";
+        d.category        = BuildCategory::Education;
+        d.archetype       = BuildingArchetype::SchoolBlock;
+        d.sizeX           = 4;
+        d.sizeZ           = 3;
+        d.cost            = 1250;
+        d.upkeepPerDay    = 34;
+        d.jobs            = 32;
+        d.powerDemand     = 11.0f;
+        d.waterDemand     = 13.0f;
+        d.sewageOutput    = 11.0f;
+        d.service         = ServiceKind::Education;
+        d.serviceRadius   = 28.0f;
+        d.serviceStrength = 1.3f;
+        d.landValueBonus  = 7.0f;
+        d.requiredLevel   = 4;
+        d.xpReward        = 180;
+        d.iconColor       = palette::hex("D48C2E");
+        d.description     = "Educated residents take the office jobs and pay more tax.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "library";
+        d.displayName     = "Library";
+        d.category        = BuildCategory::Education;
+        d.archetype       = BuildingArchetype::CivicHall;
+        d.sizeX           = 3;
+        d.sizeZ           = 2;
+        d.cost            = 540;
+        d.upkeepPerDay    = 12;
+        d.jobs            = 8;
+        d.powerDemand     = 4.0f;
+        d.waterDemand     = 2.0f;
+        d.service         = ServiceKind::Education;
+        d.serviceRadius   = 22.0f;
+        d.serviceStrength = 0.6f;
+        d.landValueBonus  = 6.0f;
+        d.requiredLevel   = 3;
+        d.xpReward        = 90;
+        d.iconColor       = palette::hex("B58C5A");
+        d.description     = "Cheap education coverage and a happiness bump.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "university";
+        d.displayName     = "University";
+        d.category        = BuildCategory::Education;
+        d.archetype       = BuildingArchetype::CivicHall;
+        d.sizeX           = 5;
+        d.sizeZ           = 4;
+        d.cost            = 3200;
+        d.upkeepPerDay    = 70;
+        d.jobs            = 90;
+        d.powerDemand     = 24.0f;
+        d.waterDemand     = 22.0f;
+        d.sewageOutput    = 18.0f;
+        d.service         = ServiceKind::Education;
+        d.serviceRadius   = 40.0f;
+        d.serviceStrength = 1.8f;
+        d.landValueBonus  = 16.0f;
+        d.requiredLevel   = 7;
+        d.xpReward        = 400;
+        d.iconColor       = palette::hex("9E7A4A");
+        d.description     = "Unlocks the high-tech industries and the tallest office towers.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "park_small";
+        d.displayName     = "Pocket park";
+        d.category        = BuildCategory::Leisure;
+        d.archetype       = BuildingArchetype::Park;
+        d.sizeX           = 2;
+        d.sizeZ           = 2;
+        d.cost            = 90;
+        d.upkeepPerDay    = 2;
+        d.requiresRoad    = false;
+        d.service         = ServiceKind::Leisure;
+        d.serviceRadius   = 9.0f;
+        d.serviceStrength = 0.5f;
+        d.landValueBonus  = 6.0f;
+        d.pollutionPerDay = -2.0f;
+        d.requiredLevel   = 0;
+        d.xpReward        = 25;
+        d.iconColor       = palette::hex("8FD46A");
+        d.description     = "Trees, a bench, and happier neighbours.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "plaza";
+        d.displayName     = "Plaza";
+        d.category        = BuildCategory::Leisure;
+        d.archetype       = BuildingArchetype::Plaza;
+        d.sizeX           = 3;
+        d.sizeZ           = 3;
+        d.cost            = 220;
+        d.upkeepPerDay    = 4;
+        d.requiresRoad    = false;
+        d.service         = ServiceKind::Leisure;
+        d.serviceRadius   = 13.0f;
+        d.serviceStrength = 0.7f;
+        d.landValueBonus  = 9.0f;
+        d.requiredLevel   = 2;
+        d.xpReward        = 50;
+        d.iconColor       = palette::hex("C7C2B0");
+        d.description     = "Paving, a fountain and somewhere for the market crowd to spill into.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "playground";
+        d.displayName     = "Playground";
+        d.category        = BuildCategory::Leisure;
+        d.archetype       = BuildingArchetype::Playground;
+        d.sizeX           = 2;
+        d.sizeZ           = 2;
+        d.cost            = 140;
+        d.upkeepPerDay    = 3;
+        d.requiresRoad    = false;
+        d.service         = ServiceKind::Leisure;
+        d.serviceRadius   = 10.0f;
+        d.serviceStrength = 0.6f;
+        d.landValueBonus  = 5.0f;
+        d.requiredLevel   = 1;
+        d.xpReward        = 35;
+        d.iconColor       = palette::hex("E8B23A");
+        d.description     = "Families with children will not settle far from one.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "sports_field";
+        d.displayName     = "Sports field";
+        d.category        = BuildCategory::Leisure;
+        d.archetype       = BuildingArchetype::Park;
+        d.sizeX           = 4;
+        d.sizeZ           = 3;
+        d.cost            = 320;
+        d.upkeepPerDay    = 7;
+        d.jobs            = 4;
+        d.waterDemand     = 4.0f;
+        d.service         = ServiceKind::Leisure;
+        d.serviceRadius   = 16.0f;
+        d.serviceStrength = 0.9f;
+        d.landValueBonus  = 7.0f;
+        d.requiredLevel   = 3;
+        d.xpReward        = 70;
+        d.iconColor       = palette::hex("6FA83F");
+        d.description     = "Pitches and courts. Keeps a growing population content.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "stadium";
+        d.displayName     = "Stadium";
+        d.category        = BuildCategory::Leisure;
+        d.archetype       = BuildingArchetype::Stadium;
+        d.sizeX           = 6;
+        d.sizeZ           = 5;
+        d.cost            = 4200;
+        d.upkeepPerDay    = 80;
+        d.jobs            = 70;
+        d.powerDemand     = 30.0f;
+        d.waterDemand     = 20.0f;
+        d.sewageOutput    = 18.0f;
+        d.service         = ServiceKind::Leisure;
+        d.serviceRadius   = 44.0f;
+        d.serviceStrength = 2.0f;
+        d.noisePerDay     = 14.0f;
+        d.landValueBonus  = 10.0f;
+        d.requiredLevel   = 8;
+        d.xpReward        = 450;
+        d.iconColor       = palette::hex("46B0E0");
+        d.description     = "A landmark that lifts the whole city - and jams every road near it.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "monument";
+        d.displayName     = "Monument";
+        d.category        = BuildCategory::Leisure;
+        d.archetype       = BuildingArchetype::Monument;
+        d.sizeX           = 2;
+        d.sizeZ           = 2;
+        d.cost            = 1800;
+        d.upkeepPerDay    = 10;
+        d.requiresRoad    = false;
+        d.service         = ServiceKind::Leisure;
+        d.serviceRadius   = 26.0f;
+        d.serviceStrength = 1.0f;
+        d.landValueBonus  = 22.0f;
+        d.requiredLevel   = 6;
+        d.xpReward        = 300;
+        d.iconColor       = palette::hex("E0C54A");
+        d.description     = "Pure prestige. Built when a city has nothing left to prove.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "bus_depot";
+        d.displayName     = "Bus depot";
+        d.category        = BuildCategory::Transport;
+        d.archetype       = BuildingArchetype::BusDepot;
+        d.sizeX           = 3;
+        d.sizeZ           = 3;
+        d.cost            = 620;
+        d.upkeepPerDay    = 16;
+        d.jobs            = 18;
+        d.powerDemand     = 5.0f;
+        d.waterDemand     = 4.0f;
+        d.sewageOutput    = 3.0f;
+        d.service         = ServiceKind::Transit;
+        d.serviceRadius   = 26.0f;
+        d.serviceStrength = 1.0f;
+        d.noisePerDay     = 5.0f;
+        d.requiredLevel   = 3;
+        d.xpReward        = 120;
+        d.iconColor       = palette::hex("E0A046");
+        d.description     = "Takes cars off the street. Traffic drops wherever it reaches.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id                     = "dock";
+        d.displayName            = "Dock";
+        d.category               = BuildCategory::Transport;
+        d.archetype              = BuildingArchetype::Dock;
+        d.sizeX                  = 4;
+        d.sizeZ                  = 3;
+        d.cost                   = 880;
+        d.upkeepPerDay           = 18;
+        d.jobs                   = 26;
+        d.powerDemand            = 6.0f;
+        d.pollutionPerDay        = 6.0f;
+        d.foodStorage            = 400.0f;
+        d.requiresWaterAdjacency = true;
+        d.requiresFlat           = false;
+        d.requiredLevel          = 4;
+        d.xpReward               = 180;
+        d.iconColor              = palette::hex("5A6B7A");
+        d.description            = "Moves goods by water and lands fishing boats.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id                     = "lighthouse";
+        d.displayName            = "Lighthouse";
+        d.category               = BuildCategory::Transport;
+        d.archetype              = BuildingArchetype::Lighthouse;
+        d.sizeX                  = 2;
+        d.sizeZ                  = 2;
+        d.cost                   = 520;
+        d.upkeepPerDay           = 6;
+        d.jobs                   = 2;
+        d.powerDemand            = 2.0f;
+        d.landValueBonus         = 8.0f;
+        d.requiresWaterAdjacency = true;
+        d.requiresRoad           = false;
+        d.requiredLevel          = 5;
+        d.xpReward               = 140;
+        d.iconColor              = palette::hex("E05A4A");
+        d.description            = "Guides boats in at night. Mostly, it just looks right on a headland.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id             = "runway";
+        d.displayName    = "Runway";
+        d.category       = BuildCategory::Transport;
+        d.archetype      = BuildingArchetype::Plaza;
+        d.sizeX          = 12;
+        d.sizeZ          = 3;
+        d.cost           = 1800;
+        d.upkeepPerDay   = 20;
+        d.requiresRoad   = false;
+        d.noisePerDay    = 20.0f;
+        d.landValueBonus = -10.0f;
+        d.maxSlope       = 0.6f;
+        d.requiredLevel  = 6;
+        d.xpReward       = 220;
+        d.iconColor      = palette::hex("44484E");
+        d.description    = "Long, flat and loud. Aircraft need one before they will land.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "airport_terminal";
+        d.displayName     = "Airport terminal";
+        d.category        = BuildCategory::Transport;
+        d.archetype       = BuildingArchetype::Terminal;
+        d.sizeX           = 6;
+        d.sizeZ           = 4;
+        d.cost            = 3400;
+        d.upkeepPerDay    = 70;
+        d.jobs            = 90;
+        d.powerDemand     = 28.0f;
+        d.waterDemand     = 22.0f;
+        d.sewageOutput    = 18.0f;
+        d.service         = ServiceKind::Transit;
+        d.serviceRadius   = 30.0f;
+        d.serviceStrength = 1.2f;
+        d.noisePerDay     = 12.0f;
+        d.requiredLevel   = 7;
+        d.xpReward        = 420;
+        d.iconColor       = palette::hex("7FA9C4");
+        d.description     = "Connects the city to the world. Needs a runway and a lot of road.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id            = "hangar";
+        d.displayName   = "Hangar";
+        d.category      = BuildCategory::Transport;
+        d.archetype     = BuildingArchetype::Hangar;
+        d.sizeX         = 4;
+        d.sizeZ         = 4;
+        d.cost          = 900;
+        d.upkeepPerDay  = 14;
+        d.jobs          = 16;
+        d.powerDemand   = 6.0f;
+        d.noisePerDay   = 6.0f;
+        d.requiredLevel = 6;
+        d.xpReward      = 160;
+        d.iconColor     = palette::hex("A7ADB5");
+        d.description   = "Maintenance and parking for aircraft between flights.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id            = "control_tower";
+        d.displayName   = "Control tower";
+        d.category      = BuildCategory::Transport;
+        d.archetype     = BuildingArchetype::ControlTower;
+        d.sizeX         = 2;
+        d.sizeZ         = 2;
+        d.cost          = 1200;
+        d.upkeepPerDay  = 22;
+        d.jobs          = 14;
+        d.powerDemand   = 9.0f;
+        d.requiredLevel = 7;
+        d.xpReward      = 200;
+        d.iconColor     = palette::hex("46B0E0");
+        d.description   = "Doubles how many aircraft the airport can handle at once.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id             = "car_park";
+        d.displayName    = "Car park";
+        d.category       = BuildCategory::Transport;
+        d.archetype      = BuildingArchetype::Plaza;
+        d.sizeX          = 3;
+        d.sizeZ          = 3;
+        d.cost           = 180;
+        d.upkeepPerDay   = 2;
+        d.landValueBonus = -3.0f;
+        d.requiredLevel  = 2;
+        d.xpReward       = 20;
+        d.iconColor      = palette::hex("4A4D52");
+        d.description    = "Shops want one nearby or customers stay home.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "workshop";
+        d.displayName     = "Workshop";
+        d.category        = BuildCategory::Industry;
+        d.archetype       = BuildingArchetype::Factory;
+        d.sizeX           = 2;
+        d.sizeZ           = 2;
+        d.cost            = 240;
+        d.upkeepPerDay    = 5;
+        d.jobs            = 10;
+        d.powerDemand     = 4.0f;
+        d.waterDemand     = 2.0f;
+        d.sewageOutput    = 2.0f;
+        d.pollutionPerDay = 4.0f;
+        d.noisePerDay     = 3.0f;
+        d.requiredLevel   = 0;
+        d.xpReward        = 40;
+        d.iconColor       = palette::hex("8B6A45");
+        d.description     = "Small-scale making and mending. The first industry a town gets.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "lumber_mill";
+        d.displayName     = "Lumber mill";
+        d.category        = BuildCategory::Industry;
+        d.archetype       = BuildingArchetype::Warehouse;
+        d.sizeX           = 3;
+        d.sizeZ           = 3;
+        d.cost            = 480;
+        d.upkeepPerDay    = 9;
+        d.jobs            = 18;
+        d.powerDemand     = 7.0f;
+        d.waterDemand     = 3.0f;
+        d.pollutionPerDay = 6.0f;
+        d.noisePerDay     = 7.0f;
+        d.requiredLevel   = 1;
+        d.xpReward        = 80;
+        d.iconColor       = palette::hex("8C6239");
+        d.description     = "Works best with forest nearby - it will clear the trees as it runs.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "quarry";
+        d.displayName     = "Quarry";
+        d.category        = BuildCategory::Industry;
+        d.archetype       = BuildingArchetype::Warehouse;
+        d.sizeX           = 4;
+        d.sizeZ           = 4;
+        d.cost            = 560;
+        d.upkeepPerDay    = 11;
+        d.jobs            = 22;
+        d.powerDemand     = 9.0f;
+        d.waterDemand     = 4.0f;
+        d.pollutionPerDay = 12.0f;
+        d.noisePerDay     = 14.0f;
+        d.landValueBonus  = -10.0f;
+        d.requiresFlat    = false;
+        d.maxSlope        = 3.0f;
+        d.requiredLevel   = 2;
+        d.xpReward        = 90;
+        d.iconColor       = palette::hex("8A8A93");
+        d.description     = "Cuts stone out of the hillside. Noisy, dusty, necessary.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "factory";
+        d.displayName     = "Factory";
+        d.category        = BuildCategory::Industry;
+        d.archetype       = BuildingArchetype::Factory;
+        d.sizeX           = 4;
+        d.sizeZ           = 3;
+        d.cost            = 980;
+        d.upkeepPerDay    = 20;
+        d.jobs            = 48;
+        d.powerDemand     = 18.0f;
+        d.waterDemand     = 10.0f;
+        d.sewageOutput    = 8.0f;
+        d.pollutionPerDay = 18.0f;
+        d.noisePerDay     = 10.0f;
+        d.landValueBonus  = -8.0f;
+        d.requiredLevel   = 3;
+        d.xpReward        = 150;
+        d.iconColor       = palette::hex("8A5A3C");
+        d.description     = "Serious employment and serious smoke. Zone housing well away.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id            = "warehouse";
+        d.displayName   = "Warehouse";
+        d.category      = BuildCategory::Industry;
+        d.archetype     = BuildingArchetype::Warehouse;
+        d.sizeX         = 4;
+        d.sizeZ         = 3;
+        d.cost          = 420;
+        d.upkeepPerDay  = 7;
+        d.jobs          = 14;
+        d.powerDemand   = 5.0f;
+        d.foodStorage   = 600.0f;
+        d.noisePerDay   = 4.0f;
+        d.requiredLevel = 2;
+        d.xpReward      = 70;
+        d.iconColor     = palette::hex("B6B4AC");
+        d.description   = "Storage for goods and food. Keeps shops stocked.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id              = "refinery";
+        d.displayName     = "Refinery";
+        d.category        = BuildCategory::Industry;
+        d.archetype       = BuildingArchetype::Factory;
+        d.sizeX           = 5;
+        d.sizeZ           = 4;
+        d.cost            = 2400;
+        d.upkeepPerDay    = 46;
+        d.jobs            = 70;
+        d.powerDemand     = 34.0f;
+        d.waterDemand     = 26.0f;
+        d.sewageOutput    = 20.0f;
+        d.pollutionPerDay = 38.0f;
+        d.noisePerDay     = 14.0f;
+        d.landValueBonus  = -20.0f;
+        d.requiredLevel   = 6;
+        d.xpReward        = 280;
+        d.iconColor       = palette::hex("6A6A72");
+        d.description     = "The dirtiest thing you can build. Also the most profitable.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id             = "tech_park";
+        d.displayName    = "Technology park";
+        d.category       = BuildCategory::Industry;
+        d.archetype      = BuildingArchetype::OfficeBlock;
+        d.sizeX          = 4;
+        d.sizeZ          = 4;
+        d.cost           = 2800;
+        d.upkeepPerDay   = 40;
+        d.jobs           = 80;
+        d.powerDemand    = 22.0f;
+        d.waterDemand    = 10.0f;
+        d.sewageOutput   = 8.0f;
+        d.landValueBonus = 12.0f;
+        d.requiredLevel  = 8;
+        d.xpReward       = 320;
+        d.iconColor      = palette::hex("7A8CD4");
+        d.description    = "Clean industry for an educated workforce. Needs a university.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id            = "terrain_raise";
+        d.displayName   = "Raise ground";
+        d.category      = BuildCategory::Terraform;
+        d.cost          = 12;
+        d.upkeepPerDay  = 0;
+        d.requiresRoad  = false;
+        d.requiresFlat  = false;
+        d.rotatable     = false;
+        d.requiredLevel = 2;
+        d.xpReward      = 0;
+        d.iconColor     = palette::hex("8A7352");
+        d.description   = "Build up the land under the cursor.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id            = "terrain_lower";
+        d.displayName   = "Lower ground";
+        d.category      = BuildCategory::Terraform;
+        d.cost          = 12;
+        d.upkeepPerDay  = 0;
+        d.requiresRoad  = false;
+        d.requiresFlat  = false;
+        d.rotatable     = false;
+        d.requiredLevel = 2;
+        d.xpReward      = 0;
+        d.iconColor     = palette::hex("6B4F3A");
+        d.description   = "Dig the land down. Below sea level it floods.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id            = "terrain_level";
+        d.displayName   = "Level ground";
+        d.category      = BuildCategory::Terraform;
+        d.cost          = 18;
+        d.upkeepPerDay  = 0;
+        d.requiresRoad  = false;
+        d.requiresFlat  = false;
+        d.rotatable     = false;
+        d.requiredLevel = 2;
+        d.xpReward      = 0;
+        d.iconColor     = palette::hex("B6B4AC");
+        d.description   = "Flatten an area to one height, ready to build on.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id            = "plant_trees";
+        d.displayName   = "Plant trees";
+        d.category      = BuildCategory::Terraform;
+        d.cost          = 8;
+        d.upkeepPerDay  = 0;
+        d.requiresRoad  = false;
+        d.requiresFlat  = false;
+        d.rotatable     = false;
+        d.requiredLevel = 1;
+        d.xpReward      = 1;
+        d.iconColor     = palette::hex("3F7F2E");
+        d.description   = "Replant woodland. Soaks up pollution over time.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id            = "demolish";
+        d.displayName   = "Demolish";
+        d.category      = BuildCategory::Demolish;
+        d.cost          = 0;
+        d.upkeepPerDay  = 0;
+        d.requiresRoad  = false;
+        d.requiresFlat  = false;
+        d.rotatable     = false;
+        d.requiredLevel = 0;
+        d.xpReward      = 0;
+        d.iconColor     = palette::hex("E05A4A");
+        d.shortcut      = "X";
+        d.description   = "Clear buildings, roads and zoning. Refunds a fraction of the cost.";
+        add(std::move(d));
+    }
+}
+
+void buildAll() {
+    g_all.clear();
+    g_all.reserve(128);
+    buildZoning();
+    buildPlaceables();
+    buildGrowables();
+
+    g_byId.clear();
+    g_byId.reserve(g_all.size() * 2);
+    for (const BuildingDef& d : g_all) g_byId.emplace(d.id, &d);
+}
+
+void ensureBuilt() {
+    static std::once_flag once;
+    std::call_once(once, buildAll);
+}
+
+} // namespace
+
+const std::vector<BuildingDef>& all() { ensureBuilt(); return g_all; }
+
+const BuildingDef* get(const std::string& id) {
+    ensureBuilt();
+    const auto it = g_byId.find(id);
+    return it != g_byId.end() ? it->second : nullptr;
+}
+
+std::vector<const BuildingDef*> inCategory(BuildCategory category, int maxLevel) {
+    ensureBuilt();
+    std::vector<const BuildingDef*> result;
+    for (const BuildingDef& d : g_all)
+        if (d.category == category && d.requiredLevel <= maxLevel && !d.isGrowable)
+            result.push_back(&d);
+    return result;
+}
+
+std::vector<const BuildingDef*> unlockedAtLevel(int level) {
+    ensureBuilt();
+    std::vector<const BuildingDef*> result;
+    for (const BuildingDef& d : g_all)
+        if (d.requiredLevel == level && !d.isGrowable) result.push_back(&d);
+    return result;
+}
+
+std::vector<const BuildingDef*> growablesFor(ZoneType zone) {
+    ensureBuilt();
+    std::vector<const BuildingDef*> result;
+    for (const BuildingDef& d : g_all)
+        if (d.isGrowable && d.growsIn == zone) result.push_back(&d);
+    std::sort(result.begin(), result.end(),
+              [](const BuildingDef* a, const BuildingDef* b) {
+                  return a->densityTier < b->densityTier;
+              });
+    return result;
+}
+
+ZoneType zoneFor(const BuildingDef* def) {
+    if (!def || !def->isZoneTool) return ZoneType::None;
+    if (def->id == "zone_res_low")   return ZoneType::ResidentialLow;
+    if (def->id == "zone_res_med")   return ZoneType::ResidentialMedium;
+    if (def->id == "zone_res_high")  return ZoneType::ResidentialHigh;
+    if (def->id == "zone_com_low")   return ZoneType::CommercialLow;
+    if (def->id == "zone_com_high")  return ZoneType::CommercialHigh;
+    if (def->id == "zone_office")    return ZoneType::Office;
+    if (def->id == "zone_industry")  return ZoneType::Industrial;
+    if (def->id == "zone_farm")      return ZoneType::Farmland;
+    if (def->id == "zone_park")      return ZoneType::Park;
+    return ZoneType::None;
+}
+
+} // namespace cityscape::buildingdb
