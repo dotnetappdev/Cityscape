@@ -12,13 +12,13 @@ float surfaceWidth(RoadClass rc) {
         // Narrow enough that the pavement either side is a real feature.
         // At 0.80 a street left a tenth of a tile of kerb and junctions read
         // as bare corners.
-        case RoadClass::Footpath: return 0.34f;
-        case RoadClass::Dirt:     return 0.58f;
-        case RoadClass::Street:   return 0.62f;
-        case RoadClass::Avenue:   return 0.78f;
-        case RoadClass::Highway:  return 0.92f;
-        case RoadClass::Bridge:   return 0.70f;
-        default:                  return 0.62f;
+        case RoadClass::Footpath: return 0.38f;
+        case RoadClass::Dirt:     return 0.66f;
+        case RoadClass::Street:   return 0.74f;
+        case RoadClass::Avenue:   return 0.86f;
+        case RoadClass::Highway:  return 0.95f;
+        case RoadClass::Bridge:   return 0.80f;
+        default:                  return 0.74f;
     }
 }
 
@@ -330,6 +330,33 @@ void RoadNetwork::addArcKerb(const Vec3& pivot, float a0, float a1, float rMid, 
     }
 }
 
+void RoadNetwork::addTrafficSignal(const Vec3& pos, float facing) {
+    const float ground = drapeY(pos.x, pos.z, kKerbHeight);
+
+    builder_.pushMatrix();
+    builder_.translate(pos.x, ground, pos.z);
+    builder_.rotateY(facing);
+
+    const Color pole = palette::hex("3B4046");
+    builder_.addCylinder(Vec3{}, 0.022f, 0.019f, 0.58f, 6, pole, true);
+
+    // The head, on a short arm over the carriageway.
+    builder_.addBox({0.0f, 0.56f, 0.05f}, {0.03f, 0.03f, 0.12f}, pole);
+    builder_.addBox({0.0f, 0.5f, 0.13f}, {0.075f, 0.2f, 0.06f}, pole);
+
+    // Three lamps. Alpha below one is the emissive mask, so these keep their
+    // colour after dark instead of going out with everything else.
+    const float lamp = 0.045f;
+    Color red   = palette::hex("E04A3A"); red.a   = 0.25f;
+    Color amber = palette::hex("E8A93A"); amber.a = 0.8f;
+    Color green = palette::hex("46C66A"); green.a = 0.8f;
+    builder_.addPanel({0.0f, 0.565f, 0.163f}, lamp, lamp, red);
+    builder_.addPanel({0.0f, 0.5f,   0.163f}, lamp, lamp, amber);
+    builder_.addPanel({0.0f, 0.435f, 0.163f}, lamp, lamp, green);
+
+    builder_.popMatrix();
+}
+
 void RoadNetwork::addPavedCorner(const Vec3& pivot, float a0, float a1, float radius) {
     if (radius <= 0.01f) return;
     // Fill the whole rounded corner with pavement, then skirt it, so no
@@ -493,6 +520,11 @@ void RoadNetwork::buildTile(const WorldGrid& grid, Coord c, RoadClass rc,
     // return does, instead of leaving a square notch at every junction.
     const float half = width * 0.5f;
     const float ret  = 0.5f - half;
+    // Four ways in, on a road big enough to carry traffic, gets lights.
+    int ways = 0;
+    for (int d = 0; d < 4; ++d) ways += (mask & (1u << d)) != 0 ? 1 : 0;
+    const bool signalised = ways >= 4 &&
+                            (rc == RoadClass::Street || rc == RoadClass::Avenue);
     if (ret > 0.02f) {
         for (int d = 0; d < 4; ++d)
         for (int e = d + 1; e < 4; ++e) {
@@ -511,6 +543,13 @@ void RoadNetwork::buildTile(const WorldGrid& grid, Coord c, RoadClass rc,
             while (b1 - b0 < -kPi) b1 += kTwoPi;
 
             addKerbReturn(inner, pivot, b0, b1, ret, surface, 0.0f);
+
+            // Signals, on the two corners a driver approaching sees, and only
+            // where enough roads meet to need controlling.
+            if (signalised && ((d == 0 && e == 2) || (d == 1 && e == 3))) {
+                const Vec3 stand = pivot - (u + v) * (ret * 0.42f);
+                addTrafficSignal(stand, std::atan2(-(u.z + v.z), -(u.x + v.x)) * kRad2Deg + 90.0f);
+            }
             if (rc != RoadClass::Dirt && rc != RoadClass::Footpath &&
                 rc != RoadClass::Highway) {
                 addPavedCorner(pivot, b0, b1, ret);

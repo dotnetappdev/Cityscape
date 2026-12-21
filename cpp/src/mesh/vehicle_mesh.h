@@ -21,6 +21,8 @@ void build(MeshBuilder& mb, VehicleKind kind, int32_t seed);
 
 // Rough length in world units, for spacing agents along a road.
 float length(VehicleKind kind);
+// The modelled length, before the display scale is applied.
+float rawLength(VehicleKind kind);
 
 } // namespace vehiclemesh
 } // namespace cityscape

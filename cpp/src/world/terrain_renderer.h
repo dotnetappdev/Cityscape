@@ -8,6 +8,7 @@
 // ---------------------------------------------------------------------------
 #pragma once
 
+#include "math/noise.h"
 #include "render/mesh.h"
 #include "world/grid.h"
 #include "world/terrain.h"
@@ -43,6 +44,9 @@ public:
     int  chunksZ()  const { return chunksZ_; }
 
     static Color terrainColor(TerrainType type, float variation);
+    // Grass, meadow and riverbank, which get patchiness rather than a flat
+    // colour with speckle on it.
+    Color grassColor(int x, int z, TerrainType type, float slope, float aboveWater) const;
 
 private:
     struct Chunk {
@@ -62,6 +66,7 @@ private:
 
     // Reused between chunk builds so meshing does not churn the allocator.
     MeshBuilder groundBuilder_;
+    Noise       groundNoise_{20261219u};
     MeshBuilder sceneryBuilder_;
     MeshBuilder waterBuilder_;
 

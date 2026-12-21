@@ -18,6 +18,48 @@ float tileVariation(int x, int z) {
 
 } // namespace
 
+// Ground cover is not one colour with speckle on it. Real grass drifts
+// between lush and parched over tens of metres, dries out on high ground and
+// on anything steep enough to shed water, and stays green in the hollows.
+// These are the tones it moves between.
+namespace {
+const Color kGrassLush = palette::hex("4F8640");
+const Color kGrassMid  = palette::hex("719C54");
+const Color kGrassDry  = palette::hex("9BA259");
+const Color kGrassWorn = palette::hex("7E7A52");
+
+bool isGrassy(TerrainType t) {
+    return t == TerrainType::Grass || t == TerrainType::Meadow ||
+           t == TerrainType::Riverbank;
+}
+}  // namespace
+
+Color TerrainRenderer::grassColor(int x, int z, TerrainType type, float slope,
+                                  float aboveWater) const {
+    const float fx = float(x), fz = float(z);
+
+    // Two scales of patchiness: broad bands of drier and greener ground, and
+    // a finer break-up on top so no two neighbours match exactly.
+    const float broad = groundNoise_.fbm01(fx, fz, 3, 0.055f);
+    const float fine  = groundNoise_.fbm01(fx + 311.0f, fz - 197.0f, 2, 0.21f);
+    float dryness = broad * 0.68f + fine * 0.32f;
+
+    // Low ground near the water table stays green; high ground burns off.
+    dryness += cityscape::clampf(aboveWater * 0.055f, -0.18f, 0.3f);
+    dryness = cityscape::clampf(dryness, 0.0f, 1.0f);
+
+    Color c = dryness < 0.5f ? cityscape::lerp(kGrassLush, kGrassMid, dryness * 2.0f)
+                             : cityscape::lerp(kGrassMid, kGrassDry, (dryness - 0.5f) * 2.0f);
+
+    // Anything steep sheds its soil, so the cover thins and the ground shows.
+    c = cityscape::lerp(c, kGrassWorn, cityscape::clampf((slope - 0.35f) * 1.1f, 0.0f, 0.55f));
+
+    if (type == TerrainType::Riverbank) c = cityscape::lerp(c, kGrassLush, 0.35f);
+
+    // A last touch of per-tile noise so the facets do not line up in rows.
+    return palette::jitterBy(c, tileVariation(x, z) * 2.0f - 1.0f, 0.03f);
+}
+
 Color TerrainRenderer::terrainColor(TerrainType type, float variation) {
     // Hand-picked palette. Kept in gamma space to match the original build.
     Color base;
@@ -104,7 +146,12 @@ void TerrainRenderer::buildChunk(const WorldGrid& grid, int cx, int cz, Chunk& c
             const Vec3 p11{float(x + 1), h11, float(z + 1)};
             const Vec3 p01{float(x),     h01, float(z + 1)};
 
-            Color color = terrainColor(tile.terrain, tileVariation(x, z));
+            // Steepest drop across the tile, as a slope.
+            const float slope = std::max(std::fabs(h00 - h11), std::fabs(h10 - h01));
+            Color color = isGrassy(tile.terrain)
+                              ? grassColor(x, z, tile.terrain, slope,
+                                           (h00 + h11) * 0.5f - WorldGrid::kSeaLevel)
+                              : terrainColor(tile.terrain, tileVariation(x, z));
             // Worked land is bare earth between the rows, not meadow. Without
             // this a field reads as grass with something scattered on it.
             if (tile.zone == ZoneType::Farmland)
@@ -115,12 +162,17 @@ void TerrainRenderer::buildChunk(const WorldGrid& grid, int cx, int cz, Chunk& c
             // Wound counter-clockwise seen from above so the face normal
             // points at the sky; the split follows the shorter diagonal so a
             // saddle tile keeps its shape instead of folding the wrong way.
+            // The two halves of a tile are shaded very slightly apart. Flat
+            // ground otherwise reads as a grid of identical lozenges.
+            const float half = (tileVariation(x * 7 + 1, z * 3 + 5) - 0.5f) * 0.045f;
+            const Color ca = palette::jitterBy(color,  half, 1.0f);
+            const Color cb = palette::jitterBy(color, -half, 1.0f);
             if (std::fabs(h00 - h11) <= std::fabs(h10 - h01)) {
-                groundBuilder_.addTriangle(p00, p01, p11, color);
-                groundBuilder_.addTriangle(p00, p11, p10, color);
+                groundBuilder_.addTriangle(p00, p01, p11, ca);
+                groundBuilder_.addTriangle(p00, p11, p10, cb);
             } else {
-                groundBuilder_.addTriangle(p00, p01, p10, color);
-                groundBuilder_.addTriangle(p01, p11, p10, color);
+                groundBuilder_.addTriangle(p00, p01, p10, ca);
+                groundBuilder_.addTriangle(p01, p11, p10, cb);
             }
 
             scatterScenery(grid, x, z, tile);

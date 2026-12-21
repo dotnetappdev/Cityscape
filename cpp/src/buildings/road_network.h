@@ -102,6 +102,8 @@ private:
     // slope is half buried at one end and hanging at the other, which is what
     // broke the pavement into pieces.
     void  addKerbStrip(const Vec3& from, const Vec3& to, const Vec3& inward, float kerbW);
+    // A signal head on a pole, facing the given heading in degrees.
+    void  addTrafficSignal(const Vec3& pos, float facing);
     // A junction's rounded corner, paved all the way in.
     void  addPavedCorner(const Vec3& pivot, float a0, float a1, float radius);
     // The wedge left over in a junction's corner, with its inner angle rounded.

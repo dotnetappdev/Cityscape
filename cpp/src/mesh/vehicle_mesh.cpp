@@ -269,8 +269,18 @@ void harvester(MeshBuilder& mb, Rng& rng) {
 
 } // namespace
 
+// How much smaller traffic is drawn than it is modelled.
+constexpr float kVehicleScale = 0.68f;
+
 void build(MeshBuilder& mb, VehicleKind kind, int32_t seed) {
     Rng rng(seed);
+    // Vehicles are modelled at something close to a tile long because that is
+    // the easy scale to draw them at, but a car that nearly fills its lane
+    // reads as squashed and leaves no road showing. Everything is built at
+    // full size and then stood down to the scale traffic actually looks right
+    // at against buildings and a kerb.
+    mb.pushMatrix();
+    mb.scale(kVehicleScale);
     switch (kind) {
         case VehicleKind::Van:       van(mb, rng, palette::jitter(palette::hex("E0E0E0"), rng, 0.1f)); break;
         case VehicleKind::Pickup:    pickup(mb, rng); break;
@@ -288,9 +298,15 @@ void build(MeshBuilder& mb, VehicleKind kind, int32_t seed) {
         case VehicleKind::Taxi:      car(mb, rng, palette::hex("E8C23A"), false, Color{}, true); break;
         default:                     car(mb, rng, pick(rng, palette::CarBodies), false, Color{}); break;
     }
+    mb.popMatrix();
 }
 
 float length(VehicleKind kind) {
+    // Scaled with the mesh, because this is what spacing and queueing use.
+    return rawLength(kind) * kVehicleScale;
+}
+
+float rawLength(VehicleKind kind) {
     switch (kind) {
         case VehicleKind::Bus:        return 2.1f;
         case VehicleKind::Truck:
