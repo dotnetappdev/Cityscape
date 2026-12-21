@@ -16,12 +16,15 @@
 #include "ui/ui_renderer.h"
 #include "ui/hud.h"
 #include "sim/city_state.h"
+#include "buildings/placement.h"
+#include "buildings/building_database.h"
 
 #include <cstdio>
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 using namespace cityscape;
 
@@ -51,6 +54,7 @@ void applyLighting(const Shader& shader, const Lighting& light, const Camera& ca
     shader.set("uCameraPos",    camera.eye());
     shader.set("uViewProjection", camera.viewProjection());
     shader.set("uModel",          Mat4::identity());
+    shader.set("uTint",           Vec4{1.0f, 1.0f, 1.0f, 1.0f});
 }
 
 } // namespace
@@ -66,6 +70,10 @@ int main(int argc, char** argv) {
     float camDistance = 110.0f, camYaw = 35.0f, camPitch = 34.0f;
     int   focusX = -1, focusZ = -1;
     std::string showcaseName;
+    // Render-test hooks: there is no pointer in a headless run, so the tool
+    // and the hover position can be set from the command line.
+    std::string forcedTool;
+    int forcedMouseX = -1, forcedMouseY = -1;
     bool demoTown = false;
     // Bit 0 ground, 1 roads, 2 buildings, 3 scenery, 4 water, 5 agents, 6 UI.
     int layers = 0x7F;   // bit 5 agents, bit 6 interface
@@ -90,6 +98,11 @@ int main(int argc, char** argv) {
         }
         else if (!std::strcmp(a, "--showcase") && i + 1 < argc) showcaseName = argv[++i];
         else if (!std::strcmp(a, "--town")) demoTown = true;
+        else if (!std::strcmp(a, "--tool") && i + 1 < argc) forcedTool = argv[++i];
+        else if (!std::strcmp(a, "--mouse") && i + 2 < argc) {
+            forcedMouseX = std::atoi(argv[++i]);
+            forcedMouseY = std::atoi(argv[++i]);
+        }
         else if (!std::strcmp(a, "--layers") && i + 1 < argc) layers = int(std::strtol(argv[++i], nullptr, 0));
         else if (!std::strcmp(a, "--no-vsync"))   cfg.vsync = false;
         else if (!std::strcmp(a, "--fullscreen")) cfg.fullscreen = true;
@@ -211,7 +224,31 @@ int main(int argc, char** argv) {
         return 2;
     }
     Hud hud;
-    hud.setStatusLine("DRAG TO LAY ROAD   -   RIGHT DRAG TO ORBIT   -   F12 SCREENSHOT");
+
+    PlacementController placement;
+    // Which definition is in hand within each category, so switching category
+    // and coming back keeps the tool the player last used there.
+    std::vector<int> toolIndex(size_t(BuildCategory::Count), 0);
+
+    auto toolsIn = [&](BuildCategory category) {
+        return buildingdb::inCategory(category, city.level);
+    };
+    auto selectTool = [&](BuildCategory category) {
+        const auto options = toolsIn(category);
+        if (options.empty()) { placement.setTool(nullptr); return; }
+        int& index = toolIndex[size_t(category)];
+        index = ((index % int(options.size())) + int(options.size())) % int(options.size());
+        placement.setTool(options[size_t(index)]);
+    };
+    selectTool(hud.selectedCategory());
+    if (!forcedTool.empty()) {
+        if (const BuildingDef* def = buildingdb::get(forcedTool)) {
+            placement.setTool(def);
+            hud.setSelectedCategory(def->category);
+        } else {
+            std::fprintf(stderr, "unknown tool: %s\n", forcedTool.c_str());
+        }
+    }
 
     TerrainRenderer terrainView;
     terrainView.setHeightScale(terrainSettings.heightScale);
@@ -240,6 +277,7 @@ int main(int argc, char** argv) {
 
     InputState input;
     double previous = platform->now();
+    bool toolLocked = !forcedTool.empty();
 
     while (platform->pumpEvents(input)) {
         const double current = platform->now();
@@ -247,6 +285,8 @@ int main(int argc, char** argv) {
         previous = current;
 
         if (input.pressed(Key::Escape)) break;
+
+        if (forcedMouseX >= 0) { input.mouseX = forcedMouseX; input.mouseY = forcedMouseY; }
 
         // --- camera controls ---
         const float panSpeed = 900.0f * dt;
@@ -297,6 +337,37 @@ int main(int argc, char** argv) {
             gl::Disable(gl::BLEND);
         }
 
+        // --- build tools ---
+        {
+            // Number keys jump to a category; brackets cycle the tool inside it.
+            const Key categoryKeys[] = {Key::Num1, Key::Num2, Key::Num3, Key::Num4,
+                                        Key::Num5, Key::Num6, Key::Num7, Key::Num8,
+                                        Key::Num9, Key::Num0, Key::Minus, Key::Equals};
+            for (size_t i = 0; i < sizeof(categoryKeys) / sizeof(categoryKeys[0]) && !toolLocked; ++i)
+                if (input.pressed(categoryKeys[i])) {
+                    hud.setSelectedCategory(BuildCategory(i));
+                    selectTool(BuildCategory(i));
+                }
+            if (input.pressed(Key::LeftBracket))  { --toolIndex[size_t(hud.selectedCategory())]; selectTool(hud.selectedCategory()); }
+            if (input.pressed(Key::RightBracket)) { ++toolIndex[size_t(hud.selectedCategory())]; selectTool(hud.selectedCategory()); }
+
+            placement.update(input, camera, hud.pointerOverUi(), *grid, roads, registry,
+                             terrainView, city, w, h);
+
+            if (placement.hasGhost()) {
+                gl::Enable(gl::BLEND);
+                gl::BlendFunc(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
+                gl::DepthMask(gl::FALSE_);
+                groundShader.bind();
+                applyLighting(groundShader, light, camera);
+                const Color tint = placement.ghostTint();
+                groundShader.set("uTint", Vec4{tint.r, tint.g, tint.b, tint.a});
+                placement.ghost().draw();
+                gl::DepthMask(gl::TRUE_);
+                gl::Disable(gl::BLEND);
+            }
+        }
+
         // --- interface ---
         if (layers & 0x40) {
             HudInput hudInput;
@@ -304,8 +375,14 @@ int main(int argc, char** argv) {
             hudInput.mouseY  = input.mouseY;
             hudInput.clicked = input.pressed(MouseButton::Left);
 
+            hud.setStatusLine(placement.statusLine().empty()
+                              ? std::string("DRAG TO BUILD   -   R ROTATES   -   "
+                                            "[ ] CHANGE TOOL   -   F12 SCREENSHOT")
+                              : placement.statusLine());
+
             ui.begin(w, h);
-            hud.draw(ui, city, hudInput);
+            const BuildCategory picked = hud.draw(ui, city, hudInput);
+            if (picked != BuildCategory::Count) selectTool(picked);
             ui.end();
         }
 

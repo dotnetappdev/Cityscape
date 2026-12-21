@@ -49,6 +49,9 @@ uniform vec3  uGroundColor;    // bounce from below
 uniform vec3  uFogColor;
 uniform float uFogDensity;
 uniform vec3  uCameraPos;
+// Multiplied over the final colour. Used to draw the placement ghost tinted
+// and translucent through the same pipeline as everything else.
+uniform vec4  uTint;
 
 out vec4 FragColor;
 
@@ -75,7 +78,7 @@ void main() {
     float fog  = 1.0 - exp(-dist * uFogDensity);
     lit = mix(lit, uFogColor, clamp(fog, 0.0, 1.0));
 
-    FragColor = vec4(lit, 1.0);
+    FragColor = vec4(lit * uTint.rgb, uTint.a);
 }
 )GLSL";
 
