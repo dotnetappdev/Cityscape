@@ -1,6 +1,7 @@
 #include "ui/hud.h"
 
 #include <array>
+#include <algorithm>
 #include <cstdio>
 
 namespace cityscape {
@@ -172,9 +173,17 @@ void Hud::drawMeters(UiRenderer& ui, const CityState& city) {
 
     struct Meter { const char* label; float value; Color color; };
     const Meter meters[] = {
-        {"PWR", CityState::coverage(city.powerSupplied, city.powerDemanded), palette::hex("E8C54A")},
-        {"WTR", CityState::coverage(city.waterSupplied, city.waterDemanded), palette::hex("4FA8D4")},
-        {"SEW", CityState::coverage(city.sewageCapacity, city.sewageProduced), palette::hex("8C8A82")},
+        // Supply and reach both matter, and the worse of the two is the one
+        // that is actually limiting the city.
+        {"PWR", std::min(city.powerServed,
+                         CityState::coverage(city.powerSupplied, city.powerDemanded)),
+                palette::hex("E8C54A")},
+        {"WTR", std::min(city.waterServed,
+                         CityState::coverage(city.waterSupplied, city.waterDemanded)),
+                palette::hex("4FA8D4")},
+        {"SEW", std::min(city.sewageServed,
+                         CityState::coverage(city.sewageCapacity, city.sewageProduced)),
+                palette::hex("8C8A82")},
         {"JOY", city.happiness, palette::hex("5BC27A")},
     };
     constexpr int rows = int(sizeof(meters) / sizeof(meters[0]));

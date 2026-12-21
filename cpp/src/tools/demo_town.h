@@ -18,6 +18,7 @@ struct TownReport {
     int bridgeTiles    = 0;
     int buildings      = 0;
     int rejected       = 0;
+    int zonedTiles     = 0;
     Coord centre       = Coord::invalid();
 };
 

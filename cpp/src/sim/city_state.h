@@ -32,6 +32,11 @@ struct CityState {
     float happiness = 0.72f;   // 0-1
 
     // ---- networks ----
+    // Share of the buildings that need each service and have it. This is the
+    // number the meters show: ample supply means nothing to a district the
+    // network does not reach.
+    float powerServed = 1.0f, waterServed = 1.0f, sewageServed = 1.0f;
+
     float powerSupplied = 0.0f, powerDemanded = 0.0f;
     float waterSupplied = 0.0f, waterDemanded = 0.0f;
     float sewageCapacity = 0.0f, sewageProduced = 0.0f;

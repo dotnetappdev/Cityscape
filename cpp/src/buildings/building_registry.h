@@ -73,6 +73,8 @@ public:
     void initialise(const WorldGrid& grid, const RoadNetwork& roads);
 
     const std::vector<BuildingInstance>& buildings() const { return instances_; }
+    // The simulation writes service flags back onto the instances each tick.
+    std::vector<BuildingInstance>& mutableBuildings() { return instances_; }
     int liveCount() const { return liveCount_; }
 
     PlacementResult validate(const BuildingDef& def, Coord origin, int rotation,

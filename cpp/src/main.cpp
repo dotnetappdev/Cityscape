@@ -16,6 +16,7 @@
 #include "ui/ui_renderer.h"
 #include "ui/hud.h"
 #include "sim/city_state.h"
+#include "sim/city_simulation.h"
 #include "buildings/placement.h"
 #include "buildings/building_database.h"
 
@@ -73,6 +74,8 @@ int main(int argc, char** argv) {
     // Render-test hooks: there is no pointer in a headless run, so the tool
     // and the hover position can be set from the command line.
     std::string forcedTool;
+    int simTestDays = 0;
+    int warmupDays = 0;
     int forcedMouseX = -1, forcedMouseY = -1;
     bool demoTown = false;
     // Bit 0 ground, 1 roads, 2 buildings, 3 scenery, 4 water, 5 agents, 6 UI.
@@ -99,6 +102,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--showcase") && i + 1 < argc) showcaseName = argv[++i];
         else if (!std::strcmp(a, "--town")) demoTown = true;
         else if (!std::strcmp(a, "--tool") && i + 1 < argc) forcedTool = argv[++i];
+        else if (!std::strcmp(a, "--simtest") && i + 1 < argc) simTestDays = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--warmup")  && i + 1 < argc) warmupDays  = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--mouse") && i + 2 < argc) {
             forcedMouseX = std::atoi(argv[++i]);
             forcedMouseY = std::atoi(argv[++i]);
@@ -184,8 +189,8 @@ int main(int argc, char** argv) {
         const demo::TownReport town =
             demo::buildTown(*grid, roads, registry, report.startingSite,
                             terrainSettings.seed ^ 0x5EED);
-        std::printf("town     : %d road tiles (%d bridged), %d buildings, %d plots rejected\n",
-                    town.roadTiles, town.bridgeTiles, town.buildings, town.rejected);
+        std::printf("town     : %d road tiles (%d bridged), %d buildings, %d tiles zoned\n",
+                    town.roadTiles, town.bridgeTiles, town.buildings, town.zonedTiles);
     }
 
     AgentManager agents;
@@ -197,26 +202,12 @@ int main(int argc, char** argv) {
                              std::min(420, roads.tileCount() / 3));
     }
 
-    // Headline figures are totalled from what is actually standing, so the
-    // interface shows the real city rather than placeholder numbers.
     CityState city;
     city.name = "RIVERMOUTH";
-    for (const BuildingInstance& inst : registry.buildings()) {
-        if (!inst.def) continue;
-        city.population    += inst.def->residents;
-        city.jobs          += inst.def->jobs;
-        city.upkeepPerDay  += inst.def->upkeepPerDay;
-        city.powerDemanded += inst.def->powerDemand;
-        city.powerSupplied += inst.def->powerProduced;
-        city.waterDemanded += inst.def->waterDemand;
-        city.waterSupplied += inst.def->waterProduced;
-        city.sewageProduced += inst.def->sewageOutput;
-        city.sewageCapacity += inst.def->sewageCapacity;
-    }
-    city.employed = std::min(city.jobs, int(float(city.population) * 0.62f));
-    city.incomePerDay = city.population / 3 + city.employed / 2;
-    city.level = 1 + city.population / 400;
-    city.day = 14; city.month = 6; city.year = 3;
+
+    CitySimulation sim;
+    sim.initialise(*grid, roads, terrainSettings.seed ^ 0x51A7);
+    sim.zones().recountZones(*grid);
 
     UiRenderer ui;
     if (!ui.initialise(error)) {
@@ -275,16 +266,95 @@ int main(int argc, char** argv) {
     gl::CullFace(gl::BACK);
     gl::FrontFace(gl::CCW);
 
+    // A soak test for the simulation: run the clock forward with no renderer
+    // and report what the city actually did. Numbers that look plausible in a
+    // single screenshot can still be drifting badly over a year.
+    if (simTestDays > 0) {
+        std::printf("\n day    pop   emp    funds    bal  pwr  wtr  sew  joy  land  poll "
+                    "bldgs grown aband  cond\n");
+        const float step = 0.25f;                 // game days per iteration
+        for (int day = 0; day <= simTestDays; ++day) {
+            for (int i = 0; i < int(1.0f / step); ++i)
+                sim.update(*grid, roads, registry, city, step * 4.0f, 1.0f);
+
+            if (day % std::max(1, simTestDays / 20) == 0 || day == simTestDays) {
+                // Mean condition of the growables, which is what decides
+                // whether the city is quietly rotting.
+                float condSum = 0.0f; int condCount = 0;
+                for (const BuildingInstance& b : registry.buildings()) {
+                    if (!b.def || !b.def->isGrowable) continue;
+                    condSum += b.condition; ++condCount;
+                }
+                const float meanCondition = condCount > 0 ? condSum / float(condCount) : 1.0f;
+
+                std::printf("%4d %6d %5d %8lld %6d %4.0f %4.0f %4.0f %4.0f %5.2f %5.2f "
+                            "%5d %5d %5d %5.2f\n",
+                            day, city.population, city.employed,
+                            (long long)city.funds, city.balancePerDay(),
+                            city.powerServed * 100.0f, city.waterServed * 100.0f,
+                            city.sewageServed * 100.0f, city.happiness * 100.0f,
+                            sim.fields().averageLandValue(*grid),
+                            sim.fields().averagePollution(*grid),
+                            registry.liveCount(), sim.zones().totalGrown(),
+                            sim.zones().totalAbandoned(), meanCondition);
+            }
+        }
+        // Break down what is actually wearing buildings out, since a falling
+        // building count says nothing about which service is missing.
+        int growables = 0, noRoad = 0, noPower = 0, noWater = 0, noSewage = 0, worn = 0;
+        for (const BuildingInstance& b : registry.buildings()) {
+            if (!b.def || !b.def->isGrowable) continue;
+            ++growables;
+            if (!b.hasRoadAccess) ++noRoad;
+            if (b.def->powerDemand  > 0.01f && !b.hasPower)  ++noPower;
+            if (b.def->waterDemand  > 0.01f && !b.hasWater)  ++noWater;
+            if (b.def->sewageOutput > 0.01f && !b.hasSewage) ++noSewage;
+            if (b.condition < 0.999f) ++worn;
+        }
+        std::printf("\ngrowable buildings: %d   no road: %d   no power: %d   "
+                    "no water: %d   no sewage: %d   worn: %d\n",
+                    growables, noRoad, noPower, noWater, noSewage, worn);
+        std::printf("grown over the run: %d   abandoned: %d\n",
+                    sim.zones().totalGrown(), sim.zones().totalAbandoned());
+
+        std::printf("\nalerts raised: %zu\n", sim.alerts().size());
+        for (const CityAlert& a : sim.alerts())
+            std::printf("  day %6.1f  [%d] %s - %s\n", a.atDay, a.severity,
+                        a.title.c_str(), a.detail.c_str());
+        return 0;
+    }
+
+    // Run the clock forward before the first frame, so a screenshot shows a
+    // city that has actually been lived in rather than one placed a moment ago.
+    if (warmupDays > 0) {
+        for (int i = 0; i < warmupDays * 4; ++i)
+            sim.update(*grid, roads, registry, city, 1.0f, 1.0f);
+        registry.refresh(*grid);
+        terrainView.markAllDirty();
+        terrainView.refresh(*grid);
+        std::printf("warmup   : %d days, pop %d, %d buildings, %d grown, %d abandoned\n",
+                    warmupDays, city.population, registry.liveCount(),
+                    sim.zones().totalGrown(), sim.zones().totalAbandoned());
+    }
+
     InputState input;
     double previous = platform->now();
     bool toolLocked = !forcedTool.empty();
+    float gameSpeed = 1.0f;
 
     while (platform->pumpEvents(input)) {
         const double current = platform->now();
         const float dt = float(current - previous);
         previous = current;
 
+        sim.update(*grid, roads, registry, city, std::min(dt, 0.1f), gameSpeed);
+
         if (input.pressed(Key::Escape)) break;
+
+        // Space pauses; comma and period step the speed down and up.
+        if (input.pressed(Key::Space))  gameSpeed = gameSpeed > 0.0f ? 0.0f : 1.0f;
+        if (input.pressed(Key::Comma))  gameSpeed = std::max(0.0f, gameSpeed - 1.0f);
+        if (input.pressed(Key::Period)) gameSpeed = std::min(5.0f, gameSpeed + 1.0f);
 
         if (forcedMouseX >= 0) { input.mouseX = forcedMouseX; input.mouseY = forcedMouseY; }
 

@@ -1,6 +1,7 @@
 #include "tools/demo_town.h"
 #include "buildings/building_database.h"
 #include "math/rng.h"
+#include "world/gridmath.h"
 
 #include <algorithm>
 #include <vector>
@@ -126,16 +127,25 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
                                       buildingdb::get("water_pump"),
                                       buildingdb::get("water_tower"),
                                       buildingdb::get("sewage_treatment"),
-                                      buildingdb::get("water_treatment")};
+                                      buildingdb::get("water_treatment"),
+                                      buildingdb::get("power_substation")};
+    // Several of each: one pump does not reach a whole town, and a city that
+    // is permanently half-supplied slowly loses its buildings.
     for (const BuildingDef* def : utilities) {
         if (!def) continue;
-        for (int attempt = 0; attempt < 140; ++attempt) {
-            const int sign = rng.chance(0.5f) ? 1 : -1;
-            const Coord origin{centre.x + sign * rng.range(14, radius),
-                               centre.z + rng.range(-radius, radius)};
-            if (tryPlace(grid, registry, *def, origin, rng, report.buildings, report.rejected))
-                break;
-        }
+        // Substations and towers are what carry the grid out to the edge of
+        // town, so there are more of them than there are sources.
+        const int wanted = def->id == "power_substation" ? 6
+                         : def->sewageCapacity > 0.01f   ? 5
+                         : def->waterProduced  > 0.01f   ? 4 : 2;
+        for (int n = 0; n < wanted; ++n)
+            for (int attempt = 0; attempt < 140; ++attempt) {
+                const int sign = rng.chance(0.5f) ? 1 : -1;
+                const Coord origin{centre.x + sign * rng.range(10, radius),
+                                   centre.z + rng.range(-radius, radius)};
+                if (tryPlace(grid, registry, *def, origin, rng, report.buildings, report.rejected))
+                    break;
+            }
     }
 
     // Landmarks first, so they get the best plots near the centre.
@@ -200,6 +210,44 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
                 break;
         }
     }
+
+    // Zone the band behind each road, not just the tiles touching it. A
+    // one-tile ribbon cannot hold a 2x2 building, so growth had nowhere to
+    // go even with every zone painted and demand at maximum.
+    for (const Coord& road : frontage)
+        for (const Coord& c : gridmath::disc(road, 3.2f)) {
+            if (!grid.inBounds(c)) continue;
+            Tile& t = grid.at(c);
+            if (t.isWater() || t.hasRoad() || t.isOccupied()) continue;
+            if ((t.flags & TF_Blocked) != 0) continue;
+            if (t.zone != ZoneType::None) continue;
+
+            const int dx = c.x - centre.x;
+            const int dz = c.z - centre.z;
+            const float distance = std::sqrt(float(dx * dx + dz * dz));
+
+            // Chosen from the block the tile sits in rather than per tile.
+            // Painted at random, neighbouring tiles disagree and a 2x2
+            // footprint almost never finds four matching tiles, so nothing
+            // can ever grow on it.
+            const int blockX = (c.x + 1000) / 4;
+            const int blockZ = (c.z + 1000) / 4;
+            uint32_t h = uint32_t(blockX) * 374761393u + uint32_t(blockZ) * 668265263u;
+            h = (h ^ (h >> 13)) * 1274126177u;
+            const float roll = float((h ^ (h >> 16)) & 0xFFFFu) / 65535.0f;
+
+            ZoneType zone;
+            if (distance < 8.0f)       zone = roll < 0.45f ? ZoneType::ResidentialHigh
+                                                           : ZoneType::CommercialHigh;
+            else if (distance < 14.0f) zone = roll < 0.55f ? ZoneType::ResidentialMedium
+                                                           : ZoneType::CommercialLow;
+            else if (distance < 20.0f) zone = (dx > 8 && roll < 0.5f) ? ZoneType::Industrial
+                                                                      : ZoneType::ResidentialLow;
+            else                       zone = roll < 0.6f ? ZoneType::Farmland
+                                                          : ZoneType::ResidentialLow;
+            t.zone = zone;
+            ++report.zonedTiles;
+        }
 
     registry.refresh(grid);
     return report;
