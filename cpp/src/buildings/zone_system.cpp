@@ -68,6 +68,48 @@ void ZoneSystem::tickGrowth(WorldGrid& grid, BuildingRegistry& buildings,
     }
 }
 
+
+namespace {
+
+// Which way a building must be turned for its front to face `d`. The mesh is
+// modelled with its door on the +Z face, and the registry turns an instance
+// by rotation * 90 degrees, so +Z lands on +Z, +X, -Z, -X in turn.
+int rotationFacing(Coord d) {
+    if (d.x > 0) return 1;
+    if (d.x < 0) return 3;
+    if (d.z > 0) return 0;
+    return 2;
+}
+
+// The nearest road tile within `reach`, and the single step from the plot
+// towards it. A building with no road near it has no frontage to speak of.
+bool findFrontage(const WorldGrid& grid, Coord origin, int reach, Coord& roadOut,
+                  Coord& stepOut) {
+    int bestDistance = reach * reach * 4 + 1;
+    bool found = false;
+
+    for (int dz = -reach; dz <= reach; ++dz) {
+        for (int dx = -reach; dx <= reach; ++dx) {
+            const Coord c{origin.x + dx, origin.z + dz};
+            if (!grid.inBounds(c) || !grid.at(c).hasRoad()) continue;
+
+            // Manhattan, and ties broken towards whichever axis is further,
+            // so a plot on a corner picks the road it genuinely fronts.
+            const int d = std::abs(dx) + std::abs(dz);
+            if (d == 0 || d >= bestDistance) continue;
+
+            bestDistance = d;
+            roadOut = c;
+            stepOut = std::abs(dx) >= std::abs(dz) ? Coord{dx > 0 ? 1 : -1, 0}
+                                                   : Coord{0, dz > 0 ? 1 : -1};
+            found = true;
+        }
+    }
+    return found;
+}
+
+}  // namespace
+
 bool ZoneSystem::tryGrowAt(WorldGrid& grid, BuildingRegistry& buildings,
                            Coord origin, ZoneType zone, int playerLevel) {
     if (serviceCheck && !serviceCheck(origin, zone)) return false;
@@ -81,14 +123,34 @@ bool ZoneSystem::tryGrowAt(WorldGrid& grid, BuildingRegistry& buildings,
         if ((*it)->minLandValue <= landValue) { chosen = *it; break; }
     if (!chosen) return false;
 
-    // Try several rotations, nudging the origin so a 3x2 building can still
-    // fit when the sampled tile happens to be its far corner.
-    for (int attempt = 0; attempt < 6; ++attempt) {
-        const int rotation = rng_.range(0, 4);
+    // A building faces its street. Finding the road first and turning the
+    // building to it is what makes a block read as a street frontage rather
+    // than as boxes dropped on a grid at whatever angle came up.
+    Coord road{}, step{};
+    const bool hasFrontage = findFrontage(grid, origin, 3, road, step);
+
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        // Without a road in reach there is nothing to face, so fall back to
+        // the old behaviour rather than refusing to grow at all.
+        const int rotation = hasFrontage ? rotationFacing(step) : rng_.range(0, 4);
         const int sx = (rotation % 2 == 0) ? chosen->sizeX : chosen->sizeZ;
         const int sz = (rotation % 2 == 0) ? chosen->sizeZ : chosen->sizeX;
 
-        const Coord tryOrigin{origin.x - rng_.range(0, sx), origin.z - rng_.range(0, sz)};
+        Coord tryOrigin;
+        if (hasFrontage) {
+            // Pull the plot up to the kerb: the row of tiles touching the
+            // road is the front of the building, and the rest runs back from
+            // it. Sliding along the frontage is what fills a street in.
+            const Coord front{road.x - step.x, road.z - step.z};
+            const int slide = rng_.range(0, step.x != 0 ? sz : sx);
+            if (step.x > 0)      tryOrigin = {front.x - sx + 1, front.z - slide};
+            else if (step.x < 0) tryOrigin = {front.x,          front.z - slide};
+            else if (step.z > 0) tryOrigin = {front.x - slide,  front.z - sz + 1};
+            else                 tryOrigin = {front.x - slide,  front.z};
+        } else {
+            tryOrigin = {origin.x - rng_.range(0, sx), origin.z - rng_.range(0, sz)};
+        }
+
         if (!footprintIsZoned(grid, tryOrigin, sx, sz, zone)) continue;
         if (buildings.validate(*chosen, tryOrigin, rotation, playerLevel) != PlacementResult::Ok)
             continue;
