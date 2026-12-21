@@ -13,8 +13,12 @@
 #include "buildings/road_network.h"
 #include "buildings/building_registry.h"
 #include "agents/agent_manager.h"
+#include "ui/ui_renderer.h"
+#include "ui/hud.h"
+#include "sim/city_state.h"
 
 #include <cstdio>
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -63,8 +67,8 @@ int main(int argc, char** argv) {
     int   focusX = -1, focusZ = -1;
     std::string showcaseName;
     bool demoTown = false;
-    // Bit 0 ground, 1 roads, 2 buildings, 3 scenery, 4 water, 5 agents.
-    int layers = 0x3F;   // bit 5 adds agents
+    // Bit 0 ground, 1 roads, 2 buildings, 3 scenery, 4 water, 5 agents, 6 UI.
+    int layers = 0x7F;   // bit 5 agents, bit 6 interface
 
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
@@ -180,6 +184,35 @@ int main(int argc, char** argv) {
                              std::min(420, roads.tileCount() / 3));
     }
 
+    // Headline figures are totalled from what is actually standing, so the
+    // interface shows the real city rather than placeholder numbers.
+    CityState city;
+    city.name = "RIVERMOUTH";
+    for (const BuildingInstance& inst : registry.buildings()) {
+        if (!inst.def) continue;
+        city.population    += inst.def->residents;
+        city.jobs          += inst.def->jobs;
+        city.upkeepPerDay  += inst.def->upkeepPerDay;
+        city.powerDemanded += inst.def->powerDemand;
+        city.powerSupplied += inst.def->powerProduced;
+        city.waterDemanded += inst.def->waterDemand;
+        city.waterSupplied += inst.def->waterProduced;
+        city.sewageProduced += inst.def->sewageOutput;
+        city.sewageCapacity += inst.def->sewageCapacity;
+    }
+    city.employed = std::min(city.jobs, int(float(city.population) * 0.62f));
+    city.incomePerDay = city.population / 3 + city.employed / 2;
+    city.level = 1 + city.population / 400;
+    city.day = 14; city.month = 6; city.year = 3;
+
+    UiRenderer ui;
+    if (!ui.initialise(error)) {
+        std::fprintf(stderr, "UI failed to start: %s\n", error.c_str());
+        return 2;
+    }
+    Hud hud;
+    hud.setStatusLine("DRAG TO LAY ROAD   -   RIGHT DRAG TO ORBIT   -   F12 SCREENSHOT");
+
     TerrainRenderer terrainView;
     terrainView.setHeightScale(terrainSettings.heightScale);
     terrainView.setSeason(0.35f);
@@ -262,6 +295,18 @@ int main(int argc, char** argv) {
             terrainView.drawWater();
             gl::DepthMask(gl::TRUE_);
             gl::Disable(gl::BLEND);
+        }
+
+        // --- interface ---
+        if (layers & 0x40) {
+            HudInput hudInput;
+            hudInput.mouseX  = input.mouseX;
+            hudInput.mouseY  = input.mouseY;
+            hudInput.clicked = input.pressed(MouseButton::Left);
+
+            ui.begin(w, h);
+            hud.draw(ui, city, hudInput);
+            ui.end();
         }
 
         if (input.pressed(Key::F12)) platform->saveScreenshot("cityscape-screenshot.png");

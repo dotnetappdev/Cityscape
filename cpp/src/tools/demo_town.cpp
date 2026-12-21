@@ -119,6 +119,25 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
                                      buildingdb::get("plaza"),
                                      buildingdb::get("market")};
 
+    // Utilities, placed out towards the edge of town the way a player would
+    // keep a power station away from the housing.
+    const BuildingDef* utilities[] = {buildingdb::get("power_coal"),
+                                      buildingdb::get("power_solar"),
+                                      buildingdb::get("water_pump"),
+                                      buildingdb::get("water_tower"),
+                                      buildingdb::get("sewage_treatment"),
+                                      buildingdb::get("water_treatment")};
+    for (const BuildingDef* def : utilities) {
+        if (!def) continue;
+        for (int attempt = 0; attempt < 140; ++attempt) {
+            const int sign = rng.chance(0.5f) ? 1 : -1;
+            const Coord origin{centre.x + sign * rng.range(14, radius),
+                               centre.z + rng.range(-radius, radius)};
+            if (tryPlace(grid, registry, *def, origin, rng, report.buildings, report.rejected))
+                break;
+        }
+    }
+
     // Landmarks first, so they get the best plots near the centre.
     for (const BuildingDef* def : civic) {
         if (!def) continue;
