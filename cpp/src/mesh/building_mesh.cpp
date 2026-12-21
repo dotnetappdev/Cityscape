@@ -23,6 +23,13 @@ const Color& pick(Rng& rng, const Color (&options)[N]) {
 // --- shared details -------------------------------------------------------
 
 // Window strip on one wall.
+// A stable per-window number, so the same window is the same every frame and
+// from every angle without carrying an Rng down through the archetypes.
+float windowHash(float a, float b, float c) {
+    const float v = std::sin(a * 12.9898f + b * 78.233f + c * 37.719f) * 43758.5453f;
+    return v - std::floor(v);
+}
+
 void windowRow(MeshBuilder& mb, const Vec3& wallCentre, float wallWidth, float y,
                int count, float windowW, float windowH, const Color& glass, float facing) {
     if (count <= 0) return;
@@ -30,15 +37,37 @@ void windowRow(MeshBuilder& mb, const Vec3& wallCentre, float wallWidth, float y
 
     for (int i = 0; i < count; ++i) {
         const float x = -wallWidth * 0.5f + spacing * (float(i) + 0.5f);
+
+        // No two windows in a building are quite the same. Some rooms are
+        // empty, some have the blinds down, some have a light on. A wall of
+        // identical panes is the main reason a block reads as a texture
+        // rather than as a building with people in it.
+        const float r = windowHash(float(i) + wallCentre.x, y, facing + wallCentre.z);
+        Color pane = glass;
+        if (r < 0.17f)       pane = palette::shade(glass, 0.42f);          // dark, nobody in
+        else if (r < 0.28f)  pane = palette::tint(glass, 0.3f);            // blinds
+        else if (r < 0.36f)  pane = palette::shiftHue(glass, -26.0f);      // warm room
+        else                 pane = palette::jitterBy(glass, r * 2.0f - 1.0f, 0.07f);
+
         mb.pushMatrix();
         mb.translate(wallCentre + Vec3{0.0f, y, 0.0f});
         mb.rotateY(facing);
         // The along-wall offset has to be applied after the rotation, in the
         // wall's own frame. Applied before, windows on the east and west
         // walls march out into open air instead of spreading along the wall.
-        // Z nudges the panel off the surface so it never z-fights.
-        mb.translate(x, 0.0f, 0.012f);
-        mb.addPanel(Vec3{}, windowW, windowH, lit(glass));
+        mb.translate(x, 0.0f, 0.0f);
+
+        // The reveal: a shallow box standing proud of the wall, with the
+        // glass on its face. Flat panes painted straight onto the wall have
+        // no thickness and catch no shadow, which is what made the facades
+        // look printed on.
+        const Color reveal = palette::shade(glass, 0.55f);
+        mb.addBox({0.0f, 0.0f, 0.016f}, {windowW + 0.055f, windowH + 0.055f, 0.032f}, reveal);
+        mb.addPanel({0.0f, 0.0f, 0.034f}, windowW, windowH, lit(pane));
+
+        // A sill, which catches the sun and throws a line of shadow under it.
+        mb.addBox({0.0f, -windowH * 0.5f - 0.038f, 0.028f},
+                  {windowW + 0.1f, 0.028f, 0.055f}, palette::shade(glass, 0.68f));
         mb.popMatrix();
     }
 }
