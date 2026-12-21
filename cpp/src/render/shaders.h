@@ -37,12 +37,14 @@ inline constexpr const char* kVertexColorLitVS = R"GLSL(
 layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec4 aColor;
+layout(location = 3) in vec4 aSurface;   // roughness, metalness, specular, spare
 
 uniform mat4 uViewProjection;
 uniform mat4 uModel;
 
 out vec3 vNormal;
 out vec4 vColor;
+out vec4 vSurface;
 out vec3 vWorldPos;
 
 void main() {
@@ -52,6 +54,7 @@ void main() {
     // normal can ride the same matrix without an inverse-transpose.
     vNormal    = normalize(mat3(uModel) * aNormal);
     vColor     = aColor;
+    vSurface   = aSurface;
     gl_Position = uViewProjection * world;
 }
 )GLSL";
@@ -61,6 +64,7 @@ inline constexpr const char* kVertexColorLitFS = R"GLSL(
 
 in vec3 vNormal;
 in vec4 vColor;
+in vec4 vSurface;
 in vec3 vWorldPos;
 
 uniform vec3  uSunDirection;   // points from the surface towards the sun
@@ -78,6 +82,7 @@ uniform mat4      uLightViewProjection;
 uniform sampler2D uShadowMap;
 uniform float     uShadowTexel;     // 1 / resolution; 0 disables shadowing
 uniform float     uShadowStrength;
+uniform float     uExposure;
 
 out vec4 FragColor;
 
@@ -111,15 +116,57 @@ float sunVisibility(vec3 worldPos, float ndl) {
     return lit / 9.0;
 }
 
+// Colours are authored the way a painter picks them, which is in gamma
+// space. Lighting maths only behaves if it is done on linear values, so
+// everything is converted on the way in and back again at the end. Skipping
+// this is what makes a scene look like flat coloured plastic.
+vec3 toLinear(vec3 c) { return pow(c, vec3(2.2)); }
+vec3 toGamma(vec3 c)  { return pow(c, vec3(1.0 / 2.2)); }
+
+// Filmic curve, so bright surfaces roll off into white instead of clipping
+// flat and losing all their shape.
+vec3 tonemap(vec3 x) {
+    const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+float distributionGGX(float ndh, float roughness) {
+    float a  = roughness * roughness;
+    float a2 = a * a;
+    float d  = ndh * ndh * (a2 - 1.0) + 1.0;
+    return a2 / max(3.14159265 * d * d, 1e-5);
+}
+
+float geometrySmith(float ndv, float ndl, float roughness) {
+    float k = (roughness + 1.0) * (roughness + 1.0) / 8.0;
+    float gv = ndv / (ndv * (1.0 - k) + k);
+    float gl = ndl / (ndl * (1.0 - k) + k);
+    return gv * gl;
+}
+
 void main() {
     vec3 n = normalize(vNormal);
+    vec3 v = normalize(uCameraPos - vWorldPos);
+    vec3 l = normalize(uSunDirection);
+
+    float roughness = max(vSurface.x, 0.045);
+    float metalness = vSurface.y;
+    float specular  = vSurface.z;
+
+    // Surface colours are authored in gamma and have to be decoded. Light
+    // colours are intensities, not pictures of anything, so they are already
+    // linear: decoding them as well darkened the whole scene twice over.
+    vec3 albedo = toLinear(vColor.rgb);
+    vec3 sunCol = uSunColor;
+    vec3 skyCol = uSkyColor;
+    vec3 grdCol = uGroundColor;
 
     // Hemisphere ambient: sky from above, warm bounce from below. Cheap, and
     // it keeps shadowed faces readable instead of crushing them to black.
     float hemi = n.y * 0.5 + 0.5;
-    vec3 ambient = mix(uGroundColor, uSkyColor, hemi);
+    vec3 ambient = mix(grdCol, skyCol, hemi);
 
-    float ndl = max(dot(n, normalize(uSunDirection)), 0.0);
+    float ndl = max(dot(n, l), 0.0);
     // Wrapped diffuse softens the terminator, which suits the stylised look.
     float wrapped = ndl * 0.82 + 0.18;
 
@@ -128,12 +175,44 @@ void main() {
     float visible = mix(1.0, sunVisibility(vWorldPos, ndl), uShadowStrength);
     wrapped *= visible;
 
-    vec3 lit = vColor.rgb * (ambient + uSunColor * wrapped);
+    // Metal has no diffuse of its own: its colour comes out of the
+    // reflection instead, which is what makes it look like metal.
+    vec3 diffuse = albedo * (1.0 - metalness) * (ambient + sunCol * wrapped);
+
+    // Specular. A dielectric reflects a few per cent of what hits it; a
+    // metal reflects its own colour. Either way the highlight is what tells
+    // the eye whether it is looking at glass, steel or stone.
+    vec3 f0 = mix(vec3(specular * 0.16), albedo, metalness);
+    vec3 h  = normalize(v + l);
+    float ndv = max(dot(n, v), 1e-4);
+    float ndh = max(dot(n, h), 0.0);
+    float vdh = max(dot(v, h), 0.0);
+
+    vec3  fresnel = f0 + (1.0 - f0) * pow(1.0 - vdh, 5.0);
+    float dterm   = distributionGGX(ndh, roughness);
+    float gterm   = geometrySmith(ndv, ndl, roughness);
+    vec3  direct  = fresnel * (dterm * gterm / max(4.0 * ndv * ndl, 1e-4)) * ndl;
+    direct *= sunCol * visible;
+
+    // A cheap stand-in for a reflected environment: the sky, strongest at a
+    // glancing angle, which is where a window picks up the most of it.
+    vec3 envFresnel = f0 + (max(vec3(1.0 - roughness), f0) - f0) * pow(1.0 - ndv, 5.0);
+    // Squared, so a matt wall picks up almost nothing and only the smooth
+    // things, glass and metal, carry a reflection. Linear falloff put a
+    // sheen on every surface and washed the shadows out.
+    float gloss = (1.0 - roughness) * (1.0 - roughness);
+    vec3 reflected  = skyCol * envFresnel * gloss;
+
+    vec3 lit = diffuse + direct + reflected;
 
     // Emissive mask: alpha below 1 marks lit windows and signs, which should
     // keep their colour at night rather than going dark with the rest.
     float emissive = 1.0 - vColor.a;
-    lit = mix(lit, vColor.rgb, emissive);
+    lit = mix(lit, albedo * 1.15, emissive);
+
+    // Tone map in linear, then fog in display space: fog is what the air
+    // between here and there looks like, not another light source.
+    lit = toGamma(tonemap(lit * uExposure));
 
     float dist = length(vWorldPos - uCameraPos);
     float fog  = 1.0 - exp(-dist * uFogDensity);

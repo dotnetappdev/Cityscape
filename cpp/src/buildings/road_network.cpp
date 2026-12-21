@@ -537,6 +537,11 @@ void RoadNetwork::buildBend(Coord c, RoadClass rc, int d0, int d1,
 
 void RoadNetwork::buildTile(const WorldGrid& grid, Coord c, RoadClass rc,
                             uint8_t mask, float wear) {
+    // Asphalt: dark, fairly rough, but wet-looking enough at a glancing
+    // angle to catch the sky down a street.
+    builder_.setSurface(surfaces::Asphalt);
+    // Asphalt: matt, but smooth enough to go glossy in the wet.
+    builder_.setSurface(surfaces::Asphalt);
     float y = grid.get(c.x, c.z).height + kSurfaceLift;
 
     drapeGrid_  = &grid;

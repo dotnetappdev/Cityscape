@@ -48,12 +48,20 @@ void car(MeshBuilder& mb, Rng& rng, const Color& body,
 
     mb.pushMatrix();
     mb.translate({0.0f, 0.33f, length * 0.2f});
+    mb.pushSurface(surfaces::Glass);
+    mb.pushSurface(surfaces::Glass);
     mb.addPanel(Vec3{}, width * 0.8f, 0.13f, kGlass);
+    mb.popSurface();
+    mb.popSurface();
     mb.popMatrix();
     mb.pushMatrix();
     mb.translate({0.0f, 0.33f, -length * 0.27f});
     mb.rotateY(180.0f);
+    mb.pushSurface(surfaces::Glass);
+    mb.pushSurface(surfaces::Glass);
     mb.addPanel(Vec3{}, width * 0.8f, 0.13f, kGlass);
+    mb.popSurface();
+    mb.popSurface();
     mb.popMatrix();
 
     const Color head = lamp(palette::hex("F2EDD0"));
@@ -79,7 +87,9 @@ void van(MeshBuilder& mb, Rng& rng, const Color& body, bool ambulance = false) {
 
     mb.pushMatrix();
     mb.translate({0.0f, 0.23f, length * 0.49f});
+    mb.pushSurface(surfaces::Glass);
     mb.addPanel(Vec3{}, width * 0.8f, 0.14f, kGlass);
+    mb.popSurface();
     mb.popMatrix();
 
     wheels(mb, width * 0.5f, length * 0.32f, -length * 0.3f, 0.09f);
@@ -109,7 +119,9 @@ void pickup(MeshBuilder& mb, Rng& rng) {
 
     mb.pushMatrix();
     mb.translate({0.0f, 0.36f, length * 0.36f});
+    mb.pushSurface(surfaces::Glass);
     mb.addPanel(Vec3{}, width * 0.78f, 0.13f, kGlass);
+    mb.popSurface();
     mb.popMatrix();
 
     wheels(mb, width * 0.5f, length * 0.32f, -length * 0.3f, 0.1f);
@@ -129,18 +141,24 @@ void bus(MeshBuilder& mb, Rng& rng, const Color& body) {
         mb.pushMatrix();
         mb.translate({width * 0.5f + 0.004f, 0.52f, z});
         mb.rotateY(90.0f);
+        mb.pushSurface(surfaces::Glass);
         mb.addPanel(Vec3{}, length * 0.09f, 0.22f, kGlass);
+        mb.popSurface();
         mb.popMatrix();
         mb.pushMatrix();
         mb.translate({-width * 0.5f - 0.004f, 0.52f, z});
         mb.rotateY(270.0f);
+        mb.pushSurface(surfaces::Glass);
         mb.addPanel(Vec3{}, length * 0.09f, 0.22f, kGlass);
+        mb.popSurface();
         mb.popMatrix();
     }
 
     mb.pushMatrix();
     mb.translate({0.0f, 0.52f, length * 0.5f + 0.004f});
+    mb.pushSurface(surfaces::Glass);
     mb.addPanel(Vec3{}, width * 0.86f, 0.26f, kGlass);
+    mb.popSurface();
     mb.popMatrix();
 
     wheels(mb, width * 0.5f, length * 0.34f, -length * 0.3f, 0.11f);
@@ -154,7 +172,9 @@ void truck(MeshBuilder& mb, Rng& rng, const Color* cabColor = nullptr, bool fire
     mb.addGroundedBox({0.0f, 0.14f, 0.7f}, {width, 0.56f, 0.6f}, cab);
     mb.pushMatrix();
     mb.translate({0.0f, 0.54f, 1.0f});
+    mb.pushSurface(surfaces::Glass);
     mb.addPanel(Vec3{}, width * 0.84f, 0.2f, kGlass);
+    mb.popSurface();
     mb.popMatrix();
 
     if (fireEngine) {
@@ -281,6 +301,9 @@ void build(MeshBuilder& mb, VehicleKind kind, int32_t seed) {
     // at against buildings and a kerb.
     mb.pushMatrix();
     mb.scale(kVehicleScale);
+    // Car bodywork is clear-coated: smoother than a wall, and it catches a
+    // highlight, which is most of what makes traffic read as traffic.
+    mb.pushSurface(surfaces::Paint);
     switch (kind) {
         case VehicleKind::Van:       van(mb, rng, palette::jitter(palette::hex("E0E0E0"), rng, 0.1f)); break;
         case VehicleKind::Pickup:    pickup(mb, rng); break;
@@ -298,6 +321,7 @@ void build(MeshBuilder& mb, VehicleKind kind, int32_t seed) {
         case VehicleKind::Taxi:      car(mb, rng, palette::hex("E8C23A"), false, Color{}, true); break;
         default:                     car(mb, rng, pick(rng, palette::CarBodies), false, Color{}); break;
     }
+    mb.popSurface();
     mb.popMatrix();
 }
 

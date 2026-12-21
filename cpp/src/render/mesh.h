@@ -19,15 +19,41 @@
 
 namespace cityscape {
 
+// How a surface responds to light, packed into four bytes alongside the
+// colour. Flat vertex colours alone cannot tell stone from glass from metal:
+// they all come out as the same matt plastic. Roughness and metalness are
+// what separate them.
+struct Surface {
+    uint8_t roughness = 230;   // 0 mirror, 255 completely matt
+    uint8_t metalness = 0;     // 0 dielectric, 255 metal
+    uint8_t specular  = 40;    // reflectance at normal incidence, dielectrics
+    uint8_t spare     = 0;
+};
+
+namespace surfaces {
+// The materials a city is actually made of.
+inline constexpr Surface Matt     {245,   0,  28, 0};   // render, plaster, soil
+inline constexpr Surface Stone    {225,   0,  38, 0};   // masonry, concrete
+inline constexpr Surface Brick    {238,   0,  32, 0};
+inline constexpr Surface Tile     {205,   0,  52, 0};   // roof tiles, slate
+inline constexpr Surface Glass    { 28,   0, 150, 0};
+inline constexpr Surface Metal    { 95, 235,  60, 0};
+inline constexpr Surface Paint    {150,  20,  70, 0};   // vehicle bodywork
+inline constexpr Surface Foliage  {235,   0,  30, 0};
+inline constexpr Surface Asphalt  {215,   0,  34, 0};
+inline constexpr Surface Water    { 18,   0, 160, 0};
+}  // namespace surfaces
+
 #pragma pack(push, 1)
 struct Vertex {
     Vec3     position;
     Vec3     normal;
     uint32_t color = 0xFFFFFFFFu;   // RGBA8
+    Surface  surface;               // roughness, metalness, specular
 };
 #pragma pack(pop)
 
-static_assert(sizeof(Vertex) == 28, "vertex layout must stay tightly packed");
+static_assert(sizeof(Vertex) == 32, "vertex layout must stay tightly packed");
 
 // A mesh living on the GPU. Move-only: it owns GL object names.
 class Mesh {
@@ -93,6 +119,17 @@ public:
     void addTriangle(const Vec3& a, const Vec3& b, const Vec3& c, const Color& color);
     void addQuad(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d, const Color& color);
 
+    // Everything added from here on is made of this. The builder keeps it as
+    // state rather than threading a material through every call, because a
+    // single archetype switches between masonry, glass and metal many times.
+    void setSurface(const Surface& s) { surface_ = s; }
+    const Surface& surface() const { return surface_; }
+    // Saves and restores the current surface alongside the transform.
+    void pushSurface(const Surface& s) { surfaceStack_.push_back(surface_); surface_ = s; }
+    void popSurface() {
+        if (!surfaceStack_.empty()) { surface_ = surfaceStack_.back(); surfaceStack_.pop_back(); }
+    }
+
     void addBox(const Vec3& centre, const Vec3& size, const Color& wall,
                 std::optional<Color> top = std::nullopt,
                 std::optional<Color> bottom = std::nullopt);
@@ -144,6 +181,8 @@ private:
     std::vector<uint32_t> indices_;
     Mat4                  current_ = Mat4::identity();
     std::vector<Mat4>     stack_;
+    Surface               surface_ = surfaces::Matt;
+    std::vector<Surface>  surfaceStack_;
 };
 
 } // namespace cityscape

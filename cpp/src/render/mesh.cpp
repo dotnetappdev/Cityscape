@@ -93,6 +93,11 @@ void Mesh::upload(const std::vector<Vertex>& vertices,
                             reinterpret_cast<const void*>(offsetof(Vertex, normal)));
     gl::EnableVertexAttribArray(1);
     // Normalised unsigned bytes, so the shader sees colour in 0..1.
+    // Roughness, metalness and specular, normalised to 0..1 in the shader.
+    gl::EnableVertexAttribArray(3);
+    gl::VertexAttribPointer(3, 4, gl::UNSIGNED_BYTE, gl::TRUE_, stride,
+                            reinterpret_cast<const void*>(offsetof(Vertex, surface)));
+
     gl::VertexAttribPointer(2, 4, gl::UNSIGNED_BYTE, gl::TRUE_, stride,
                             reinterpret_cast<const void*>(offsetof(Vertex, color)));
     gl::EnableVertexAttribArray(2);
@@ -143,9 +148,9 @@ void MeshBuilder::addTriangle(const Vec3& a, const Vec3& b, const Vec3& c, const
 
     const uint32_t base = uint32_t(vertices_.size());
     const uint32_t packed = color.packed();
-    vertices_.push_back({pa, normal, packed});
-    vertices_.push_back({pb, normal, packed});
-    vertices_.push_back({pc, normal, packed});
+    vertices_.push_back({pa, normal, packed, surface_});
+    vertices_.push_back({pb, normal, packed, surface_});
+    vertices_.push_back({pc, normal, packed, surface_});
     indices_.push_back(base);
     indices_.push_back(base + 1);
     indices_.push_back(base + 2);

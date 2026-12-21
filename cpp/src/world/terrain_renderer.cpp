@@ -23,10 +23,10 @@ float tileVariation(int x, int z) {
 // on anything steep enough to shed water, and stays green in the hollows.
 // These are the tones it moves between.
 namespace {
-const Color kGrassLush = palette::hex("4F8640");
-const Color kGrassMid  = palette::hex("719C54");
-const Color kGrassDry  = palette::hex("9BA259");
-const Color kGrassWorn = palette::hex("7E7A52");
+const Color kGrassLush = palette::hex("4C7342");
+const Color kGrassMid  = palette::hex("67834E");
+const Color kGrassDry  = palette::hex("8C8B5B");
+const Color kGrassWorn = palette::hex("756E4E");
 
 bool isGrassy(TerrainType t) {
     return t == TerrainType::Grass || t == TerrainType::Meadow ||
@@ -133,6 +133,8 @@ void TerrainRenderer::refresh(const WorldGrid& grid) {
 
 void TerrainRenderer::buildChunk(const WorldGrid& grid, int cx, int cz, Chunk& chunk) {
     groundBuilder_.clear();
+    groundBuilder_.setSurface(surfaces::Matt);
+    groundBuilder_.setSurface(surfaces::Matt);
     sceneryBuilder_.clear();
     waterBuilder_.clear();
 

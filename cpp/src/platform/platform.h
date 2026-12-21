@@ -103,7 +103,9 @@ public:
 
     // Reads the current framebuffer back and writes a PNG. Used by the
     // screenshot key in the game and by the headless render tests.
-    bool saveScreenshot(const std::string& path);
+    // `downsample` > 1 box-filters the frame down by that factor, for
+    // supersampled stills.
+    bool saveScreenshot(const std::string& path, int downsample = 1);
 
     virtual const char* backendName() const = 0;
 };

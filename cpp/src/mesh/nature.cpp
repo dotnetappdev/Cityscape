@@ -203,6 +203,9 @@ Color seasonalLeaf(float season01, Rng& rng) {
 }
 
 void buildTree(MeshBuilder& mb, TreeKind kind, int32_t seed, float season01) {
+    // Leaves scatter light rather than reflecting it; without this a canopy
+    // reads as painted plastic under a low sun.
+    mb.pushSurface(surfaces::Foliage);
     Rng rng(seed);
     switch (kind) {
         case TreeKind::Pine:      buildPine(mb, rng); break;
@@ -214,6 +217,7 @@ void buildTree(MeshBuilder& mb, TreeKind kind, int32_t seed, float season01) {
         case TreeKind::AppleTree: buildAppleTree(mb, rng, season01); break;
         default:                  buildOak(mb, rng, season01); break;
     }
+    mb.popSurface();
 }
 
 // Low scrub used to dress parks, verges and untended farmland.

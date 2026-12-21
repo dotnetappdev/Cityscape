@@ -37,17 +37,25 @@ using namespace cityscape;
 namespace {
 
 struct Lighting {
-    Vec3 sunDirection{0.42f, 0.78f, 0.46f};   // towards the sun
+    // Mid-afternoon rather than noon. A sun almost overhead casts shadows
+    // straight down and under things, so nothing reads as having a shape;
+    // dropping it lengthens them and models the massing.
+    Vec3 sunDirection{0.56f, 0.52f, 0.40f};   // towards the sun
 
-    // Ambient and sun are scaled so a fully lit upward face lands just under
-    // 1.0. Left at full strength they sum to about 1.4, and every pale
-    // surface -- concrete, plaster, paving -- clips to flat white and loses
-    // all its detail.
-    Color sunColor    = palette::hex("FFE9C4") * 0.70f;
-    Color skyColor    = palette::hex("5E7E9E") * 0.55f;
-    Color groundColor = palette::hex("3C3A33") * 0.55f;
+    // Daylight is mostly sun, with the sky filling in behind it. The old
+    // balance had them about equal, which was fine when the result was never
+    // tone mapped: now that it is, a shadowed face lit by an ambient that
+    // strong barely darkens at all and the cast shadows disappear. Outdoors
+    // the sun is several times the sky fill, and nothing clips any more
+    // because the tone curve rolls the highlights off instead.
+    Color sunColor    = palette::hex("FFE9C4") * 1.25f;
+    Color skyColor    = palette::hex("5E7E9E") * 0.20f;
+    Color groundColor = palette::hex("3C3A33") * 0.15f;
     Color fogColor    = palette::hex("A8BBCB");
     float fogDensity  = 0.0032f;
+    // How much light reaches the film before the tone curve. Lower for a
+    // bright noon, higher for an overcast afternoon.
+    float exposure    = 0.86f;
 };
 
 // Hands the shadow map to whichever shader is about to draw. With no map
@@ -76,6 +84,13 @@ void applyLighting(const Shader& shader, const Lighting& light, const Camera& ca
     shader.set("uViewProjection", camera.viewProjection());
     shader.set("uModel",          Mat4::identity());
     shader.set("uTint",           Vec4{1.0f, 1.0f, 1.0f, 1.0f});
+    // Lighting is done in linear light now, so there has to be an exposure
+    // before the tone map decides what counts as white.
+    shader.set("uExposure",       light.exposure);
+    // Exposure, applied before the tone curve. Rather than clipping, bright
+    // surfaces now roll off, so this is a creative control rather than a
+    // brightness clamp.
+    shader.set("uExposure",       1.12f);
 }
 
 } // namespace
@@ -100,6 +115,7 @@ int main(int argc, char** argv) {
     int forcedMouseX = -1, forcedMouseY = -1;
     bool demoTown = false;
     bool roadMap = false;
+    int  superSample = 1;
     std::string forcedWeather;
     Coord sculptAt = Coord::invalid();
     // Bit 0 ground, 1 roads, 2 buildings, 3 scenery, 4 water, 5 agents, 6 UI.
@@ -126,6 +142,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--showcase") && i + 1 < argc) showcaseName = argv[++i];
         else if (!std::strcmp(a, "--town")) demoTown = true;
         else if (!std::strcmp(a, "--roadmap")) roadMap = true;
+        else if (!std::strcmp(a, "--ss") && i + 1 < argc) superSample = std::max(1, std::atoi(argv[++i]));
         else if (!std::strcmp(a, "--weather") && i + 1 < argc) forcedWeather = argv[++i];
         else if (!std::strcmp(a, "--sculpt") && i + 2 < argc) {
             sculptAt = Coord{std::atoi(argv[i + 1]), std::atoi(argv[i + 2])};
@@ -149,6 +166,10 @@ int main(int argc, char** argv) {
     }
 
     std::string error;
+    // Render larger than the picture that gets saved: the frame is box
+    // filtered down afterwards, which is the cheapest anti-aliasing there is.
+    cfg.width  *= superSample;
+    cfg.height *= superSample;
     auto platform = Platform::create(cfg, error);
     if (!platform) {
         std::fprintf(stderr, "Cityscape could not start: %s\n", error.c_str());
@@ -225,7 +246,7 @@ int main(int argc, char** argv) {
         mesh.draw();
         platform->present();
 
-        if (!shotPath.empty() && platform->saveScreenshot(shotPath))
+        if (!shotPath.empty() && platform->saveScreenshot(shotPath, superSample))
             std::printf("wrote %s\n", shotPath.c_str());
         return 0;
     }
@@ -554,8 +575,11 @@ int main(int argc, char** argv) {
         lit.sunColor    = {light.sunColor.r * sun, light.sunColor.g * sun,
                            light.sunColor.b * sun, 1.0f};
         const Color tint = weather.skyTint();
-        lit.skyColor    = {light.skyColor.r * tint.r * 1.5f, light.skyColor.g * tint.g * 1.5f,
-                           light.skyColor.b * tint.b * 1.5f, 1.0f};
+        // Tint the ambient, do not amplify it. Multiplying it up drowned the
+        // cast shadows: a shadowed face is lit by ambient alone, so a strong
+        // ambient means there is nothing to see in a shadow.
+        lit.skyColor    = {light.skyColor.r * tint.r, light.skyColor.g * tint.g,
+                           light.skyColor.b * tint.b, 1.0f};
         lit.fogColor    = tint;
         lit.fogDensity  = light.fogDensity + weather.fogBoost();
 
@@ -593,7 +617,13 @@ int main(int argc, char** argv) {
         groundShader.bind();
         applyLighting(groundShader, lit, camera);
         // Heavy cloud means no hard shadows, because there is no hard sun.
-        applyShadows(groundShader, shadows, 0.82f * weather.sunFactor());
+        applyShadows(groundShader, shadows, 1.0f * weather.sunFactor());
+        static int dbgFrame = 0;
+        if (++dbgFrame == 30)
+            std::printf("shadow   : valid=%d strength=%.2f sunDir=(%.2f,%.2f,%.2f)\n",
+                        int(shadows.valid()), double(0.82f * weather.sunFactor()),
+                        double(light.sunDirection.x), double(light.sunDirection.y),
+                        double(light.sunDirection.z));
         drawSolidWorld();
 
         if ((layers & 0x10) && terrainView.hasWater()) {
@@ -604,7 +634,7 @@ int main(int argc, char** argv) {
             gl::DepthMask(gl::FALSE_);
             waterShader.bind();
             applyLighting(waterShader, lit, camera);
-            applyShadows(waterShader, shadows, 0.82f * weather.sunFactor());
+            applyShadows(waterShader, shadows, 1.0f * weather.sunFactor());
             waterShader.set("uTime", float(current));
             terrainView.drawWater();
             gl::DepthMask(gl::TRUE_);
@@ -683,7 +713,8 @@ int main(int argc, char** argv) {
     }
 
     if (!shotPath.empty()) {
-        if (platform->saveScreenshot(shotPath)) std::printf("wrote %s\n", shotPath.c_str());
+        if (platform->saveScreenshot(shotPath, superSample))
+            std::printf("wrote %s\n", shotPath.c_str());
         else std::fprintf(stderr, "could not write %s\n", shotPath.c_str());
     }
     return 0;

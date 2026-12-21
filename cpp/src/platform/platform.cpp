@@ -110,7 +110,7 @@ bool writePng(const std::string& path, const uint8_t* rgba, int width, int heigh
     return written == png.size();
 }
 
-bool Platform::saveScreenshot(const std::string& path) {
+bool Platform::saveScreenshot(const std::string& path, int downsample) {
     int w = 0, h = 0;
     drawableSize(w, h);
     if (w <= 0 || h <= 0) return false;
@@ -129,7 +129,32 @@ bool Platform::saveScreenshot(const std::string& path) {
         std::memcpy(top, bot, stride);
         std::memcpy(bot, row.data(), stride);
     }
-    return writePng(path, pixels.data(), w, h);
+    if (downsample <= 1) return writePng(path, pixels.data(), w, h);
+
+    // Box filter down by the supersampling factor. Rendering large and
+    // shrinking is the cheapest anti-aliasing there is, and the stair-stepped
+    // edges on every roofline are a large part of what makes a render look
+    // amateur whatever the shading does.
+    const int ow = w / downsample, oh = h / downsample;
+    if (ow <= 0 || oh <= 0) return writePng(path, pixels.data(), w, h);
+
+    std::vector<uint8_t> out(size_t(ow) * size_t(oh) * 4);
+    const int n = downsample * downsample;
+    for (int y = 0; y < oh; ++y) {
+        for (int x = 0; x < ow; ++x) {
+            int acc[4] = {0, 0, 0, 0};
+            for (int sy = 0; sy < downsample; ++sy) {
+                const uint8_t* src = pixels.data() +
+                                     (size_t(y * downsample + sy) * size_t(w) +
+                                      size_t(x * downsample)) * 4;
+                for (int sx = 0; sx < downsample; ++sx)
+                    for (int c = 0; c < 4; ++c) acc[c] += src[sx * 4 + c];
+            }
+            uint8_t* dst = out.data() + (size_t(y) * size_t(ow) + size_t(x)) * 4;
+            for (int c = 0; c < 4; ++c) dst[c] = uint8_t(acc[c] / n);
+        }
+    }
+    return writePng(path, out.data(), ow, oh);
 }
 
 } // namespace cityscape

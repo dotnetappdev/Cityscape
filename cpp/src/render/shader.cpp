@@ -75,6 +75,7 @@ bool Shader::build(const char* name, const char* vertexSource, const char* fragm
     gl::BindAttribLocation(program, 0, "aPosition");
     gl::BindAttribLocation(program, 1, "aNormal");
     gl::BindAttribLocation(program, 2, "aColor");
+    gl::BindAttribLocation(program, 3, "aSurface");
     gl::LinkProgram(program);
 
     gl::GLint linked = 0;

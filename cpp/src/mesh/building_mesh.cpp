@@ -63,11 +63,17 @@ void windowRow(MeshBuilder& mb, const Vec3& wallCentre, float wallWidth, float y
         // look printed on.
         const Color reveal = palette::shade(glass, 0.55f);
         mb.addBox({0.0f, 0.0f, 0.016f}, {windowW + 0.055f, windowH + 0.055f, 0.032f}, reveal);
+        // The pane itself is glass: smooth, strongly reflective at a glancing
+        // angle. This is what stops a window reading as a blue sticker.
+        mb.pushSurface(surfaces::Glass);
         mb.addPanel({0.0f, 0.0f, 0.034f}, windowW, windowH, lit(pane));
+        mb.popSurface();
 
         // A sill, which catches the sun and throws a line of shadow under it.
+        mb.pushSurface(surfaces::Stone);
         mb.addBox({0.0f, -windowH * 0.5f - 0.038f, 0.028f},
                   {windowW + 0.1f, 0.028f, 0.055f}, palette::shade(glass, 0.68f));
+        mb.popSurface();
         mb.popMatrix();
     }
 }
@@ -122,6 +128,7 @@ void rooftopClutter(MeshBuilder& mb, const Vec3& foot, float roofY, Rng& rng) {
 // taken off, and a cornice oversailing the top.
 void massBlock(MeshBuilder& mb, const Vec3& base, const Vec3& size, const Color& wall,
                bool plinth = true, bool cornice = true) {
+    mb.pushSurface(surfaces::Stone);
     const float chamfer = std::min(0.17f, std::min(size.x, size.z) * 0.13f);
     float y = base.y;
     float body = size.y;
@@ -184,6 +191,7 @@ void massBlock(MeshBuilder& mb, const Vec3& base, const Vec3& size, const Color&
                            {size.x - 0.1f, 0.014f, size.z - 0.1f}, chamfer,
                            palette::shade(wall, 0.46f));
     }
+    mb.popSurface();
 }
 
 void cottage(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
@@ -194,7 +202,9 @@ void cottage(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     const Vec3 body{foot.x * 0.86f, 0.0f, foot.z * 0.86f};
 
     massBlock(mb, Vec3{}, {body.x, h, body.z}, wall);
+    mb.pushSurface(surfaces::Tile);
     mb.addGableRoof({0.0f, h, 0.0f}, body, rng.range(0.5f, 0.75f), roof, foot.x >= foot.z);
+    mb.popSurface();
     door(mb, body, palette::shade(palette::Timber, 0.3f));
     windowBand(mb, body, h * 0.55f, 0.3f, palette::GlassDay, 0.8f);
     chimney(mb, foot, h, rng, palette::BrickRed);
@@ -218,11 +228,16 @@ void house(MeshBuilder& mb, const Vec3& foot, const BuildingDef& def, Rng& rng) 
         const float wingZ = foot.z * rng.range(0.3f, 0.45f);
         const Vec3 p{foot.x * 0.3f * rng.sign(), 0.0f, foot.z * 0.3f * rng.sign()};
         massBlock(mb, p, {wingX, h * 0.72f, wingZ}, palette::shade(wall, 0.06f), false, true);
+        mb.pushSurface(surfaces::Tile);
         mb.addGableRoof(p + Vec3{0.0f, h * 0.72f, 0.0f}, {wingX, 0.0f, wingZ},
                         0.38f, roof, wingX >= wingZ);
+        mb.popSurface();
     }
 
+    mb.pushSurface(surfaces::Tile);
+
     mb.addGableRoof({0.0f, h, 0.0f}, body, rng.range(0.55f, 0.85f), roof, foot.x >= foot.z);
+    mb.popSurface();
 
     for (int f = 0; f < floors; ++f)
         windowBand(mb, body, float(f) * kFloor + 0.6f, 0.36f, palette::GlassDay, 0.9f);
@@ -426,7 +441,9 @@ void warehouse(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     const float toothW = foot.x * 0.94f / float(teeth);
     for (int i = 0; i < teeth; ++i) {
         const float x = -foot.x * 0.47f + toothW * (float(i) + 0.5f);
+        mb.pushSurface(surfaces::Tile);
         mb.addGableRoof({x, h, 0.0f}, {toothW, 0.0f, foot.z * 0.94f}, 0.26f, roof, false, 0.01f);
+        mb.popSurface();
     }
 
     // Roller shutter doors.
@@ -489,7 +506,10 @@ void barn(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     constexpr float upperFraction = 0.56f;
     const bool ridgeAlongZ = foot.x >= foot.z;
 
+    mb.pushSurface(surfaces::Tile);
+
     mb.addGableRoof({0.0f, h, 0.0f}, body, lowerRise, roof, ridgeAlongZ, 0.1f);
+    mb.popSurface();
 
     // The upper pitch has to start where the lower slope has already narrowed
     // to the upper roof's width. Started at the lower ridge instead, its eaves
@@ -499,8 +519,10 @@ void barn(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     const Vec3 upperFootprint = ridgeAlongZ
         ? Vec3{body.x * upperFraction, 0.0f, body.z}
         : Vec3{body.x, 0.0f, body.z * upperFraction};
+    mb.pushSurface(surfaces::Tile);
     mb.addGableRoof({0.0f, upperBase, 0.0f}, upperFootprint, 0.52f, roof,
                     ridgeAlongZ, 0.02f);
+    mb.popSurface();
 
     // Big sliding door with cross-bracing.
     const float doorW = std::min(1.1f, foot.x * 0.5f);
@@ -518,7 +540,9 @@ void farmhouse(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     const Vec3 body{foot.x * 0.8f, 0.0f, foot.z * 0.8f};
 
     massBlock(mb, Vec3{}, {body.x, h, body.z}, wall);
+    mb.pushSurface(surfaces::Tile);
     mb.addGableRoof({0.0f, h, 0.0f}, body, 0.62f, roof, foot.x >= foot.z, 0.12f);
+    mb.popSurface();
 
     // Lean-to porch along the front.
     mb.addBox({0.0f, 0.86f, foot.z * 0.42f + 0.2f},
@@ -562,7 +586,9 @@ void greenhouse(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     // Low knee wall, glazed body, and a roof made of two shallow slopes.
     mb.addGroundedBox(Vec3{}, {foot.x * 0.92f, 0.22f, foot.z * 0.92f}, palette::ConcreteDark);
     mb.addGroundedBox({0.0f, 0.22f, 0.0f}, {body.x, h, body.z}, glass, glass);
+    mb.pushSurface(surfaces::Tile);
     mb.addGableRoof({0.0f, 0.22f + h, 0.0f}, body, 0.42f, glass, foot.x >= foot.z, 0.04f);
+    mb.popSurface();
 
     // Frame members, so it does not read as a block of jelly.
     const int bays = std::max(2, int(foot.x / 0.8f + 0.5f));
@@ -682,8 +708,10 @@ void powerPlant(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
               palette::shade(wall, 0.25f));
 
     // Turbine hall roof.
+    mb.pushSurface(surfaces::Tile);
     mb.addGableRoof({0.0f, h + 0.14f, 0.0f}, {foot.x * 0.86f, 0.0f, foot.z * 0.7f}, 0.4f,
                     palette::MetalSteel, foot.x >= foot.z, 0.04f);
+    mb.popSurface();
 
     // Two tall stacks with banding.
     for (int i = 0; i < 2; ++i) {
@@ -828,7 +856,9 @@ void civicHall(MeshBuilder& mb, const Vec3& foot, const BuildingDef& def, Rng& r
     const Vec3 body{foot.x * 0.9f, 0.0f, foot.z * 0.9f};
 
     mb.addGroundedBox(Vec3{}, {body.x, h, body.z}, stone);
+    mb.pushSurface(surfaces::Tile);
     mb.addHipRoof({0.0f, h, 0.0f}, body, 0.5f, roof, 0.45f, 0.12f);
+    mb.popSurface();
 
     // Portico: steps, columns and a pediment. This is what reads as civic.
     const float porchZ = foot.z * 0.5f + 0.28f;
@@ -842,8 +872,10 @@ void civicHall(MeshBuilder& mb, const Vec3& foot, const BuildingDef& def, Rng& r
         mb.addCylinder({x, 0.2f, porchZ}, 0.075f, 0.07f, h * 0.78f, 8, stone, true);
     }
     mb.addBox({0.0f, 0.2f + h * 0.78f, porchZ}, {foot.x * 0.58f, 0.14f, 0.5f}, stone);
+    mb.pushSurface(surfaces::Tile);
     mb.addGableRoof({0.0f, 0.27f + h * 0.78f, porchZ}, {foot.x * 0.58f, 0.0f, 0.5f},
                     0.3f, roof, false, 0.05f);
+    mb.popSurface();
 
     for (int f = 0; f < std::max(1, def.floors); ++f)
         windowBand(mb, body, float(f) * kFloor + 0.66f, 0.46f, palette::GlassDay, 0.9f);
@@ -867,15 +899,19 @@ void church(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     // Nave.
     mb.addGroundedBox({0.0f, 0.0f, -foot.z * 0.1f},
                       {foot.x * 0.5f, navH, foot.z * 0.78f}, stone);
+    mb.pushSurface(surfaces::Tile);
     mb.addGableRoof({0.0f, navH, -foot.z * 0.1f},
                     {foot.x * 0.5f, 0.0f, foot.z * 0.78f}, 0.8f, roof, true, 0.1f);
+    mb.popSurface();
 
     // Tower and spire.
     constexpr float towerH = 2.8f;
     const Vec3 towerPos{0.0f, 0.0f, foot.z * 0.36f};
     mb.addGroundedBox(towerPos, {foot.x * 0.3f, towerH, foot.x * 0.3f}, stone);
+    mb.pushSurface(surfaces::Tile);
     mb.addPyramid(towerPos + Vec3{0.0f, towerH, 0.0f},
                   {foot.x * 0.33f, 0.0f, foot.x * 0.33f}, 1.5f, roof);
+    mb.popSurface();
 
     // Cross.
     mb.addBox(towerPos + Vec3{0.0f, towerH + 1.7f,  0.0f},
@@ -1333,8 +1369,10 @@ void monument(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
 
     // Obelisk.
     mb.addCylinder({0.0f, 0.84f, 0.0f}, foot.x * 0.16f, foot.x * 0.09f, 3.6f, 4, stone, false);
+    mb.pushSurface(surfaces::Tile);
     mb.addPyramid({0.0f, 4.44f, 0.0f}, {foot.x * 0.19f, 0.0f, foot.x * 0.19f}, 0.5f,
                   lit(palette::hex("E0C54A")));
+    mb.popSurface();
 
     // Inscription panel.
     mb.pushMatrix();
@@ -1368,8 +1406,10 @@ void lighthouse(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     // Keeper's cottage.
     mb.addGroundedBox({foot.x * 0.3f, 0.0f, foot.z * 0.3f}, {0.7f, 0.7f, 0.6f},
                       palette::Plaster);
+    mb.pushSurface(surfaces::Tile);
     mb.addGableRoof({foot.x * 0.3f, 0.7f, foot.z * 0.3f}, {0.7f, 0.0f, 0.6f}, 0.3f,
                     palette::RoofSlate, true);
+    mb.popSurface();
 }
 
 void busDepot(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
