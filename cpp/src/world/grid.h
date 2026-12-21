@@ -152,6 +152,12 @@ public:
 
     // Flattens a footprint to its average height and returns that height.
     float levelFootprint(Coord origin, int sizeX, int sizeZ);
+    // Flattens a footprint to an explicit height.
+    void  levelFootprintTo(Coord origin, int sizeX, int sizeZ, float height);
+    // Highest water surface on or touching a footprint, or -inf if it is dry.
+    float highestAdjacentWaterLevel(Coord origin, int sizeX, int sizeZ) const;
+    // Mean water surface over the water tiles of a footprint.
+    float averageWaterLevel(Coord origin, int sizeX, int sizeZ) const;
     // Average of the corner heights under a footprint, changing nothing.
     float averageCornerHeight(Coord origin, int sizeX, int sizeZ) const;
 

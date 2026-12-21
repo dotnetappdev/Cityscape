@@ -12,6 +12,7 @@
 #include "tools/demo_town.h"
 #include "buildings/road_network.h"
 #include "buildings/building_registry.h"
+#include "agents/agent_manager.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -62,8 +63,8 @@ int main(int argc, char** argv) {
     int   focusX = -1, focusZ = -1;
     std::string showcaseName;
     bool demoTown = false;
-    // Bit 0 ground, 1 roads, 2 buildings, 3 scenery, 4 water.
-    int layers = 0x1F;
+    // Bit 0 ground, 1 roads, 2 buildings, 3 scenery, 4 water, 5 agents.
+    int layers = 0x3F;   // bit 5 adds agents
 
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
@@ -170,6 +171,15 @@ int main(int argc, char** argv) {
                     town.roadTiles, town.bridgeTiles, town.buildings, town.rejected);
     }
 
+    AgentManager agents;
+    agents.initialise(*grid, roads, terrainSettings.seed ^ 0x4A9E);
+    if (demoTown) {
+        // Traffic scales with the size of the network rather than a fixed
+        // number, so a hamlet does not get city-centre congestion.
+        agents.setPopulation(std::min(260, roads.tileCount() / 5),
+                             std::min(420, roads.tileCount() / 3));
+    }
+
     TerrainRenderer terrainView;
     terrainView.setHeightScale(terrainSettings.heightScale);
     terrainView.setSeason(0.35f);
@@ -234,6 +244,10 @@ int main(int argc, char** argv) {
         if (layers & 0x01) terrainView.drawGround();
         if (layers & 0x02) roads.draw();
         if (layers & 0x04) registry.draw();
+        if (layers & 0x20) {
+            agents.update(*grid, roads, std::min(dt, 0.1f));
+            agents.draw();
+        }
         if (layers & 0x08) terrainView.drawScenery();
 
         if ((layers & 0x10) && terrainView.hasWater()) {

@@ -114,8 +114,25 @@ int32_t BuildingRegistry::place(WorldGrid& grid, const BuildingDef& def, Coord o
 
     // Levelling makes the footprint flat. On load the ground is already as it
     // was left, so re-levelling would compound its own rounding every time.
-    const float groundY = levelGround ? grid.levelFootprint(origin, sx, sz)
-                                      : grid.averageCornerHeight(origin, sx, sz);
+    float groundY;
+    if (def.placeOnWater) {
+        // A dock stands on the water, not on the bed beneath it. Built at the
+        // bed height its deck and shed end up submerged, with the water
+        // surface cutting across them.
+        groundY = grid.averageWaterLevel(origin, sx, sz);
+    } else if (levelGround) {
+        // Averaging the corners of a riverside plot can drop it below the
+        // water beside it, which leaves the building standing in the river
+        // with the water surface cutting across its walls. Keep the levelled
+        // ground just clear of any water it touches.
+        float target = grid.averageCornerHeight(origin, sx, sz);
+        const float water = grid.highestAdjacentWaterLevel(origin, sx, sz);
+        if (water > -1e30f) target = std::max(target, water + 0.12f);
+        grid.levelFootprintTo(origin, sx, sz, target);
+        groundY = target;
+    } else {
+        groundY = grid.averageCornerHeight(origin, sx, sz);
+    }
 
     inst.worldCentre = {float(origin.x) + float(sx) * 0.5f, groundY,
                         float(origin.z) + float(sz) * 0.5f};
@@ -209,7 +226,9 @@ void BuildingRegistry::rebuildChunk(const WorldGrid& grid, int chunkIndex) {
         if (inst.origin.z < minZ || inst.origin.z >= maxZ) continue;
 
         const int sx = inst.sizeX(), sz = inst.sizeZ();
-        const float groundY = grid.averageCornerHeight(inst.origin, sx, sz);
+        const float groundY = inst.def->placeOnWater
+                            ? grid.averageWaterLevel(inst.origin, sx, sz)
+                            : grid.averageCornerHeight(inst.origin, sx, sz);
 
         builder_.pushMatrix();
         builder_.translate(float(inst.origin.x) + float(sx) * 0.5f, groundY,

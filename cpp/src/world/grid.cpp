@@ -96,6 +96,36 @@ float WorldGrid::averageCornerHeight(Coord origin, int sizeX, int sizeZ) const {
     return count > 0 ? float(sum / double(count)) : 0.0f;
 }
 
+void WorldGrid::levelFootprintTo(Coord origin, int sizeX, int sizeZ, float height) {
+    for (int z = origin.z; z <= origin.z + sizeZ; ++z)
+        for (int x = origin.x; x <= origin.x + sizeX; ++x)
+            setCorner(x, z, height);
+    rebuildTileHeights();
+}
+
+float WorldGrid::highestAdjacentWaterLevel(Coord origin, int sizeX, int sizeZ) const {
+    float highest = -std::numeric_limits<float>::max();
+    for (int z = origin.z - 1; z <= origin.z + sizeZ; ++z)
+        for (int x = origin.x - 1; x <= origin.x + sizeX; ++x) {
+            if (!inBounds(x, z)) continue;
+            if (!at(x, z).isWater()) continue;
+            highest = std::max(highest, getWaterLevel(x, z));
+        }
+    return highest;
+}
+
+float WorldGrid::averageWaterLevel(Coord origin, int sizeX, int sizeZ) const {
+    double sum = 0.0;
+    int count = 0;
+    for (int z = origin.z; z < origin.z + sizeZ; ++z)
+        for (int x = origin.x; x < origin.x + sizeX; ++x) {
+            if (!inBounds(x, z) || !at(x, z).isWater()) continue;
+            sum += double(getWaterLevel(x, z));
+            ++count;
+        }
+    return count > 0 ? float(sum / double(count)) : kSeaLevel;
+}
+
 float WorldGrid::levelFootprint(Coord origin, int sizeX, int sizeZ) {
     const float target = averageCornerHeight(origin, sizeX, sizeZ);
     for (int z = origin.z; z <= origin.z + sizeZ; ++z)
