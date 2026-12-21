@@ -56,6 +56,15 @@ Color TerrainRenderer::grassColor(int x, int z, TerrainType type, float slope,
 
     if (type == TerrainType::Riverbank) c = cityscape::lerp(c, kGrassLush, 0.35f);
 
+    // Lying snow. It settles on the flat and blows off anything steep, and
+    // never quite covers: a little of the ground always shows through.
+    if (snowCover_ > 0.01f) {
+        const float holds = cityscape::clampf(1.0f - slope * 1.6f, 0.15f, 1.0f);
+        const Color lying = palette::jitterBy(palette::hex("EAEEF2"),
+                                              tileVariation(z, x) * 2.0f - 1.0f, 0.035f);
+        c = cityscape::lerp(c, lying, cityscape::clampf(snowCover_ * holds * 0.94f, 0.0f, 0.94f));
+    }
+
     // A last touch of per-tile noise so the facets do not line up in rows.
     return palette::jitterBy(c, tileVariation(x, z) * 2.0f - 1.0f, 0.03f);
 }

@@ -32,6 +32,10 @@ struct CityAlert {
 
 class CitySimulation {
 public:
+    // Real seconds in one game day at normal speed. Anything that has to
+    // keep step with the calendar, such as the weather, works from this.
+    static constexpr float kSecondsPerDay = 4.0f;
+
     void initialise(const WorldGrid& grid, const RoadNetwork& roads, int32_t seed);
 
     // `speed` scales game days per real second. Call every frame; the heavy

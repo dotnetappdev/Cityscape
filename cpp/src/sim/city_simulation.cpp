@@ -10,7 +10,7 @@ namespace {
 
 // One game day is this many real seconds at speed 1, which is brisk enough to
 // watch a district fill in without the clock running away.
-constexpr float kSecondsPerDay = 4.0f;
+
 // The heavy fields are rebuilt at most this often, in game days.
 constexpr float kSlowTickDays = 0.25f;
 

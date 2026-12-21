@@ -8,6 +8,8 @@
 // ---------------------------------------------------------------------------
 #pragma once
 
+#include <cmath>
+
 #include "math/noise.h"
 #include "render/mesh.h"
 #include "world/grid.h"
@@ -48,6 +50,17 @@ public:
     // colour with speckle on it.
     Color grassColor(int x, int z, TerrainType type, float slope, float aboveWater) const;
 
+public:
+    // Returns true when the change was big enough to need a rebuild.
+    bool setSnowCover(float cover) {
+        if (std::fabs(cover - snowCover_) < 0.08f) return false;
+        snowCover_ = cover;
+        return true;
+    }
+    float snowCover() const { return snowCover_; }
+
+private:
+
 private:
     struct Chunk {
         Mesh ground;
@@ -67,6 +80,9 @@ private:
     // Reused between chunk builds so meshing does not churn the allocator.
     MeshBuilder groundBuilder_;
     Noise       groundNoise_{20261219u};
+    // Lying snow, 0 to 1. Baked into the ground colour, so the terrain is
+    // rebuilt when it changes enough to see rather than every frame.
+    float       snowCover_ = 0.0f;
     MeshBuilder sceneryBuilder_;
     MeshBuilder waterBuilder_;
 

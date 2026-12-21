@@ -7,6 +7,8 @@
 #include "render/shader.h"
 #include "render/shaders.h"
 #include "render/shadow_map.h"
+#include "render/precipitation.h"
+#include "world/weather.h"
 #include "world/terrain.h"
 #include "world/terrain_renderer.h"
 #include "tools/showcase.h"
@@ -50,8 +52,8 @@ struct Lighting {
 
 // Hands the shadow map to whichever shader is about to draw. With no map
 // the texel size is zero, which the shader reads as "no shadows".
-void applyShadows(const Shader& shader, const ShadowMap& shadows) {
-    if (!shadows.valid()) {
+void applyShadows(const Shader& shader, const ShadowMap& shadows, float strength = 0.82f) {
+    if (!shadows.valid() || strength <= 0.0f) {
         shader.set("uShadowTexel", 0.0f);
         shader.set("uShadowStrength", 0.0f);
         return;
@@ -59,7 +61,7 @@ void applyShadows(const Shader& shader, const ShadowMap& shadows) {
     shadows.bindTexture(gl::TEXTURE1);
     shader.set("uShadowMap", 1);
     shader.set("uShadowTexel", 1.0f / float(shadows.resolution()));
-    shader.set("uShadowStrength", 0.82f);
+    shader.set("uShadowStrength", strength);
     shader.set("uLightViewProjection", shadows.lightViewProjection());
 }
 
@@ -98,6 +100,7 @@ int main(int argc, char** argv) {
     int forcedMouseX = -1, forcedMouseY = -1;
     bool demoTown = false;
     bool roadMap = false;
+    std::string forcedWeather;
     Coord sculptAt = Coord::invalid();
     // Bit 0 ground, 1 roads, 2 buildings, 3 scenery, 4 water, 5 agents, 6 UI.
     int layers = 0x7F;   // bit 5 agents, bit 6 interface
@@ -123,6 +126,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--showcase") && i + 1 < argc) showcaseName = argv[++i];
         else if (!std::strcmp(a, "--town")) demoTown = true;
         else if (!std::strcmp(a, "--roadmap")) roadMap = true;
+        else if (!std::strcmp(a, "--weather") && i + 1 < argc) forcedWeather = argv[++i];
         else if (!std::strcmp(a, "--sculpt") && i + 2 < argc) {
             sculptAt = Coord{std::atoi(argv[i + 1]), std::atoi(argv[i + 2])};
             i += 2;
@@ -158,6 +162,19 @@ int main(int argc, char** argv) {
     Shader groundShader, waterShader;
     Shader depthShader;
     ShadowMap shadows;
+    WeatherSystem weather(uint32_t(terrainSettings.seed) ^ 0x5A17u);
+    // Weather cannot be waited for in a render test, so it can be pinned.
+    bool weatherPinned = false;
+    if (!forcedWeather.empty()) {
+        weatherPinned = true;
+        if      (forcedWeather == "rain")  weather.force(WeatherKind::Rain,   0.75f);
+        else if (forcedWeather == "storm") weather.force(WeatherKind::Storm,  1.0f);
+        else if (forcedWeather == "snow")  weather.force(WeatherKind::Snow,   0.85f, 0.85f);
+        else if (forcedWeather == "fog")   weather.force(WeatherKind::Fog,    0.0f);
+        else if (forcedWeather == "cloud") weather.force(WeatherKind::Cloudy, 0.0f);
+        else                               weather.force(WeatherKind::Clear,  0.0f);
+    }
+    Precipitation precipitation;
     if (!groundShader.build("vertex-color-lit", shaders::kVertexColorLitVS,
                             shaders::kVertexColorLitFS, error) ||
         !depthShader.build("shadow-depth", shaders::kShadowDepthVS,
@@ -517,6 +534,31 @@ int main(int argc, char** argv) {
 
         if (layers & 0x20) agents.update(*grid, roads, std::min(dt, 0.1f));
 
+        // --- weather ---
+        // The simulation turns real seconds into days at its own rate; the
+        // weather follows the same clock so a spell lasts in game-hours.
+        if (!weatherPinned)
+            weather.tick(city.season01,
+                         float(std::min(dt, 0.1f)) * gameSpeed / CitySimulation::kSecondsPerDay);
+        const WeatherState& sky = weather.state();
+
+        // Snow settling on the ground is baked into the terrain mesh, so it
+        // is only rebuilt when there is enough change to see.
+        if (terrainView.setSnowCover(sky.snowCover)) {
+            terrainView.markAllDirty();
+            terrainView.refresh(*grid);
+        }
+
+        Lighting lit = light;
+        const float sun = weather.sunFactor();
+        lit.sunColor    = {light.sunColor.r * sun, light.sunColor.g * sun,
+                           light.sunColor.b * sun, 1.0f};
+        const Color tint = weather.skyTint();
+        lit.skyColor    = {light.skyColor.r * tint.r * 1.5f, light.skyColor.g * tint.g * 1.5f,
+                           light.skyColor.b * tint.b * 1.5f, 1.0f};
+        lit.fogColor    = tint;
+        lit.fogDensity  = light.fogDensity + weather.fogBoost();
+
         // Everything solid, in one place, so the shadow pass and the lit pass
         // cannot disagree about what casts and what does not.
         auto drawSolidWorld = [&] {
@@ -542,15 +584,16 @@ int main(int argc, char** argv) {
             shadows.endDepthPass(w, h);
         }
 
-        gl::ClearColor(light.fogColor.r, light.fogColor.g, light.fogColor.b, 1.0f);
+        gl::ClearColor(lit.fogColor.r, lit.fogColor.g, lit.fogColor.b, 1.0f);
         gl::Clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
 
         // Opaque ground first, so the blended water has something to sit on.
         gl::Disable(gl::BLEND);
         gl::DepthMask(gl::TRUE_);
         groundShader.bind();
-        applyLighting(groundShader, light, camera);
-        applyShadows(groundShader, shadows);
+        applyLighting(groundShader, lit, camera);
+        // Heavy cloud means no hard shadows, because there is no hard sun.
+        applyShadows(groundShader, shadows, 0.82f * weather.sunFactor());
         drawSolidWorld();
 
         if ((layers & 0x10) && terrainView.hasWater()) {
@@ -560,12 +603,29 @@ int main(int argc, char** argv) {
             // surfaces blend instead of punching holes in each other.
             gl::DepthMask(gl::FALSE_);
             waterShader.bind();
-            applyLighting(waterShader, light, camera);
-            applyShadows(waterShader, shadows);
+            applyLighting(waterShader, lit, camera);
+            applyShadows(waterShader, shadows, 0.82f * weather.sunFactor());
             waterShader.set("uTime", float(current));
             terrainView.drawWater();
             gl::DepthMask(gl::TRUE_);
             gl::Disable(gl::BLEND);
+        }
+
+        // --- rain and snow ---
+        if (layers & 0x10) {
+            precipitation.update(camera, sky, float(std::min(dt, 0.1f)));
+            if (precipitation.active()) {
+                gl::Enable(gl::BLEND);
+                gl::BlendFunc(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
+                gl::DepthMask(gl::FALSE_);
+                groundShader.bind();
+                applyLighting(groundShader, lit, camera);
+                applyShadows(groundShader, shadows, 0.0f);
+                groundShader.set("uTint", Vec4{1.0f, 1.0f, 1.0f, precipitation.opacity()});
+                precipitation.draw();
+                gl::DepthMask(gl::TRUE_);
+                gl::Disable(gl::BLEND);
+            }
         }
 
         // --- build tools ---
