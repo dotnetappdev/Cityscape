@@ -10,6 +10,7 @@
 
 #include "render/mesh.h"
 #include "world/grid.h"
+#include "world/terrain.h"
 
 #include <vector>
 
@@ -21,6 +22,12 @@ public:
 
     void build(const WorldGrid& grid);
 
+    // Scenery density scales how many trees are scattered. Lowering it is the
+    // cheapest way to trade detail for frame rate on weak hardware.
+    void setSceneryDensity(float d) { sceneryDensity_ = clampf(d, 0.0f, 1.0f); }
+    void setSeason(float season01)  { season_ = saturate(season01); }
+    void setHeightScale(float s)    { heightScale_ = s; }
+
     // Flags the chunk containing a tile for rebuilding on the next refresh.
     void markDirty(const WorldGrid& grid, Coord tile);
     void markAllDirty();
@@ -28,6 +35,7 @@ public:
 
     // Ground draws opaque, water draws blended afterwards.
     void drawGround() const;
+    void drawScenery() const;
     void drawWater() const;
 
     bool hasWater() const { return hasWater_; }
@@ -39,11 +47,13 @@ public:
 private:
     struct Chunk {
         Mesh ground;
+        Mesh scenery;
         Mesh water;
         bool dirty = true;
     };
 
     void buildChunk(const WorldGrid& grid, int cx, int cz, Chunk& chunk);
+    void scatterScenery(const WorldGrid& grid, int x, int z, const Tile& tile);
 
     std::vector<Chunk> chunks_;
     int  chunksX_ = 0;
@@ -52,7 +62,12 @@ private:
 
     // Reused between chunk builds so meshing does not churn the allocator.
     MeshBuilder groundBuilder_;
+    MeshBuilder sceneryBuilder_;
     MeshBuilder waterBuilder_;
+
+    float sceneryDensity_ = 1.0f;
+    float season_         = 0.35f;
+    float heightScale_    = 26.0f;
 };
 
 } // namespace cityscape

@@ -8,6 +8,7 @@
 #include "render/shaders.h"
 #include "world/terrain.h"
 #include "world/terrain_renderer.h"
+#include "tools/showcase.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -47,6 +48,11 @@ int main(int argc, char** argv) {
 
     TerrainSettings terrainSettings;
     std::string shotPath;
+    float sceneryDensity = 1.0f;
+    // Camera overrides, used by the render tests to frame a specific spot.
+    float camDistance = 110.0f, camYaw = 35.0f, camPitch = 34.0f;
+    int   focusX = -1, focusZ = -1;
+    std::string showcaseName;
 
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
@@ -57,6 +63,16 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--map")    && i + 1 < argc) {
             terrainSettings.width = terrainSettings.depth = std::atoi(argv[++i]);
         }
+        else if (!std::strcmp(a, "--scenery") && i + 1 < argc)
+            sceneryDensity = float(std::atof(argv[++i]));
+        else if (!std::strcmp(a, "--dist")  && i + 1 < argc) camDistance = float(std::atof(argv[++i]));
+        else if (!std::strcmp(a, "--yaw")   && i + 1 < argc) camYaw   = float(std::atof(argv[++i]));
+        else if (!std::strcmp(a, "--pitch") && i + 1 < argc) camPitch = float(std::atof(argv[++i]));
+        else if (!std::strcmp(a, "--focus") && i + 2 < argc) {
+            focusX = std::atoi(argv[++i]);
+            focusZ = std::atoi(argv[++i]);
+        }
+        else if (!std::strcmp(a, "--showcase") && i + 1 < argc) showcaseName = argv[++i];
         else if (!std::strcmp(a, "--no-vsync"))   cfg.vsync = false;
         else if (!std::strcmp(a, "--fullscreen")) cfg.fullscreen = true;
     }
@@ -80,6 +96,48 @@ int main(int argc, char** argv) {
         return 2;
     }
 
+    if (!showcaseName.empty()) {
+        MeshBuilder builder;
+        float sceneWidth = 0.0f;
+        if (!showcase::build(showcaseName, builder, sceneWidth)) {
+            std::fprintf(stderr, "unknown showcase scene: %s\n", showcaseName.c_str());
+            return 3;
+        }
+        Mesh mesh;
+        builder.toMesh(mesh);
+        std::printf("showcase : %s, %zu triangles\n",
+                    showcaseName.c_str(), builder.triangleCount());
+
+        Camera showcaseCamera;
+        showcaseCamera.setDistanceLimits(1.0f, 900.0f);
+        showcaseCamera.setFocus({sceneWidth * 0.5f, 2.0f, 0.0f});
+        showcaseCamera.setDistance(camDistance > 0.0f ? camDistance : sceneWidth * 0.85f);
+        showcaseCamera.setYaw(camYaw);
+        showcaseCamera.setPitch(camPitch);
+
+        const Lighting showcaseLight;
+        int sw = 0, sh = 0;
+        platform->drawableSize(sw, sh);
+        showcaseCamera.setViewport(sw, sh);
+
+        gl::Enable(gl::DEPTH_TEST);
+        gl::DepthFunc(gl::LEQUAL);
+        gl::Enable(gl::CULL_FACE);
+        gl::CullFace(gl::BACK);
+        gl::FrontFace(gl::CCW);
+        gl::Viewport(0, 0, sw, sh);
+        gl::ClearColor(0.78f, 0.84f, 0.90f, 1.0f);
+        gl::Clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
+        groundShader.bind();
+        applyLighting(groundShader, showcaseLight, showcaseCamera);
+        mesh.draw();
+        platform->present();
+
+        if (!shotPath.empty() && platform->saveScreenshot(shotPath))
+            std::printf("wrote %s\n", shotPath.c_str());
+        return 0;
+    }
+
     GenerationReport report;
     auto grid = terrain::generate(terrainSettings, &report);
     std::printf("map      : %dx%d seed %d, %d rivers, %d%% water\n",
@@ -87,16 +145,21 @@ int main(int argc, char** argv) {
                 report.riversCarved, int(report.waterShare * 100.0f + 0.5f));
 
     TerrainRenderer terrainView;
+    terrainView.setHeightScale(terrainSettings.heightScale);
+    terrainView.setSeason(0.35f);
+    terrainView.setSceneryDensity(sceneryDensity);
     terrainView.build(*grid);
 
     Camera camera;
-    const Coord start = report.startingSite;
+    Coord start = report.startingSite;
+    if (focusX >= 0 && focusZ >= 0) start = {focusX, focusZ};
     camera.setFocus({float(start.x) + 0.5f,
                      grid->sampleHeight(float(start.x) + 0.5f, float(start.z) + 0.5f),
                      float(start.z) + 0.5f});
-    camera.setDistance(110.0f);
-    camera.setYaw(35.0f);
-    camera.setPitch(34.0f);
+    camera.setDistanceLimits(3.0f, 600.0f);
+    camera.setDistance(camDistance);
+    camera.setYaw(camYaw);
+    camera.setPitch(camPitch);
 
     const Lighting light;
 
@@ -143,6 +206,7 @@ int main(int argc, char** argv) {
         groundShader.bind();
         applyLighting(groundShader, light, camera);
         terrainView.drawGround();
+        terrainView.drawScenery();
 
         if (terrainView.hasWater()) {
             gl::Enable(gl::BLEND);

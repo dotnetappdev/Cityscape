@@ -9,6 +9,7 @@
 #pragma once
 
 #include "math/vec.h"
+#include "math/rng.h"
 
 #include <cstdint>
 
@@ -45,6 +46,47 @@ inline Color lerp(const Color& a, const Color& b, float t) {
     return {lerpf(a.r, b.r, t), lerpf(a.g, b.g, t), lerpf(a.b, b.b, t), lerpf(a.a, b.a, t)};
 }
 
+// --- HSV, used by the jitter and hue-shift helpers ---
+struct Hsv { float h = 0.0f, s = 0.0f, v = 0.0f; };
+
+inline Hsv toHsv(const Color& c) {
+    const float mx = std::max(c.r, std::max(c.g, c.b));
+    const float mn = std::min(c.r, std::min(c.g, c.b));
+    const float d  = mx - mn;
+
+    Hsv out;
+    out.v = mx;
+    out.s = mx > 1e-6f ? d / mx : 0.0f;
+    if (d < 1e-6f) return out;                    // grey: hue is undefined
+
+    if      (mx == c.r) out.h = (c.g - c.b) / d + (c.g < c.b ? 6.0f : 0.0f);
+    else if (mx == c.g) out.h = (c.b - c.r) / d + 2.0f;
+    else                out.h = (c.r - c.g) / d + 4.0f;
+    out.h /= 6.0f;
+    return out;
+}
+
+inline Color fromHsv(const Hsv& hsv, float alpha = 1.0f) {
+    const float h = repeatf(hsv.h, 1.0f) * 6.0f;
+    const float s = saturate(hsv.s);
+    const float v = saturate(hsv.v);
+
+    const int   i = int(std::floor(h));
+    const float f = h - float(i);
+    const float p = v * (1.0f - s);
+    const float q = v * (1.0f - s * f);
+    const float t = v * (1.0f - s * (1.0f - f));
+
+    switch (i % 6) {
+        case 0:  return {v, t, p, alpha};
+        case 1:  return {q, v, p, alpha};
+        case 2:  return {p, v, t, alpha};
+        case 3:  return {p, q, v, alpha};
+        case 4:  return {t, p, v, alpha};
+        default: return {v, p, q, alpha};
+    }
+}
+
 namespace palette {
 
 // "RRGGBB" or "RRGGBBAA".
@@ -62,12 +104,121 @@ constexpr Color hex(const char* s) {
     return Color(byteAt(0), byteAt(2), byteAt(4), hasAlpha ? byteAt(6) : 1.0f);
 }
 
-// Nudges a colour by a small random amount so rows of identical buildings
-// don't read as copy-paste. `amount` is in 0..1 brightness.
-inline Color jitter(const Color& base, float amount, float signedUnit) {
-    const float f = 1.0f + signedUnit * amount;
-    return {saturate(base.r * f), saturate(base.g * f), saturate(base.b * f), base.a};
+// Darken towards black, keeping alpha.
+inline Color shade(const Color& c, float amount) {
+    const float k = 1.0f - saturate(amount);
+    return {c.r * k, c.g * k, c.b * k, c.a};
 }
+
+// Lighten towards white, keeping alpha.
+inline Color tint(const Color& c, float amount) {
+    const float k = saturate(amount);
+    return {c.r + (1.0f - c.r) * k, c.g + (1.0f - c.g) * k, c.b + (1.0f - c.b) * k, c.a};
+}
+
+// Shift hue only -- for crop variants and clothing runs.
+inline Color shiftHue(const Color& c, float degrees) {
+    Hsv hsv = toHsv(c);
+    hsv.h = repeatf(hsv.h + degrees / 360.0f, 1.0f);
+    return fromHsv(hsv, c.a);
+}
+
+// Small per-instance variation from an explicit signed amount in -1..1.
+// Without this every house of a given type is identical and a city of four
+// hundred of them looks like a spreadsheet.
+inline Color jitterBy(const Color& c, float signedUnit, float amount = 0.06f) {
+    const float d = signedUnit * amount;
+    Hsv hsv = toHsv(c);
+    hsv.h = repeatf(hsv.h + d * 0.35f, 1.0f);
+    hsv.s = saturate(hsv.s + d * 0.5f);
+    hsv.v = saturate(hsv.v + d);
+    return fromHsv(hsv, c.a);
+}
+
+// Small per-instance variation drawn from a stream. Equivalent to jitterBy
+// with a bell-distributed amount.
+inline Color jitter(const Color& c, Rng& rng, float amount = 0.06f) {
+    return jitterBy(c, rng.bell(), amount);
+}
+
+// ---- terrain and ground ----
+inline constexpr Color GrassLow     = hex("5E8C4A");
+inline constexpr Color GrassHigh    = hex("76A157");
+inline constexpr Color GrassDry     = hex("A3A357");
+inline constexpr Color Soil         = hex("6B4F3A");
+inline constexpr Color SoilRich     = hex("4F3A2A");
+inline constexpr Color Sand         = hex("D8C9A3");
+inline constexpr Color Rock         = hex("8A8A93");
+inline constexpr Color RockDark     = hex("64646E");
+inline constexpr Color Snow         = hex("EEF2F6");
+inline constexpr Color RiverBed     = hex("5A6B5A");
+inline constexpr Color WaterShallow = hex("5CAFB8");
+inline constexpr Color WaterDeep    = hex("123A5C");
+
+// ---- plants ----
+inline constexpr Color TrunkBrown   = hex("5A3F2B");
+inline constexpr Color TrunkPale    = hex("7C6244");
+inline constexpr Color LeafSpring   = hex("4F9A3A");
+inline constexpr Color LeafSummer   = hex("3F7F2E");
+inline constexpr Color LeafAutumn   = hex("C8712A");
+inline constexpr Color LeafPine     = hex("2C5B38");
+inline constexpr Color BushGreen    = hex("57853F");
+inline constexpr Color FlowerPink   = hex("D9789B");
+inline constexpr Color FlowerYellow = hex("E8C54A");
+
+// ---- built environment ----
+inline constexpr Color Asphalt      = hex("3E4044");
+inline constexpr Color AsphaltWorn  = hex("4A4D52");
+inline constexpr Color RoadMarking  = hex("E4E2D6");
+inline constexpr Color Pavement     = hex("9A9A94");
+inline constexpr Color Concrete     = hex("B6B4AC");
+inline constexpr Color ConcreteDark = hex("8C8A82");
+inline constexpr Color BrickRed     = hex("9E5240");
+inline constexpr Color BrickPale    = hex("C08A6E");
+inline constexpr Color Plaster      = hex("E0D7C4");
+inline constexpr Color Timber       = hex("8B6A45");
+inline constexpr Color RoofSlate    = hex("474B55");
+inline constexpr Color RoofTile     = hex("9B4F3C");
+inline constexpr Color RoofThatch   = hex("C2A765");
+inline constexpr Color GlassDay     = hex("7FA9C4");
+inline constexpr Color GlassNight   = hex("F2D98A");
+inline constexpr Color MetalSteel   = hex("A7ADB5");
+inline constexpr Color MetalRust    = hex("8A5A3C");
+
+// ---- agents ----
+inline constexpr Color CarBodies[] = {
+    hex("C23B3B"), hex("2F6FB5"), hex("E0E0E0"), hex("2E2E33"),
+    hex("6FA83F"), hex("E8B23A"), hex("7A4FA8"), hex("3FA89B"),
+    hex("B5B8BE"), hex("8C3F5A")
+};
+inline constexpr Color ClothingTops[] = {
+    hex("C2452F"), hex("2F5FA8"), hex("4F8C3F"), hex("D9A23A"),
+    hex("7A4F9E"), hex("3F9E96"), hex("B5604F"), hex("40455C")
+};
+inline constexpr Color ClothingLegs[] = {
+    hex("3A4252"), hex("2E3038"), hex("5A4A3A"), hex("46506B"), hex("6B6256")
+};
+inline constexpr Color SkinTones[] = {
+    hex("F0C8A0"), hex("D9A87C"), hex("B07B4F"), hex("8A5A36"),
+    hex("5E3A22"), hex("3E2617"), hex("FAD9BC")
+};
+inline constexpr Color HairTones[] = {
+    hex("2B2119"), hex("4A3524"), hex("7A5230"), hex("B8893F"),
+    hex("D9C48A"), hex("8C8C8C"), hex("E2E2E2"), hex("7A3B2B")
+};
+
+// ---- UI chrome ----
+inline constexpr Color UiPanel       = hex("12161C");
+inline constexpr Color UiPanelRaised = hex("1B212A");
+inline constexpr Color UiPanelEdge   = hex("2E3742");
+inline constexpr Color UiText        = hex("E8EEF4");
+inline constexpr Color UiTextDim     = hex("9AA7B4");
+inline constexpr Color UiAccent      = hex("46B0E0");
+inline constexpr Color UiAccentWarm  = hex("E0A046");
+inline constexpr Color UiPositive    = hex("5BC27A");
+inline constexpr Color UiWarning     = hex("E0B33A");
+inline constexpr Color UiDanger      = hex("E05A4A");
+inline constexpr Color UiFocusRing   = hex("FFD24A");
 
 } // namespace palette
 } // namespace cityscape

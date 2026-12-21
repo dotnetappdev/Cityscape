@@ -1,4 +1,5 @@
 #include "world/terrain_renderer.h"
+#include "mesh/nature.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,7 +36,7 @@ Color TerrainRenderer::terrainColor(TerrainType type, float variation) {
         default:                        base = palette::hex("6E9B52"); break;
     }
     // variation is 0..1; centre it so tiles go both lighter and darker.
-    return palette::jitter(base, spread, variation * 2.0f - 1.0f);
+    return palette::jitterBy(base, variation * 2.0f - 1.0f, spread);
 }
 
 void TerrainRenderer::build(const WorldGrid& grid) {
@@ -81,6 +82,7 @@ void TerrainRenderer::refresh(const WorldGrid& grid) {
 
 void TerrainRenderer::buildChunk(const WorldGrid& grid, int cx, int cz, Chunk& chunk) {
     groundBuilder_.clear();
+    sceneryBuilder_.clear();
     waterBuilder_.clear();
 
     const int x0 = cx * kChunkSize;
@@ -115,6 +117,8 @@ void TerrainRenderer::buildChunk(const WorldGrid& grid, int cx, int cz, Chunk& c
                 groundBuilder_.addTriangle(p01, p11, p10, color);
             }
 
+            scatterScenery(grid, x, z, tile);
+
             if (tile.isWater()) {
                 const float surface = grid.getWaterLevel(x, z);
                 // Alpha carries depth for the water shader to tint with.
@@ -130,11 +134,60 @@ void TerrainRenderer::buildChunk(const WorldGrid& grid, int cx, int cz, Chunk& c
     }
 
     groundBuilder_.toMesh(chunk.ground);
+    sceneryBuilder_.toMesh(chunk.scenery);
     waterBuilder_.toMesh(chunk.water);
+}
+
+void TerrainRenderer::scatterScenery(const WorldGrid& grid, int x, int z, const Tile& tile) {
+    if (tile.isWater() || tile.isOccupied()) return;
+    if (sceneryDensity_ <= 0.0f) return;
+
+    // One stream per tile, seeded from the coordinates, so the same map always
+    // grows the same forest no matter which chunk is rebuilt or when.
+    Rng rng(int32_t(uint32_t(x) * 73856093u ^ uint32_t(z) * 19349663u));
+
+    const float density = float(tile.treeDensity) / 255.0f * sceneryDensity_;
+    if (density > 0.01f && rng.chance(density)) {
+        const float ox = float(x) + rng.range(0.18f, 0.82f);
+        const float oz = float(z) + rng.range(0.18f, 0.82f);
+        const TreeKind kind =
+            nature::kindForTile(tile.terrain, tile.height, heightScale_, rng);
+
+        sceneryBuilder_.pushMatrix();
+        sceneryBuilder_.translate(ox, grid.sampleHeight(ox, oz), oz);
+        sceneryBuilder_.rotateY(rng.range(0.0f, 360.0f));
+        // Slight scale variation so a stand of one species still has a varied
+        // skyline rather than looking stamped.
+        sceneryBuilder_.scale(rng.range(0.82f, 1.18f));
+        nature::buildTree(sceneryBuilder_, kind, rng.nextUInt() & 0x7FFFFFFF, season_);
+        sceneryBuilder_.popMatrix();
+    }
+
+    // Loose dressing: boulders on bare rock, wildflowers across the meadows.
+    if (tile.terrain == TerrainType::Rock && rng.chance(0.10f * sceneryDensity_)) {
+        const float ox = float(x) + rng.range(0.25f, 0.75f);
+        const float oz = float(z) + rng.range(0.25f, 0.75f);
+        sceneryBuilder_.pushMatrix();
+        sceneryBuilder_.translate(ox, grid.sampleHeight(ox, oz), oz);
+        sceneryBuilder_.rotateY(rng.range(0.0f, 360.0f));
+        nature::buildRock(sceneryBuilder_, rng.nextUInt() & 0x7FFFFFFF, rng.range(0.7f, 1.6f));
+        sceneryBuilder_.popMatrix();
+    } else if (tile.terrain == TerrainType::Meadow && rng.chance(0.14f * sceneryDensity_)) {
+        const float ox = float(x) + rng.range(0.25f, 0.75f);
+        const float oz = float(z) + rng.range(0.25f, 0.75f);
+        sceneryBuilder_.pushMatrix();
+        sceneryBuilder_.translate(ox, grid.sampleHeight(ox, oz), oz);
+        nature::buildFlowerPatch(sceneryBuilder_, rng.nextUInt() & 0x7FFFFFFF);
+        sceneryBuilder_.popMatrix();
+    }
 }
 
 void TerrainRenderer::drawGround() const {
     for (const Chunk& c : chunks_) c.ground.draw();
+}
+
+void TerrainRenderer::drawScenery() const {
+    for (const Chunk& c : chunks_) c.scenery.draw();
 }
 
 void TerrainRenderer::drawWater() const {
