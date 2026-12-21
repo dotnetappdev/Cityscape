@@ -1439,6 +1439,7 @@ void buildPlaceables() {
     {
         BuildingDef d;
         d.id            = "terrain_raise";
+        d.terrainOp     = BuildingDef::TerrainOp::Raise;
         d.displayName   = "Raise ground";
         d.category      = BuildCategory::Terraform;
         d.cost          = 12;
@@ -1455,6 +1456,7 @@ void buildPlaceables() {
     {
         BuildingDef d;
         d.id            = "terrain_lower";
+        d.terrainOp     = BuildingDef::TerrainOp::Lower;
         d.displayName   = "Lower ground";
         d.category      = BuildCategory::Terraform;
         d.cost          = 12;
@@ -1471,6 +1473,7 @@ void buildPlaceables() {
     {
         BuildingDef d;
         d.id            = "terrain_level";
+        d.terrainOp     = BuildingDef::TerrainOp::Level;
         d.displayName   = "Level ground";
         d.category      = BuildCategory::Terraform;
         d.cost          = 18;

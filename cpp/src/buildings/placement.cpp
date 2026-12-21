@@ -16,6 +16,18 @@ const Color kInvalid {1.00f, 0.35f, 0.30f, 0.55f};
 
 // The tiles a drag from `a` to `b` covers. Roads are laid in straight runs
 // with one elbow, which is what a player expects from a click-drag.
+// Every tile in the box between two corners. Bulldozing works over an area,
+// not along a line, so it does not share the road tool's elbow path.
+void rectangle(Coord a, Coord b, std::vector<Coord>& out) {
+    out.clear();
+    const int x0 = std::min(a.x, b.x), x1 = std::max(a.x, b.x);
+    const int z0 = std::min(a.z, b.z), z1 = std::max(a.z, b.z);
+    // A stray drag across the whole map should not stall the frame.
+    if ((x1 - x0 + 1) * (z1 - z0 + 1) > 4096) { out.assign(1, b); return; }
+    for (int z = z0; z <= z1; ++z)
+        for (int x = x0; x <= x1; ++x) out.push_back({x, z});
+}
+
 void elbowPath(Coord a, Coord b, std::vector<Coord>& out) {
     out.clear();
     const int dx = std::abs(b.x - a.x);
@@ -86,6 +98,34 @@ void PlacementController::update(const InputState& input, const Camera& camera,
 
     if (input.pressed(Key::R)) rotate();
 
+    // ---- terraforming: hold and sculpt ----
+    if (tool_->terrainOp != BuildingDef::TerrainOp::None) {
+        const char* verb = tool_->terrainOp == BuildingDef::TerrainOp::Raise  ? "RAISE"
+                           : tool_->terrainOp == BuildingDef::TerrainOp::Lower ? "LOWER"
+                                                                               : "LEVEL";
+        char buffer[128];
+        std::snprintf(buffer, sizeof buffer, "%s  -  HOLD TO SCULPT  -  $%d/SEC",
+                      verb, tool_->cost);
+        status_ = buffer;
+
+        // Held down rather than clicked: sculpting a hill is a continuous
+        // action, and one click per bump would be unusable.
+        if (input.down(MouseButton::Left) && hover_.valid &&
+            int64_t(tool_->cost) <= city.funds) {
+            if (applyTerrainBrush(grid, hover_.tile, tool_->terrainOp, 0.085f)) {
+                city.funds -= tool_->cost;
+                // Roads sit on the heightmap and buildings level the ground
+                // they stand on, so both have to be told the ground moved.
+                roads.refresh(grid);
+                registry.refresh(grid);
+                terrain.markAllDirty();
+                terrain.refresh(grid);
+            }
+        }
+        rebuildGhost(grid, roads, registry, city);
+        return;
+    }
+
     // ---- roads and zones: click and drag ----
     if (tool_->isRoadTool || tool_->isZoneTool) {
         if (input.pressed(MouseButton::Left)) {
@@ -127,15 +167,26 @@ void PlacementController::update(const InputState& input, const Camera& camera,
 
     // ---- demolition ----
     if (tool_->category == BuildCategory::Demolish) {
-        status_ = "DEMOLISH";
         if (input.pressed(MouseButton::Left)) {
-            if (registry.demolish(grid, hover_.tile)) {
-                registry.refresh(grid);
-            } else if (roads.remove(grid, hover_.tile)) {
-                roads.refresh(grid);
+            dragging_  = true;
+            dragStart_ = hover_.tile;
+        }
+        if (dragging_) rectangle(dragStart_, hover_.tile, dragTiles_);
+        else           dragTiles_.assign(1, hover_.tile);
+
+        char buffer[96];
+        std::snprintf(buffer, sizeof buffer, "BULLDOZE  -  %d TILES  -  CLEARS ZONING",
+                      int(dragTiles_.size()));
+        status_ = buffer;
+
+        if (dragging_ && input.released(MouseButton::Left)) {
+            bool any = false;
+            for (const Coord& c : dragTiles_) any |= bulldoze(grid, roads, registry, c);
+            dragging_ = false;
+            if (any) {
+                terrain.markAllDirty();
+                terrain.refresh(grid);
             }
-            terrain.markDirty(grid, hover_.tile);
-            terrain.refresh(grid);
         }
         rebuildGhost(grid, roads, registry, city);
         return;
@@ -160,6 +211,112 @@ void PlacementController::update(const InputState& input, const Camera& camera,
     }
 
     rebuildGhost(grid, roads, registry, city);
+}
+
+
+bool PlacementController::applyTerrainBrush(WorldGrid& grid, Coord centre,
+                                            BuildingDef::TerrainOp op, float strength) {
+    if (!grid.inBounds(centre)) return false;
+
+    const int   r  = int(std::ceil(brushRadius_)) + 1;
+    const float cx = float(centre.x) + 0.5f;
+    const float cz = float(centre.z) + 0.5f;
+
+    // Levelling works towards whatever is under the middle of the brush, so
+    // dragging across a slope cuts a terrace rather than a staircase.
+    float target = 0.0f;
+    if (op == BuildingDef::TerrainOp::Level) target = grid.at(centre).height;
+
+    bool moved = false;
+
+    // Corners, not tiles: the heightmap is cornered, and editing tiles would
+    // tear the ground apart along their shared edges.
+    for (int z = centre.z - r; z <= centre.z + r + 1; ++z) {
+        for (int x = centre.x - r; x <= centre.x + r + 1; ++x) {
+            if (x < 0 || z < 0 || x > grid.width() || z > grid.depth()) continue;
+
+            const float dx = float(x) - cx, dz = float(z) - cz;
+            const float d  = std::sqrt(dx * dx + dz * dz);
+            if (d > brushRadius_) continue;
+
+            // Smooth falloff, so a brush leaves a hill rather than a plateau
+            // with a cliff round it.
+            const float t    = 1.0f - d / brushRadius_;
+            const float fall = t * t * (3.0f - 2.0f * t);
+
+            const float before = grid.getCorner(x, z);
+            float after = before;
+            switch (op) {
+                case BuildingDef::TerrainOp::Raise: after = before + strength * fall; break;
+                case BuildingDef::TerrainOp::Lower: after = before - strength * fall; break;
+                case BuildingDef::TerrainOp::Level:
+                    after = lerpf(before, target, fall * 0.5f);
+                    break;
+                case BuildingDef::TerrainOp::Smooth: {
+                    const float mean = (grid.getCorner(x - 1, z) + grid.getCorner(x + 1, z) +
+                                        grid.getCorner(x, z - 1) + grid.getCorner(x, z + 1)) *
+                                       0.25f;
+                    after = lerpf(before, mean, fall * 0.5f);
+                    break;
+                }
+                default: break;
+            }
+
+            after = clampf(after, -6.0f, 34.0f);
+            if (std::fabs(after - before) < 1e-5f) continue;
+            grid.setCorner(x, z, after);
+            moved = true;
+        }
+    }
+
+    if (!moved) return false;
+
+    // Tiles follow their corners, and anything that ends up under the sea
+    // floods. That is what makes digging a valley fill it with water.
+    for (int z = centre.z - r - 1; z <= centre.z + r + 1; ++z) {
+        for (int x = centre.x - r - 1; x <= centre.x + r + 1; ++x) {
+            if (!grid.inBounds(x, z)) continue;
+            Tile& t = grid.at(x, z);
+
+            const float mean = (grid.getCorner(x, z) + grid.getCorner(x + 1, z) +
+                                grid.getCorner(x, z + 1) + grid.getCorner(x + 1, z + 1)) *
+                               0.25f;
+            t.height = mean;
+
+            const bool wasRiver = (t.flags & TF_River) != 0;
+            if (mean < WorldGrid::kSeaLevel && !t.hasRoad() && !t.isOccupied()) {
+                t.flags |= TF_Water;
+                grid.setWaterLevel(x, z, WorldGrid::kSeaLevel);
+                t.terrain = mean < WorldGrid::kSeaLevel - 1.2f ? TerrainType::DeepWater
+                                                               : TerrainType::ShallowWater;
+                t.zone = ZoneType::None;
+            } else if (!wasRiver && (t.flags & TF_Water) != 0 &&
+                       mean >= WorldGrid::kSeaLevel) {
+                // Raised back out of the water: dry land again.
+                t.flags &= uint16_t(~TF_Water);
+                grid.setWaterLevel(x, z, mean);
+                t.terrain = mean < WorldGrid::kSeaLevel + 0.35f ? TerrainType::Beach
+                                                                : TerrainType::Grass;
+            }
+        }
+    }
+    return true;
+}
+
+bool PlacementController::bulldoze(WorldGrid& grid, RoadNetwork& roads,
+                                   BuildingRegistry& registry, Coord c) {
+    if (!grid.inBounds(c)) return false;
+    bool did = false;
+
+    if (registry.demolish(grid, c)) { registry.refresh(grid); did = true; }
+    if (roads.remove(grid, c))      { roads.refresh(grid);    did = true; }
+
+    // Clearing a tile clears what it was set aside for too, so a bulldozed
+    // area can be zoned for something else straight away.
+    Tile& t = grid.at(c);
+    if (t.zone != ZoneType::None) { t.zone = ZoneType::None; did = true; }
+    if (t.treeDensity > 0)        { t.treeDensity = 0;       did = true; }
+    return did;
 }
 
 void PlacementController::rebuildGhost(const WorldGrid& grid, const RoadNetwork& roads,

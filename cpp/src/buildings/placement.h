@@ -45,10 +45,18 @@ public:
     Color       ghostTint() const { return ghostTint_; }
     bool        hasGhost() const { return !ghostMesh_.empty(); }
 
+    // Pushes the heightmap around under the brush. Public because the map
+    // tools and the render tests sculpt without going through the mouse.
+    bool applyTerrainBrush(WorldGrid& grid, Coord centre, BuildingDef::TerrainOp op,
+                           float strength);
+    void setBrushRadius(float r) { brushRadius_ = r; }
+
 private:
     void rebuildGhost(const WorldGrid& grid, const RoadNetwork& roads,
                       const BuildingRegistry& registry, const CityState& city);
     void applyRoadDrag(WorldGrid& grid, RoadNetwork& roads, CityState& city);
+    // Clears whatever is on a tile: building, road, zoning and scenery.
+    bool bulldoze(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& registry, Coord c);
 
     const BuildingDef* tool_ = nullptr;
     int rotation_ = 0;
@@ -63,6 +71,8 @@ private:
     MeshBuilder ghostBuilder_;
     Mesh        ghostMesh_;
     std::vector<Coord> dragTiles_;
+    // How wide the terraforming brush is, in tiles.
+    float brushRadius_ = 2.6f;
 };
 
 } // namespace cityscape

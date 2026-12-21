@@ -92,6 +92,11 @@ struct BuildingDef {
     bool  isZoneTool             = false;
     bool  isRoadTool             = false;
 
+    // Terraforming. These tools do not place anything: they push the
+    // heightmap around under a brush for as long as the button is held.
+    enum class TerrainOp : uint8_t { None = 0, Raise, Lower, Level, Smooth };
+    TerrainOp terrainOp = TerrainOp::None;
+
     // Grown by the simulation when demand allows, rather than placed by the
     // player. These never appear in the toolbar or the radial picker.
     bool     isGrowable = false;

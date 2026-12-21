@@ -98,6 +98,7 @@ int main(int argc, char** argv) {
     int forcedMouseX = -1, forcedMouseY = -1;
     bool demoTown = false;
     bool roadMap = false;
+    Coord sculptAt = Coord::invalid();
     // Bit 0 ground, 1 roads, 2 buildings, 3 scenery, 4 water, 5 agents, 6 UI.
     int layers = 0x7F;   // bit 5 agents, bit 6 interface
 
@@ -122,6 +123,10 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--showcase") && i + 1 < argc) showcaseName = argv[++i];
         else if (!std::strcmp(a, "--town")) demoTown = true;
         else if (!std::strcmp(a, "--roadmap")) roadMap = true;
+        else if (!std::strcmp(a, "--sculpt") && i + 2 < argc) {
+            sculptAt = Coord{std::atoi(argv[i + 1]), std::atoi(argv[i + 2])};
+            i += 2;
+        }
         else if (!std::strcmp(a, "--tool") && i + 1 < argc) forcedTool = argv[++i];
         else if (!std::strcmp(a, "--simtest") && i + 1 < argc) simTestDays = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--warmup")  && i + 1 < argc) warmupDays  = std::atoi(argv[++i]);
@@ -311,6 +316,7 @@ int main(int argc, char** argv) {
     Hud hud;
 
     PlacementController placement;
+
     // Which definition is in hand within each category, so switching category
     // and coming back keeps the tool the player last used there.
     std::vector<int> toolIndex(size_t(BuildCategory::Count), 0);
@@ -339,6 +345,23 @@ int main(int argc, char** argv) {
     terrainView.setHeightScale(terrainSettings.heightScale);
     terrainView.setSeason(0.35f);
     terrainView.setSceneryDensity(sceneryDensity);
+    // A scripted sculpt, so the terrain tools can be checked without a mouse:
+    // a hill on the spot given and a hollow a little to the east of it.
+    if (sculptAt.valid()) {
+        placement.setBrushRadius(4.5f);
+        for (int i = 0; i < 26; ++i)
+            placement.applyTerrainBrush(*grid, sculptAt, BuildingDef::TerrainOp::Raise, 0.12f);
+        placement.setBrushRadius(3.2f);
+        for (int i = 0; i < 22; ++i)
+            placement.applyTerrainBrush(*grid, {sculptAt.x + 11, sculptAt.z + 2},
+                                        BuildingDef::TerrainOp::Lower, 0.12f);
+        placement.setBrushRadius(2.6f);
+        roads.refresh(*grid);
+        registry.refresh(*grid);
+        std::printf("sculpt   : hill at (%d,%d), hollow at (%d,%d)\n",
+                    sculptAt.x, sculptAt.z, sculptAt.x + 11, sculptAt.z + 2);
+    }
+
     terrainView.build(*grid);
 
     Camera camera;
