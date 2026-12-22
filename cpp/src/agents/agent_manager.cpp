@@ -22,6 +22,7 @@ float shortestTurn(float from, float to) {
 void AgentManager::initialise(const WorldGrid& grid, const RoadNetwork& roads, int32_t seed) {
     rng_.reseed(seed);
     pathfinder_.initialise(grid.width(), grid.depth());
+    traffic_.initialise(grid, seed ^ 0x7CA2);
     agents_.clear();
     templates_.clear();
 
@@ -35,7 +36,7 @@ void AgentManager::initialise(const WorldGrid& grid, const RoadNetwork& roads, i
     };
 
     for (int k = 0; k < int(VehicleKind::Count); ++k)
-        for (int v = 0; v < 3; ++v)
+        for (int v = 0; v < Traffic::kVariants; ++v)
             addTemplate([&](MeshBuilder& mb) {
                 vehiclemesh::build(mb, VehicleKind(k), 3000 + k * 131 + v * 17);
             });
@@ -54,6 +55,12 @@ void AgentManager::initialise(const WorldGrid& grid, const RoadNetwork& roads, i
     builder.addBox({0.075f, 0.13f, 0.0f}, {0.052f, 0.02f, 0.072f}, palette::hex("D8574A"));
     builder.popSurface();
     bagTemplate_ = {builder.vertices(), builder.indices()};
+    const Color lens[] = {palette::hex("FF4030"), palette::hex("FFB52E"), palette::hex("38E07A")};
+    for (int i = 0; i < 3; ++i) {
+        builder.clear();
+        builder.addPanel({0.0f, 0.565f - 0.065f * float(i), 0.166f}, 0.05f, 0.05f, lens[i].withAlpha(0.0f));
+        lampTemplates_[i] = {builder.vertices(), builder.indices()};
+    }
 
     // Index the tiles agents can start from.
     drivable_.clear();
@@ -140,11 +147,9 @@ void AgentManager::addCrews(const RoadNetwork& roads) {
     for (const Responder& r : emergencies_->responders()) {
         const VehicleKind kind = r.kind == Trouble::Crime ? VehicleKind::PoliceCar
                                : r.kind == Trouble::Fire  ? VehicleKind::FireEngine : VehicleKind::Ambulance;
-        Agent lamp;
-        lamp.position = r.position; lamp.heading = r.heading; lamp.templateIndex = int(kind) * 3;
-        appendTransformed(templates_[size_t(int(kind) * 3)],
+        appendTransformed(templates_[size_t(int(kind) * Traffic::kVariants)],
                           Mat4::translation(r.position) * Mat4::rotationY(r.heading * kDeg2Rad));
-        addBeam(roads, lamp);
+        addBeam(roads, r.position, r.heading, vehiclemesh::length(kind));
         if (r.state != Responder::State::Working) continue;
         const Incident* call = nullptr;
         for (const Incident& i : emergencies_->incidents()) if (i.id == r.incident) call = &i;
@@ -252,27 +257,6 @@ bool AgentManager::runErrand(const RoadNetwork& roads, Agent& agent, float dt) {
     return true;
 }
 
-AgentManager::Agent AgentManager::makeVehicle() {
-    Agent a;
-    a.onFoot = false;
-    // Service vehicles and buses are rarer than ordinary traffic.
-    const float roll = rng_.nextFloat();
-    VehicleKind kind = VehicleKind::Car;
-    // Police on patrol; engines and ambulances only come out to calls.
-    if      (roll > 0.97f) kind = VehicleKind::PoliceCar;
-    else if (roll > 0.90f) kind = VehicleKind::Bus;
-    else if (roll > 0.78f) kind = VehicleKind::Truck;
-    else if (roll > 0.70f) kind = VehicleKind::Taxi;
-    else if (roll > 0.60f) kind = VehicleKind::Van;
-    else if (roll > 0.52f) kind = VehicleKind::Pickup;
-    else if (roll > 0.48f) kind = VehicleKind::Tractor;
-
-    a.templateIndex = int(kind) * 3 + rng_.range(0, 3);
-    a.speed      = rng_.range(2.4f, 4.2f);
-    a.laneOffset = kVehicleLane;
-    return a;
-}
-
 AgentManager::Agent AgentManager::makePedestrian() {
     Agent a;
     a.onFoot = true;
@@ -284,7 +268,9 @@ AgentManager::Agent AgentManager::makePedestrian() {
     return a;
 }
 
-void AgentManager::follow(const WorldGrid& grid, const RoadNetwork& roads, int people) {
+void AgentManager::follow(const WorldGrid& grid, const RoadNetwork& roads, const TrafficPlan& plan) {
+    traffic_.follow(grid, roads, plan);
+    const int people = plan.people;
     // The streets may have changed: index them again, and anyone whose way is
     // gone thinks of somewhere else to go.
     drivable_.clear();
@@ -300,16 +286,12 @@ void AgentManager::follow(const WorldGrid& grid, const RoadNetwork& roads, int p
             if (!roads.hasRoad(c)) { a.path.clear(); a.pathIndex = 0; a.errand = Agent::Errand::None; break; }
 
     // As busy as the city is big, up to what the streets can hold.
-    vehicleCount_    = std::min({200, roads.tileCount() / 8, people / 3});
     pedestrianCount_ = std::min({420, roads.tileCount() / 3, people});
-    int cars = 0, walkers = 0;
+    int walkers = 0;
     std::vector<Agent> keep;
-    keep.reserve(size_t(vehicleCount_ + pedestrianCount_));
-    for (Agent& a : agents_) {
-        int& n = a.onFoot ? walkers : cars;
-        if (n < (a.onFoot ? pedestrianCount_ : vehicleCount_)) { ++n; keep.push_back(std::move(a)); }
-    }
-    while (cars++ < vehicleCount_) keep.push_back(makeVehicle());
+    keep.reserve(size_t(pedestrianCount_));
+    for (Agent& a : agents_)
+        if (walkers < pedestrianCount_) { ++walkers; keep.push_back(std::move(a)); }
     while (walkers++ < pedestrianCount_) keep.push_back(makePedestrian());
     agents_ = std::move(keep);
 }
@@ -322,14 +304,17 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
     indices_.clear();
     clock_ += dt;
 
-    // Who is on which tile, so each driver only checks the cars near it.
-    byTile_.clear();
-    for (size_t i = 0; i < agents_.size(); ++i) {
-        const Agent& a = agents_[i];
-        if (a.onFoot || a.path.empty()) continue;
-        byTile_[tileKey(int(std::floor(a.position.x)), int(std::floor(a.position.z)))]
-            .push_back(int(i));
-    }
+    traffic_.update(roads, dt);
+    traffic_.each(roads, [&](VehicleKind kind, int variant, const Vec3& at, float heading, float pitch, float size, bool leads) {
+        const Mat4 t = Mat4::translation(at) * Mat4::rotationY(heading * kDeg2Rad) * Mat4::rotationX(-pitch * kDeg2Rad) *
+                       Mat4::scaling({size, size, size});
+        appendTransformed(templates_[size_t(int(kind) * Traffic::kVariants + variant)], t);
+        if (leads) addBeam(roads, at, heading, vehiclemesh::length(kind));
+    });
+    // The lamps that are lit on the traffic lights.
+    traffic_.eachLamp(roads, [&](const Vec3& at, float facing, int which) {
+        appendTransformed(lampTemplates_[which], Mat4::translation(at) * Mat4::rotationY(facing * kDeg2Rad));
+    });
 
     inside_ = 0;
     for (Agent& agent : agents_) {
@@ -382,14 +367,7 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
             continue;
         }
 
-        float pace = agent.speed;
-        if (!agent.onFoot) {
-            const bool held = mustWait(roads, agent, current, next, forward);
-            agent.waiting = held ? agent.waiting + dt : 0.0f;
-            // Patience runs out eventually, so a ring of queues cannot lock
-            // the town up for good.
-            if (held && agent.waiting < 12.0f) pace = 0.0f;
-        }
+        const float pace = agent.speed;
         const Vec3 step = toTarget / distance * std::min(distance, pace * dt);
         flat += step;
 
@@ -425,7 +403,6 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
         }
 
         appendTransformed(templates_[size_t(agent.templateIndex)], transform);
-        if (!agent.onFoot) addBeam(roads, agent);
         if (agent.bag > 0.0f) appendTransformed(bagTemplate_, transform);
     }
 
@@ -435,17 +412,17 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
     refreshTimer_ += dt;
 }
 
-void AgentManager::addBeam(const RoadNetwork& roads, const Agent& agent) {
-    const float a = agent.heading * kDeg2Rad;
+void AgentManager::addBeam(const RoadNetwork& roads, const Vec3& position, float heading, float length) {
+    const float a = heading * kDeg2Rad;
     const Vec3 ahead{std::sin(a), 0.0f, std::cos(a)}, side{ahead.z, 0.0f, -ahead.x};
-    const float nose = vehiclemesh::length(VehicleKind(agent.templateIndex / 3)) * 0.5f;
+    const float nose = length * 0.5f;
     const uint32_t base = uint32_t(beamVertices_.size());
     // Three rows of three: bright down the middle, nothing at the edges.
     for (int r = 0; r < 3; ++r)
         for (int c = -1; c <= 1; ++c) {
             const float along = nose + (r == 0 ? 0.02f : r == 1 ? 0.45f : 1.5f);
             const float wide = r == 0 ? 0.16f : r == 1 ? 0.3f : 0.5f;
-            Vec3 p = agent.position + ahead * along + side * (wide * float(c));
+            Vec3 p = position + ahead * along + side * (wide * float(c));
             p.y = roads.surfaceYAt(p.x, p.z) + 0.02f;
             Vertex v;
             v.position = p;
@@ -459,46 +436,6 @@ void AgentManager::addBeam(const RoadNetwork& roads, const Agent& agent) {
             const uint32_t i = base + r * 3 + c;
             for (uint32_t k : {0u, 3u, 4u, 0u, 4u, 1u}) beamIndices_.push_back(i + k);
         }
-}
-
-bool AgentManager::mustWait(const RoadNetwork& roads, const Agent& agent, Coord current,
-                            Coord next, const Vec3& forward) const {
-    const float mine = vehiclemesh::length(VehicleKind(agent.templateIndex / 3));
-
-    // Red light: hold at the line, but never stop once past it.
-    if (roads.isSignalised(next) && !roads.isSignalised(current)) {
-        const Vec3 centre{float(next.x) + 0.5f, 0.0f, float(next.z) + 0.5f};
-        const float toCentre = (centre.x - agent.position.x) * forward.x +
-                               (centre.z - agent.position.z) * forward.z;
-        const float line = 0.58f + mine * 0.5f;
-        const float phase = std::fmod(clock_ + float((next.x * 7 + next.z * 13) % 10), 10.0f);
-        const bool northSouth = std::fabs(forward.z) > std::fabs(forward.x);
-        const bool green = northSouth ? phase < 4.4f : (phase >= 5.0f && phase < 9.4f);
-        if (!green && toCentre > line - 0.12f && toCentre < line + 0.14f) return true;
-    }
-
-    // The car in front.
-    const int tx = int(std::floor(agent.position.x)), tz = int(std::floor(agent.position.z));
-    for (int dz = -2; dz <= 2; ++dz)
-        for (int dx = -2; dx <= 2; ++dx) {
-            const auto it = byTile_.find(tileKey(tx + dx, tz + dz));
-            if (it == byTile_.end()) continue;
-            for (int i : it->second) {
-                const Agent& other = agents_[size_t(i)];
-                if (&other == &agent) continue;
-                const float ox = other.position.x - agent.position.x;
-                const float oz = other.position.z - agent.position.z;
-                const float ahead = ox * forward.x + oz * forward.z;
-                const float aside = std::fabs(ox * forward.z - oz * forward.x);
-                if (ahead <= 0.01f || aside > 0.2f) continue;
-                // Only traffic going our way; crossing traffic is the lights' job.
-                const float h = other.heading * kDeg2Rad;
-                if (std::sin(h) * forward.x + std::cos(h) * forward.z < 0.3f) continue;
-                const float theirs = vehiclemesh::length(VehicleKind(other.templateIndex / 3));
-                if (ahead < (mine + theirs) * 0.5f + 0.14f) return true;
-            }
-        }
-    return false;
 }
 
 void AgentManager::appendTransformed(const Template& tpl, const Mat4& transform) {

@@ -590,15 +590,9 @@ void RoadNetwork::addTrafficSignal(const Vec3& pos, float facing) {
     builder_.addBox({0.0f, 0.56f, 0.05f}, {0.03f, 0.03f, 0.12f}, pole);
     builder_.addBox({0.0f, 0.5f, 0.13f}, {0.075f, 0.2f, 0.06f}, pole);
 
-    // Three lamps. Alpha below one is the emissive mask, so these keep their
-    // colour after dark instead of going out with everything else.
-    const float lamp = 0.045f;
-    Color red   = palette::hex("E04A3A"); red.a   = 0.25f;
-    Color amber = palette::hex("E8A93A"); amber.a = 0.8f;
-    Color green = palette::hex("46C66A"); green.a = 0.8f;
-    builder_.addPanel({0.0f, 0.565f, 0.163f}, lamp, lamp, red);
-    builder_.addPanel({0.0f, 0.5f,   0.163f}, lamp, lamp, amber);
-    builder_.addPanel({0.0f, 0.435f, 0.163f}, lamp, lamp, green);
+    // The lenses, unlit: whichever is showing is drawn over the top.
+    for (float y : {0.565f, 0.5f, 0.435f})
+        builder_.addPanel({0.0f, y, 0.163f}, 0.045f, 0.045f, palette::hex("24282C"));
 
     builder_.popMatrix();
 }
@@ -617,6 +611,17 @@ bool RoadNetwork::lampAt(Coord c, Vec3& base, float& facing) const {
     base = tileCentre(c, 0.0f) + (alongX ? Vec3{0.0f, 0.0f, out} : Vec3{out, 0.0f, 0.0f});
     base.y = surfaceYAt(base.x, base.z);
     facing = alongX ? (side > 0.0f ? 180.0f : 0.0f) : (side > 0.0f ? 270.0f : 90.0f);
+    return true;
+}
+
+bool RoadNetwork::signalAt(Coord c, int d, Vec3& base, float& facing) const {
+    if (!isSignalised(c) || (maskAt(c) & (1u << d)) == 0) return false;
+    const Coord step = gridmath::kNeighbours4[size_t(d)];
+    const Vec3 out{float(step.x), 0.0f, float(step.z)};
+    const Vec3 left{-out.z, 0.0f, out.x};          // of somebody driving in
+    base = tileCentre(c, 0.0f) + out * 0.455f + left * 0.455f;
+    base.y = surfaceYAt(base.x, base.z);
+    facing = std::atan2(out.x, out.z) * kRad2Deg;
     return true;
 }
 
@@ -823,12 +828,6 @@ void RoadNetwork::buildTile(const WorldGrid& grid, Coord c, RoadClass rc,
 
             addKerbReturn(inner, pivot, b0, b1, ret, surface, 0.0f);
 
-            // Signals, on the two corners a driver approaching sees, and only
-            // where enough roads meet to need controlling.
-            if (signalised && ((d == 0 && e == 2) || (d == 1 && e == 3))) {
-                const Vec3 stand = pivot - (u + v) * (ret * 0.42f);
-                addTrafficSignal(stand, std::atan2(-(u.z + v.z), -(u.x + v.x)) * kRad2Deg + 90.0f);
-            }
             if (rc != RoadClass::Dirt && rc != RoadClass::Footpath &&
                 rc != RoadClass::Highway) {
                 addPavedCorner(pivot, b0, b1, ret);
@@ -838,6 +837,11 @@ void RoadNetwork::buildTile(const WorldGrid& grid, Coord c, RoadClass rc,
 
     // A roundabout has no stop lines across it: painting the junction
     // markings boxed the island in with a white square.
+    if (signalised)
+        for (int d = 0; d < 4; ++d) {
+            Vec3 at; float facing;
+            if (signalAt(c, d, at, facing)) addTrafficSignal(at, facing);
+        }
     if (!island) buildMarkings(c, rc, mask, centre, width);
     buildKerbs(c, rc, mask, centre, width, y);
 

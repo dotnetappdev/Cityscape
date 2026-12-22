@@ -93,7 +93,9 @@ void CitySimulation::tickDay(WorldGrid& grid, RoadNetwork& roads, BuildingRegist
         else if (k == ServiceKind::Health)    d = Department::Health;
         else if (k == ServiceKind::Education) d = Department::Education;
         else if (k == ServiceKind::Transit)   d = Department::Roads;
-        return float(plan.funding[int(d)]) / 100.0f;
+        const float buses = k == ServiceKind::Education ? 1.0f + float(plan.schoolBuses) * 0.035f
+                          : k == ServiceKind::Transit  ? 1.0f + float(plan.cityBuses) * 0.04f : 1.0f;
+        return float(plan.funding[int(d)]) / 100.0f * buses;
     };
     fields_.recalculate(grid, roads, buildings, days);
 
@@ -373,6 +375,8 @@ void CitySimulation::updateEconomy(const BuildingRegistry& buildings, CityState&
     int upkeep = 0;
     for (int d = 0; d < int(Department::Count); ++d) {
         if (d == int(Department::Roads)) cost[d] += float(roadTiles_) * 0.6f;   // upkeep of every tile
+        if (d == int(Department::Roads))     cost[d] += float(book.cityBuses * Budget::kBusCost);
+        if (d == int(Department::Education)) cost[d] += float(book.schoolBuses * Budget::kBusCost);
         book.out[d] = int(cost[d] * float(book.funding[d]) / 100.0f + 0.5f);
         upkeep += book.out[d];
     }

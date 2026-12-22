@@ -321,6 +321,19 @@ void Hud::drawToolbox(Frame& f) {
     f.box(x + 14, y + 14, 5, 22, 2.5f, colour);
     f.text(x + 28, y + 25, 19, t.ink, title);
     if (f.button(x + w - 44, y + 9, 32, 32, "X")) { category_ = BuildCategory::Count; f.out.toolCleared = true; return; }
+    if (category_ == BuildCategory::Education || category_ == BuildCategory::Transport) {
+        // How many buses go out, right where the schools and depots are.
+        const bool school = category_ == BuildCategory::Education;
+        int& n = school ? f.city.budget.schoolBuses : f.city.budget.cityBuses;
+        const std::string label = school ? "School buses" : "City buses";
+        const float bx = x + 34 + f.width(title, 19) + 22;
+        f.text(bx, y + 26, 14, t.ink, label);
+        const float sx = bx + f.width(label, 14) + 12;
+        if (f.button(sx, y + 11, 28, 28, "-", false, n > 0, 17)) --n;
+        f.text(sx + 44, y + 26, 16, t.ink, std::to_string(n), TextAlign::Centre);
+        if (f.button(sx + 60, y + 11, 28, 28, "+", false, n < Budget::kMostBuses, 17)) ++n;
+        if (w > 620) f.text(sx + 100, y + 26, 13, t.dim, money(n * Budget::kBusCost) + " an hour" + (school ? ". Out at school time only" : ". Fewer cars on the road"));
+    }
     if (category_ == BuildCategory::Power) {
         // How the grid is doing right now, next to the things that fix it.
         const int make = int(f.city.powerSupplied + 0.5f), use = int(f.city.powerDemanded + 0.5f);

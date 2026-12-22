@@ -1,4 +1,5 @@
 #include "sim/emergencies.h"
+#include "agents/traffic.h"
 #include "world/gridmath.h"
 
 #include <algorithm>
@@ -221,20 +222,12 @@ void Emergencies::update(WorldGrid& grid, const RoadNetwork& roads, BuildingRegi
             const float pace = r.state == Responder::State::Going ? 1.0f : 0.6f;
             r.along = std::min(end, r.along + hours * kTilesPerHour * pace);
         }
-        const size_t i = std::min(size_t(r.along), r.path.size() - 1);
-        const size_t j = std::min(i + 1, r.path.size() - 1);
-        const float t = r.along - float(i);
-        const Vec3 a{float(r.path[i].x) + 0.5f, 0.0f, float(r.path[i].z) + 0.5f};
-        const Vec3 b{float(r.path[j].x) + 0.5f, 0.0f, float(r.path[j].z) + 0.5f};
-        Vec3 dir = b - a;
-        if (dir.length() > 0.1f) {
-            const float want = std::atan2(dir.x, dir.z) * kRad2Deg;
-            const float turn = std::fmod(want - r.heading + 540.0f, 360.0f) - 180.0f;
-            r.heading += turn * std::min(1.0f, hours * 70.0f);
-        }
-        const float h = r.heading * kDeg2Rad;
-        r.position = a + (b - a) * t + Vec3{std::cos(h), 0.0f, -std::sin(h)} * 0.12f;
-        r.position.y = roads.surfaceYAt(r.position.x, r.position.z);
+        // Near the middle of the road, past whatever is pulled over.
+        const Vec3 f = Traffic::lanePoint(roads, r.path, std::min(end, r.along + 0.3f), 0.09f);
+        const Vec3 b = Traffic::lanePoint(roads, r.path, std::max(0.0f, r.along - 0.3f), 0.09f);
+        r.position = (f + b) * 0.5f;
+        r.position.y = (roads.surfaceYAt(f.x, f.z) + roads.surfaceYAt(b.x, b.z)) * 0.5f;
+        if ((f - b).length() > 0.05f) r.heading = std::atan2(f.x - b.x, f.z - b.z) * kRad2Deg;
 
         if (r.along >= end && r.state == Responder::State::Going) {
             r.state = Responder::State::Working;

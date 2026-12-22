@@ -79,6 +79,9 @@ public:
     // Where a street lamp stands on this tile, if it has one, and which way
     // its arm reaches. Every third tile of a straight street, sides alternating.
     bool  lampAt(Coord c, Vec3& base, float& facing) const;
+    // The signal that faces traffic arriving along arm `d` of a junction: on
+    // the driver's left, just past the stop line.
+    bool  signalAt(Coord c, int d, Vec3& base, float& facing) const;
     float surfaceY(Coord c) const;
     bool  isBridge(Coord c) const { return classAt(c) == RoadClass::Bridge; }
     // The height of whatever a vehicle is standing on at an exact position:

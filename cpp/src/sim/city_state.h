@@ -17,6 +17,11 @@ struct Budget {
     int taxResidential = kNeutralTax, taxCommercial = kNeutralTax, taxIndustrial = kNeutralTax;
     int funding[int(Department::Count)] = {100, 100, 100, 100, 100};   // per cent
 
+    // Buses the city runs, and what each costs an hour. School buses go out
+    // for the school run only, and let children live further from school.
+    static constexpr int kMostBuses = 12, kBusCost = 6;
+    int cityBuses = 3, schoolBuses = 2;
+
     // Loans: a lump sum now against a fixed payment every day.
     static constexpr int kLoanSize = 10000, kLoanPayment = 125, kLoanDays = 100, kMaxLoans = 3;
     int loanDaysLeft[kMaxLoans] = {};
@@ -43,6 +48,8 @@ struct CityState {
     int     month = 3;     // 1-12; the first year opens in March
     float   hour  = kStartHour;
     float   sunlight = 1.0f;     // what reaches the ground, 0-1; set by the renderer's sky
+    // Eight to nine in the morning and three to half past four.
+    bool schoolRun() const { return (hour >= 7.8f && hour < 9.1f) || (hour >= 15.0f && hour < 16.5f); }
     float   solarNow = 1.0f;     // share of full output the panels are giving
     float   season01 = 0.3f;
 

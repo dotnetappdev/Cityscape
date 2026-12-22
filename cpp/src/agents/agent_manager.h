@@ -9,6 +9,7 @@
 #pragma once
 
 #include "agents/pathfinder.h"
+#include "agents/traffic.h"
 #include "buildings/building_registry.h"
 #include "buildings/road_network.h"
 #include "math/rng.h"
@@ -29,7 +30,8 @@ public:
     void initialise(const WorldGrid& grid, const RoadNetwork& roads, int32_t seed);
 
     // Keeps the traffic in step with the streets and the number of people.
-    void follow(const WorldGrid& grid, const RoadNetwork& roads, int people);
+    void follow(const WorldGrid& grid, const RoadNetwork& roads, const TrafficPlan& plan);
+    const Traffic& traffic() const { return traffic_; }
     void update(const WorldGrid& grid, const RoadNetwork& roads, float dt);
     // Called as someone leaves a shop with their shopping.
     std::function<void(int32_t buildingId, const Vec3& at)> onPurchase;
@@ -48,7 +50,7 @@ public:
     // Light thrown on the road ahead of each vehicle. Additive, after dark.
     void drawBeams() const { beams_.draw(); }
 
-    int vehicleCount()   const { return vehicleCount_; }
+    int vehicleCount()   const { return traffic_.count(); }
     int pedestrianCount() const { return pedestrianCount_; }
     int strandedCount()  const { return stranded_; }
 
@@ -81,7 +83,6 @@ private:
         float  waiting = 0.0f;    // seconds held in a queue or at a light
     };
 
-    Agent makeVehicle();
     Agent makePedestrian();
     struct Shop { int32_t id; Coord road; Vec3 door; float pull; };
     bool goShopping(const RoadNetwork& roads, Agent& agent);
@@ -90,14 +91,11 @@ private:
     std::vector<int32_t> homes_;
     const class Emergencies* emergencies_ = nullptr;
     void addCrews(const RoadNetwork& roads);
-    Template bagTemplate_;
+    Template bagTemplate_, lampTemplates_[3];
+    Traffic  traffic_;
     int inside_ = 0, purchases_ = 0;
     bool chooseRoute(const RoadNetwork& roads, Agent& agent, Rng& rng);
     Coord randomTile(const RoadNetwork& roads, Rng& rng, bool onFoot) const;
-    // True when a light or the vehicle in front says stop.
-    bool  mustWait(const RoadNetwork& roads, const Agent& agent, Coord current, Coord next,
-                   const Vec3& forward) const;
-    static int64_t tileKey(int x, int z) { return (int64_t(x) << 32) ^ uint32_t(z); }
     void  appendTransformed(const Template& tpl, const Mat4& transform);
 
     std::vector<Template> templates_;
@@ -117,14 +115,12 @@ private:
     std::vector<Vertex>   beamVertices_;
     std::vector<uint32_t> beamIndices_;
     Mesh                  beams_;
-    void  addBeam(const RoadNetwork& roads, const Agent& agent);
+    void  addBeam(const RoadNetwork& roads, const Vec3& position, float heading, float length);
 
-    int vehicleCount_ = 0;
     int pedestrianCount_ = 0;
     int stranded_ = 0;
     float refreshTimer_ = 0.0f;
     float clock_ = 0.0f;
-    std::unordered_map<int64_t, std::vector<int>> byTile_;
 };
 
 } // namespace cityscape

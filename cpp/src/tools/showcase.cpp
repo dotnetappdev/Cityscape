@@ -1,4 +1,5 @@
 #include "tools/showcase.h"
+#include "mesh/vehicle_mesh.h"
 #include "mesh/nature.h"
 #include "mesh/building_mesh.h"
 #include "mesh/crop_mesh.h"
@@ -140,6 +141,19 @@ bool build(const std::string& name, MeshBuilder& mb, float& widthOut, float& dep
         return true;
     }
 
+    if (name == "vehicles") {
+        // Every kind, two of each, nose to the camera.
+        const int n = int(VehicleKind::Count);
+        for (int k = 0; k < n; ++k)
+            for (int v = 0; v < 2; ++v) {
+                mb.pushMatrix();
+                mb.translate({float(k % 9) * 0.85f + 0.6f + float(v) * 0.4f, 0.0f, float(k / 9) * 2.3f + 1.3f});
+                vehiclemesh::build(mb, VehicleKind(k), 3000 + k * 131 + v * 17);
+                mb.popMatrix();
+            }
+        widthOut = 8.4f; depthOut = 7.2f;
+        return true;
+    }
     if (name == "trees") {
         constexpr int   kKinds  = int(TreeKind::Count);
         constexpr float spacing = 4.0f;

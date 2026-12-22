@@ -339,7 +339,8 @@ int main(int argc, char** argv) {
     if (demoTown) {
         // Traffic scales with the size of the network rather than a fixed
         // number, so a hamlet does not get city-centre congestion.
-        agents.follow(*grid, roads, 700);
+        TrafficPlan busy; busy.people = 700; busy.cityBuses = 3; busy.farms = busy.police = true;
+        agents.follow(*grid, roads, busy);
     }
 
     CityState city;
@@ -614,14 +615,37 @@ int main(int argc, char** argv) {
             std::printf("incident : %s at %d %d\n", best->def->id.c_str(), int(best->worldCentre.x), int(best->worldCentre.z));
     }
 
+
+    auto trafficPlan = [&] {
+        TrafficPlan p;
+        p.people = city.population;
+        int schools = 0;
+        for (const BuildingInstance& b : registry.buildings()) {
+            if (!b.def) continue;
+            schools  += b.def->service == ServiceKind::Education;
+            p.police |= b.def->service == ServiceKind::Police;
+        }
+        p.farms = sim.zoneTiles(ZoneType::Farmland) > 0;
+        p.cityBuses = city.population > 60 ? city.budget.cityBuses : 0;
+        p.schoolBuses = schools > 0 ? city.budget.schoolBuses : 0;
+        p.schoolRun = city.schoolRun();
+        return p;
+    };
     if (settleSeconds > 0.0f) {
         agents.setShops(registry);
+        agents.follow(*grid, roads, trafficPlan());
         agents.setHomes(registry);
+        float slide = 0.0f; int overlaps = 0, stuck = 0, frames = 0;
         for (float t = 0.0f; t < settleSeconds; t += 0.05f) {
             sim.update(*grid, roads, registry, city, 0.05f, 1.0f);
             agents.update(*grid, roads, 0.05f);
+            if (int(t) != int(t + 0.05f)) agents.traffic().report(roads);
+            slide = std::max(slide, agents.traffic().worstSlide());
+            overlaps += agents.traffic().overlapping(); stuck += agents.traffic().standing(); ++frames;
         }
         registry.refresh(*grid);
+        std::printf("traffic  : %d vehicles, worst slide %.0f degrees, %.2f overlaps and %.1f stuck at a time\n",
+                    agents.vehicleCount(), double(slide), double(overlaps) / std::max(1, frames), double(stuck) / std::max(1, frames));
     }
 
     // --- opening cities ---
@@ -642,7 +666,7 @@ int main(int argc, char** argv) {
         sim.farms().refresh(*grid);
         terrainView.build(*grid);
         agents.initialise(*grid, roads, grid->seed() ^ 0x4A9E);
-        agents.follow(*grid, roads, city.population);
+        agents.follow(*grid, roads, trafficPlan());
         placement.setTool(nullptr);
         hud.reset();
         shopsAt = -1.0; lightsAt = -1.0e9;
@@ -794,10 +818,17 @@ int main(int argc, char** argv) {
             if (std::fabs(city.elapsedDays - shopsAt) > 1.0) {
                 shopsAt = city.elapsedDays;
                 agents.setShops(registry);
-                agents.follow(*grid, roads, city.population);
+                agents.follow(*grid, roads, trafficPlan());
                 agents.setHomes(registry);
             }
-            agents.update(*grid, roads, std::min(dt, 0.1f) * std::min(gameSpeed, 3.0f));
+            // Long steps are taken in short ones, or fast forward has cars
+            // jumping through each other.
+            const float span = std::min(dt, 0.1f) * std::min(gameSpeed, 3.0f);
+            const int pieces = std::max(1, int(std::ceil(span / 0.05f)));
+            for (int i = 0; i < pieces && span > 0.0f; ++i) agents.update(*grid, roads, span / float(pieces));
+            if (span <= 0.0f) agents.update(*grid, roads, 0.0f);
+            static float sinceReport = 0.0f;
+            if ((sinceReport += span) > 1.0f) { sinceReport = 0.0f; agents.traffic().report(roads); }
         }
 
         // --- weather ---

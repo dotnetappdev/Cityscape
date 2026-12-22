@@ -17,6 +17,8 @@ namespace cityscape {
 
 // Everything here is either a plain number or a run of them, written low byte
 // first on every machine the game runs on.
+constexpr uint32_t kSaveVersion = 2;      // 2: buses
+
 struct SaveAccess {
     struct Out {
         std::vector<uint8_t> bytes;
@@ -35,7 +37,7 @@ struct SaveAccess {
         }
     };
     struct In {
-        const uint8_t* at; const uint8_t* end; bool ok = true;
+        const uint8_t* at; const uint8_t* end; uint32_t version = 0; bool ok = true;
         bool need(size_t n) { if (size_t(end - at) < n) ok = false; return ok; }
         template <typename T> void get(T& v) { if (need(sizeof(T))) { std::memcpy(&v, at, sizeof(T)); at += sizeof(T); } }
         void get(std::string& s) {
@@ -52,7 +54,7 @@ struct SaveAccess {
     };
 
     // One list of fields for both directions, so they cannot drift apart.
-    template <typename S, typename F> static void state(S& c, F&& f) {
+    template <typename S, typename F> static void state(S& c, uint32_t version, F&& f) {
         f(c.elapsedDays); f(c.clockOffset); f(c.year); f(c.month); f(c.hour); f(c.season01);
         f(c.funds); f(c.happiness); f(c.level); f(c.xp); f(c.xpForNextLevel);
         f(c.population); f(c.jobs); f(c.employed);
@@ -60,6 +62,7 @@ struct SaveAccess {
         for (auto& v : c.budget.funding) f(v);
         for (auto& v : c.budget.loanDaysLeft) f(v);
         for (auto& v : c.unanswered) f(v);
+        if (version >= 2) { f(c.budget.cityBuses); f(c.budget.schoolBuses); }
     }
     template <typename B, typename F> static void building(B& b, F&& f) {
         f(b.id); f(b.rotation); f(b.seed); f(b.buildProgress); f(b.staffedJobs); f(b.occupants);
@@ -108,7 +111,7 @@ struct SaveAccess {
         o.put(p.weather.spellDaysLeft_); o.put(p.weather.targetPrecip_); o.put(p.weather.targetCloud_);
 
         o.put(p.camera.focus); o.put(p.camera.distance); o.put(p.camera.yaw); o.put(p.camera.pitch);
-        state(p.city, [&](const auto& v) { o.put(v); });
+        state(p.city, kSaveVersion, [&](const auto& v) { o.put(v); });
     }
 
     static bool unpack(In& in, savegame::Parts p, const std::string& name) {
@@ -165,7 +168,7 @@ struct SaveAccess {
         in.get(pose.focus); in.get(pose.distance); in.get(pose.yaw); in.get(pose.pitch);
         CityState city;
         city.name = name;
-        state(city, [&](auto& v) { in.get(v); });
+        state(city, in.version, [&](auto& v) { in.get(v); });
         if (!in.ok) return false;
 
         // A building this version no longer has leaves an empty plot.
@@ -223,7 +226,6 @@ namespace savegame {
 namespace {
 
 constexpr char     kMagic[8] = {'C', 'I', 'T', 'Y', 'S', 'A', 'V', 'E'};
-constexpr uint32_t kVersion = 1;
 std::string override_;
 
 uint64_t checksum(const uint8_t* p, size_t n) {
@@ -253,7 +255,7 @@ bool load(const std::string& path, std::vector<uint8_t>& bytes, std::string& err
     if (bytes.size() < 20 || std::memcmp(bytes.data(), kMagic, 8) != 0) { error = "This is not a Cityscape save."; return false; }
     std::memcpy(&version, bytes.data() + 8, 4);
     std::memcpy(&sum, bytes.data() + 12, 8);
-    if (version > kVersion) { error = "This was saved by a newer version of the game."; return false; }
+    if (version > kSaveVersion) { error = "This was saved by a newer version of the game."; return false; }
     if (sum != checksum(bytes.data() + 20, bytes.size() - 20)) { error = "The file is damaged."; return false; }
     return true;
 }
@@ -298,7 +300,7 @@ bool write(const std::string& path, const Parts& parts, bool automatic, std::str
     {
         std::ofstream out(part, std::ios::binary | std::ios::trunc);
         out.write(kMagic, 8);
-        out.write(reinterpret_cast<const char*>(&kVersion), 4);
+        out.write(reinterpret_cast<const char*>(&kSaveVersion), 4);
         out.write(reinterpret_cast<const char*>(&sum), 8);
         out.write(reinterpret_cast<const char*>(body.bytes.data()), std::streamsize(body.bytes.size()));
         out.flush();
@@ -314,6 +316,7 @@ bool read(const std::string& path, Parts parts, std::string& error) {
     std::vector<uint8_t> bytes;
     if (!load(path, bytes, error)) return false;
     SaveAccess::In in{bytes.data() + 20, bytes.data() + bytes.size()};
+    std::memcpy(&in.version, bytes.data() + 8, 4);
     SaveInfo info;
     header(in, info);
     if (!in.ok || !SaveAccess::unpack(in, parts, info.name)) { error = "The file is damaged."; return false; }
