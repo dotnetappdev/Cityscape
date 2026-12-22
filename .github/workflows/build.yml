@@ -1,0 +1,57 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libgl1-mesa-dev libegl1-mesa-dev libasound2-dev libpulse-dev xvfb
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      # Runs a town for ten game days and takes a picture, on whatever OpenGL
+      # the machine has. A runner with no usable OpenGL is not a failure of the
+      # game, so this step reports without failing the build.
+      - name: Play a town
+        shell: bash
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          bin=$(find build -type f \( -name cityscape -o -name cityscape.exe \) -perm -u+x | grep -v CMakeFiles | head -1)
+          echo "running $bin"
+          run=""; [ "$RUNNER_OS" = Linux ] && run="xvfb-run -a"
+          $run "$bin" --town --seed 7 --warmup 24 --settle 5 --width 1280 --height 720 --shot town-$RUNNER_OS.png
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cityscape-${{ runner.os }}
+          if-no-files-found: ignore
+          path: |
+            build/bin/**/cityscape*
+            build/bin/cityscape*
+            build/**/SDL2*.dll
+            town-*.png
