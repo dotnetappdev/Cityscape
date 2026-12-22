@@ -37,7 +37,16 @@ public:
 
     void zoom(float notches) {
         // Multiplicative so zooming feels the same at every scale.
+        // Coming in also drops the view from a plan towards the street, which
+        // is what keeps the city from looking like a board game.
+        const float before = pitchAt(distance_);
         setDistance(distance_ * std::pow(0.88f, notches));
+        setPitch(pitch_ + pitchAt(distance_) - before);
+    }
+
+    static float pitchAt(float distance) {
+        const float t = clampf(std::log(distance / 6.0f) / std::log(180.0f / 6.0f), 0.0f, 1.0f);
+        return lerpf(12.0f, 54.0f, t);
     }
 
     // Pans across the ground in the direction the camera is facing, scaled by
@@ -82,7 +91,7 @@ private:
     float distance_    = 90.0f;
     float yaw_         = 35.0f;
     float pitch_       = 38.0f;
-    float fovY_        = 45.0f;
+    float fovY_        = 52.0f;
     float minDistance_ = 12.0f;
     float maxDistance_ = 420.0f;
     int   width_       = 1600;

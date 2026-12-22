@@ -110,7 +110,7 @@ int main(int argc, char** argv) {
     std::string shotPath;
     float sceneryDensity = 1.0f;
     // Camera overrides, used by the render tests to frame a specific spot.
-    float camDistance = 110.0f, camYaw = 35.0f, camPitch = 34.0f;
+    float camDistance = 38.0f, camYaw = 35.0f, camPitch = 30.0f;
     int   focusX = -1, focusZ = -1;
     std::string showcaseName;
     // Render-test hooks: there is no pointer in a headless run, so the tool
@@ -124,6 +124,9 @@ int main(int argc, char** argv) {
     bool roadMap = false;
     int  superSample = 1;
     std::string forcedWeather;
+    std::string forcedUi;            // open a panel for a render test
+    int  forcedText = 0;
+    bool forcedContrast = false, forcedColours = false;
     Coord sculptAt = Coord::invalid();
     // Bit 0 ground, 1 roads, 2 buildings, 3 scenery, 4 water, 5 agents, 6 UI.
     int layers = 0x7F;   // bit 5 agents, bit 6 interface
@@ -149,6 +152,10 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--showcase") && i + 1 < argc) showcaseName = argv[++i];
         else if (!std::strcmp(a, "--town")) demoTown = true;
         else if (!std::strcmp(a, "--roadmap")) roadMap = true;
+        else if (!std::strcmp(a, "--ui") && i + 1 < argc) forcedUi = argv[++i];
+        else if (!std::strcmp(a, "--text-size") && i + 1 < argc) forcedText = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--high-contrast")) forcedContrast = true;
+        else if (!std::strcmp(a, "--colour-safe")) forcedColours = true;
         else if (!std::strcmp(a, "--ss") && i + 1 < argc) superSample = std::max(1, std::atoi(argv[++i]));
         else if (!std::strcmp(a, "--weather") && i + 1 < argc) forcedWeather = argv[++i];
         else if (!std::strcmp(a, "--sculpt") && i + 2 < argc) {
@@ -288,6 +295,7 @@ int main(int argc, char** argv) {
 
     AgentManager agents;
     agents.initialise(*grid, roads, terrainSettings.seed ^ 0x4A9E);
+    agents.setShops(registry);
     if (demoTown) {
         // Traffic scales with the size of the network rather than a fixed
         // number, so a hamlet does not get city-centre congestion.
@@ -370,29 +378,37 @@ int main(int argc, char** argv) {
 
     PlacementController placement;
 
-    // Which definition is in hand within each category, so switching category
-    // and coming back keeps the tool the player last used there.
-    std::vector<int> toolIndex(size_t(BuildCategory::Count), 0);
+    const char* kSettingsFile = "cityscape-settings.txt";
+    hud.settings().load(kSettingsFile);
+    if (forcedText > 0)  hud.settings().textPercent = std::clamp(forcedText, 75, 250);
+    if (forcedContrast)  hud.settings().highContrast = true;
+    if (forcedColours)   hud.settings().colourSafe = true;
 
-    auto toolsIn = [&](BuildCategory category) {
-        return buildingdb::inCategory(category, city.level);
-    };
-    auto selectTool = [&](BuildCategory category) {
-        const auto options = toolsIn(category);
-        if (options.empty()) { placement.setTool(nullptr); return; }
-        int& index = toolIndex[size_t(category)];
-        index = ((index % int(options.size())) + int(options.size())) % int(options.size());
-        placement.setTool(options[size_t(index)]);
-    };
-    selectTool(hud.selectedCategory());
+    // The game starts with the pointer, not with a tool in hand.
+    placement.setTool(nullptr);
     if (!forcedTool.empty()) {
         if (const BuildingDef* def = buildingdb::get(forcedTool)) {
             placement.setTool(def);
-            hud.setSelectedCategory(def->category);
+            hud.openCategory(def->category);
         } else {
             std::fprintf(stderr, "unknown tool: %s\n", forcedTool.c_str());
         }
     }
+
+    Thumbnails thumbnails;
+    thumbnails.build([&](const Mesh& mesh, const Mat4& viewProjection, const Vec3& eye) {
+        Lighting studio;
+        studio.fogDensity = 0.0f;
+        studio.sunDirection = {0.35f, 0.75f, 0.75f};
+        groundShader.bind();
+        Camera unused;
+        applyLighting(groundShader, studio, unused);
+        applyShadows(groundShader, shadows, 0.0f);
+        groundShader.set("uViewProjection", viewProjection);
+        groundShader.set("uCameraPos", eye);
+        mesh.draw();
+    });
+    ui.setImage(thumbnails.texture());
 
     TerrainRenderer terrainView;
     terrainView.setHeightScale(terrainSettings.heightScale);
@@ -493,7 +509,11 @@ int main(int argc, char** argv) {
         std::printf("grown over the run: %d   abandoned: %d\n",
                     sim.zones().totalGrown(), sim.zones().totalAbandoned());
 
-        std::printf("\nalerts raised: %zu\n", sim.alerts().size());
+        std::printf("\nshopping: $%d a day wanted, $%d sold\n"
+                    "books   : homes %d, commerce %d, industry %d, sales %d | upkeep %d\n"
+                    "alerts raised: %zu\n", city.shoppingWanted, city.shoppingDone,
+                    city.budget.inResidential, city.budget.inCommercial, city.budget.inIndustrial,
+                    city.budget.inSales, city.upkeepPerDay, sim.alerts().size());
         for (const CityAlert& a : sim.alerts())
             std::printf("  day %6.1f  [%d] %s - %s\n", a.atDay, a.severity,
                         a.title.c_str(), a.detail.c_str());
@@ -528,9 +548,18 @@ int main(int argc, char** argv) {
         return 0;
     }
 
+    // Someone seen coming out of a shop stands for a couple of dozen shoppers.
+    agents.onPurchase = [&](int32_t id, const Vec3&) {
+        for (BuildingInstance& b : registry.mutableBuildings()) {
+            if (b.id != id || !b.def) continue;
+            const int people = std::max(1, city.population / std::max(1, agents.pedestrianCount()));
+            sim.recordPurchase(b, people, people * 6);
+            break;
+        }
+    };
+
     InputState input;
     double previous = platform->now();
-    bool toolLocked = !forcedTool.empty();
     float gameSpeed = 1.0f;
 
     while (platform->pumpEvents(input)) {
@@ -540,7 +569,19 @@ int main(int argc, char** argv) {
 
         sim.update(*grid, roads, registry, city, std::min(dt, 0.1f), gameSpeed);
 
-        if (input.pressed(Key::Escape)) break;
+        // Escape backs out one step at a time, and only then offers to quit.
+        if (input.pressed(Key::Escape)) {
+            if (hud.window() != Hud::Window::None) hud.openWindow(Hud::Window::None);
+            else if (placement.tool() || hud.category() != BuildCategory::Count) {
+                placement.setTool(nullptr);
+                hud.closeCategory();
+            } else hud.openWindow(Hud::Window::Settings);
+        }
+        if (input.ctrl() && (input.pressed(Key::Equals) || input.pressed(Key::Minus))) {
+            int& size = hud.settings().textPercent;
+            size = std::clamp(size + (input.pressed(Key::Equals) ? 25 : -25), 75, 250);
+            hud.settings().save(kSettingsFile);
+        }
 
         // Space pauses; comma and period step the speed down and up.
         if (input.pressed(Key::Space))  gameSpeed = gameSpeed > 0.0f ? 0.0f : 1.0f;
@@ -557,17 +598,34 @@ int main(int argc, char** argv) {
         if (input.down(Key::D) || input.down(Key::Right)) camera.pan( panSpeed, 0.0f);
         if (input.down(Key::Q)) camera.orbit(-90.0f * dt, 0.0f);
         if (input.down(Key::E)) camera.orbit( 90.0f * dt, 0.0f);
-        if (input.wheel != 0.0f) camera.zoom(input.wheel);
+        if (input.wheel != 0.0f && !hud.pointerOverUi()) camera.zoom(input.wheel);
         if (input.down(MouseButton::Right))
             camera.orbit(float(input.mouseDX) * 0.25f, float(-input.mouseDY) * 0.2f);
         camera.clampFocus(0.0f, float(grid->width()), 0.0f, float(grid->depth()));
+        {
+            // Ride the ground, and never let a hill come between the lens and
+            // what it is looking at.
+            Vec3 at = camera.focus();
+            const float ground = grid->sampleHeight(at.x, at.z) + 0.4f;
+            at.y += (ground - at.y) * std::min(1.0f, dt * 6.0f);
+            camera.setFocus(at);
+            for (int i = 0; i < 40; ++i) {
+                const Vec3 eye = camera.eye();
+                if (eye.y > grid->sampleHeight(eye.x, eye.z) + 0.6f) break;
+                camera.setPitch(camera.pitch() + 1.0f);
+            }
+        }
 
         int w = 0, h = 0;
         platform->drawableSize(w, h);
         camera.setViewport(w, h);
         gl::Viewport(0, 0, w, h);
 
-        if (layers & 0x20) agents.update(*grid, roads, std::min(dt, 0.1f));
+        if (layers & 0x20) {
+            static double shopsAt = -1.0;
+            if (city.elapsedDays - shopsAt > 1.0) { shopsAt = city.elapsedDays; agents.setShops(registry); }
+            agents.update(*grid, roads, std::min(dt, 0.1f) * std::min(gameSpeed, 2.0f));
+        }
 
         // --- weather ---
         // The simulation turns real seconds into days at its own rate; the
@@ -678,17 +736,34 @@ int main(int argc, char** argv) {
 
         // --- build tools ---
         {
-            // Number keys jump to a category; brackets cycle the tool inside it.
-            const Key categoryKeys[] = {Key::Num1, Key::Num2, Key::Num3, Key::Num4,
-                                        Key::Num5, Key::Num6, Key::Num7, Key::Num8,
-                                        Key::Num9, Key::Num0, Key::Minus, Key::Equals};
-            for (size_t i = 0; i < sizeof(categoryKeys) / sizeof(categoryKeys[0]) && !toolLocked; ++i)
+            const Key categoryKeys[] = {Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5,
+                                        Key::Num6, Key::Num7, Key::Num8, Key::Num9, Key::Num0,
+                                        Key::Minus, Key::Equals, Key::B};
+            auto pickFrom = [&](BuildCategory c, int step) {
+                const auto options = buildingdb::inCategory(c, city.level);
+                if (options.empty()) return;
+                int at = 0;
+                for (size_t i = 0; i < options.size(); ++i)
+                    if (options[i] == placement.tool()) at = int(i) + step;
+                const int n = int(options.size());
+                placement.setTool(options[size_t(((at % n) + n) % n)]);
+            };
+            for (int i = 0; i < Hud::categoryCount() && !input.ctrl(); ++i)
                 if (input.pressed(categoryKeys[i])) {
-                    hud.setSelectedCategory(BuildCategory(i));
-                    selectTool(BuildCategory(i));
+                    hud.openCategory(Hud::categoryAt(i));
+                    pickFrom(Hud::categoryAt(i), 0);
                 }
-            if (input.pressed(Key::LeftBracket))  { --toolIndex[size_t(hud.selectedCategory())]; selectTool(hud.selectedCategory()); }
-            if (input.pressed(Key::RightBracket)) { ++toolIndex[size_t(hud.selectedCategory())]; selectTool(hud.selectedCategory()); }
+            if (hud.category() != BuildCategory::Count) {
+                if (input.pressed(Key::LeftBracket))  pickFrom(hud.category(), -1);
+                if (input.pressed(Key::RightBracket)) pickFrom(hud.category(), 1);
+            }
+            // With nothing in hand, a click asks about whatever is there.
+            if (!placement.tool() && input.pressed(MouseButton::Left) && !hud.pointerOverUi()) {
+                const picking::Hit hit = picking::pickTerrain(camera, *grid, input.mouseX, input.mouseY, w, h);
+                const BuildingInstance* b = hit.valid ? registry.at(hit.tile) : nullptr;
+                if (b) hud.inspect(b->id);
+                else if (hud.window() == Hud::Window::Building) hud.openWindow(Hud::Window::None);
+            }
 
             placement.update(input, camera, hud.pointerOverUi(), *grid, roads, registry,
                              terrainView, city, w, h);
@@ -710,18 +785,35 @@ int main(int argc, char** argv) {
         // --- interface ---
         if (layers & 0x40) {
             HudInput hudInput;
-            hudInput.mouseX  = input.mouseX;
-            hudInput.mouseY  = input.mouseY;
-            hudInput.clicked = input.pressed(MouseButton::Left);
+            hudInput.mouseX   = input.mouseX;
+            hudInput.mouseY   = input.mouseY;
+            hudInput.clicked  = input.pressed(MouseButton::Left);
+            hudInput.held     = input.down(MouseButton::Left);
+            hudInput.next     = input.pressed(Key::Tab) && !input.shift();
+            hudInput.previous = input.pressed(Key::Tab) && input.shift();
+            hudInput.activate = input.pressed(Key::Enter);
+            hudInput.wheel    = input.wheel;
 
-            hud.setStatusLine(placement.statusLine().empty()
-                              ? std::string("DRAG TO BUILD   -   R ROTATES   -   "
-                                            "[ ] CHANGE TOOL   -   F12 SCREENSHOT")
-                              : placement.statusLine());
+            if (!forcedUi.empty()) {
+                if (forcedUi == "budget")   hud.openWindow(Hud::Window::Budget);
+                if (forcedUi == "settings") hud.openWindow(Hud::Window::Settings);
+                if (forcedUi == "shop")
+                    for (const BuildingInstance& b : registry.buildings())
+                        if (b.isShop() && b.takingsYesterday > 0) { hud.inspect(b.id); break; }
+                for (int i = 0; i < Hud::categoryCount(); ++i)
+                    if (forcedUi == Hud::shortcutFor(i)) hud.openCategory(Hud::categoryAt(i));
+                forcedUi.clear();
+            }
+            hud.setStatusLine(placement.statusLine());
 
             ui.begin(w, h);
-            const BuildCategory picked = hud.draw(ui, city, hudInput);
-            if (picked != BuildCategory::Count) selectTool(picked);
+            const HudActions act = hud.draw(ui, city, sim, registry, thumbnails, placement.tool(),
+                                            gameSpeed, hudInput, float(superSample));
+            if (act.toolCleared) placement.setTool(nullptr);
+            if (act.tool)        placement.setTool(act.tool);
+            if (act.speed >= 0.0f) gameSpeed = act.speed;
+            if (act.settingsChanged) hud.settings().save(kSettingsFile);
+            if (act.quit) break;
             ui.end();
         }
 
@@ -729,6 +821,10 @@ int main(int argc, char** argv) {
 
         platform->present();
     }
+
+    if (agents.purchases() > 0)
+        std::printf("shoppers : %d went in and bought something, %d inside now\n",
+                    agents.purchases(), agents.shoppersInside());
 
     if (!shotPath.empty()) {
         if (platform->saveScreenshot(shotPath, superSample))

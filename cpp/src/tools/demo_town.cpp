@@ -66,12 +66,13 @@ bool frontsRoad(const WorldGrid& grid, const BuildingDef& def, Coord o, int rota
 
 // Tries a definition at every rotation and returns the first that validates.
 bool tryPlace(WorldGrid& grid, BuildingRegistry& registry, const BuildingDef& def,
-              Coord origin, Rng& rng, int& placed, int& rejected, int facing = -1) {
+              Coord origin, Rng& rng, int& placed, int& rejected, int facing = -1,
+              bool anyFacing = false) {
     const int startRotation = facing >= 0 ? facing : rng.range(0, 4);
     const int tries = facing >= 0 ? 1 : 4;
     for (int r = 0; r < tries; ++r) {
         const int rotation = (startRotation + r) & 3;
-        if (def.requiresRoad && !frontsRoad(grid, def, origin, rotation)) continue;
+        if (!anyFacing && def.requiresRoad && !frontsRoad(grid, def, origin, rotation)) continue;
         if (registry.validate(def, origin, rotation) != PlacementResult::Ok) continue;
         if (registry.place(grid, def, origin, rotation,
                            int32_t(rng.nextUInt() & 0x7FFFFFFF)) >= 0) {
@@ -209,13 +210,17 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
         // town, so there are more of them than there are sources.
         const int wanted = def->id == "power_substation" ? 6
                          : def->sewageCapacity > 0.01f   ? 5
-                         : def->waterProduced  > 0.01f   ? 4 : 2;
+                         : def->waterProduced  > 0.01f   ? 6 : 2;
         for (int n = 0; n < wanted; ++n)
-            for (int attempt = 0; attempt < 140; ++attempt) {
-                const int sign = rng.chance(0.5f) ? 1 : -1;
-                const Coord origin{centre.x + sign * rng.range(10, radius),
-                                   centre.z + rng.range(-radius, radius)};
-                if (tryPlace(grid, registry, *def, origin, rng, report.buildings, report.rejected))
+            // Each one tries its own sector first, so they spread round the
+            // town instead of all serving the same corner of it.
+            for (int attempt = 0; attempt < 1600; ++attempt) {
+                const float a = (float(n) + rng.range(0.0f, 1.0f) + float(attempt) / 400.0f) *
+                                kTwoPi / float(wanted);
+                const float d = rng.range(6.0f, float(radius));
+                const Coord origin{centre.x + int(std::cos(a) * d), centre.z + int(std::sin(a) * d)};
+                if (tryPlace(grid, registry, *def, origin, rng, report.buildings, report.rejected,
+                             -1, true))
                     break;
             }
     }
@@ -333,7 +338,8 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
         }
 
     for (const BuildingInstance& b : registry.buildings()) {
-        if (!b.def || !b.def->requiresRoad) continue;
+        if (!b.def || !b.def->requiresRoad || b.def->category == BuildCategory::Power ||
+            b.def->category == BuildCategory::WaterWorks) continue;
         ++report.needFrontage;
         if (frontsRoad(grid, *b.def, b.origin, b.rotation)) ++report.facingRoad;
     }

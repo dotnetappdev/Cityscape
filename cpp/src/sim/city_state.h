@@ -8,6 +8,26 @@
 
 namespace cityscape {
 
+// What the mayor sets, and what came of it.
+enum class Department : uint8_t { Roads = 0, Safety, Health, Education, Leisure, Count };
+
+struct Budget {
+    static constexpr int kMaxTax = 20;          // per cent
+    static constexpr int kNeutralTax = 9;       // what people expect to pay
+    int taxResidential = kNeutralTax, taxCommercial = kNeutralTax, taxIndustrial = kNeutralTax;
+    int funding[int(Department::Count)] = {100, 100, 100, 100, 100};   // per cent
+
+    // Loans: a lump sum now against a fixed payment every day.
+    static constexpr int kLoanSize = 10000, kLoanPayment = 125, kLoanDays = 100, kMaxLoans = 3;
+    int loanDaysLeft[kMaxLoans] = {};
+    int loanCount() const { int n = 0; for (int d : loanDaysLeft) n += d > 0; return n; }
+
+    // The day's accounts, filled in by the simulation.
+    int inResidential = 0, inCommercial = 0, inIndustrial = 0, inSales = 0;
+    int out[int(Department::Count)] = {};
+    int outUtilities = 0, outOther = 0, outLoans = 0;
+};
+
 struct CityState {
     std::string name = "New Haven";
 
@@ -20,6 +40,10 @@ struct CityState {
 
     // ---- money ----
     int64_t funds   = 25000;
+    Budget  budget;
+    // Shopping: what the city wants to spend in a day, and what the shops sold.
+    int     shoppingWanted = 0, shoppingDone = 0;
+    float   demandR = 0.5f, demandC = 0.5f, demandI = 0.5f;
     int     incomePerDay = 0;
     int     upkeepPerDay = 0;
     int     balancePerDay() const { return incomePerDay - upkeepPerDay; }

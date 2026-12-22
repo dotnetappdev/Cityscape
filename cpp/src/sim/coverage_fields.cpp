@@ -73,7 +73,7 @@ void CoverageFields::recalculate(const WorldGrid& grid, const RoadNetwork& roads
         if (def.service != ServiceKind::None && def.serviceRadius > 0.5f && effectiveness > 0.01f)
             if (std::vector<float>* target = fieldFor(def.service))
                 stamp(*target, b.worldCentre, def.serviceRadius,
-                      def.serviceStrength * effectiveness);
+                      def.serviceStrength * effectiveness * fundingFor(def.service));
 
         if (def.pollutionPerDay != 0.0f) {
             // Pollution spreads further than service coverage and does not

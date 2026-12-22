@@ -217,59 +217,170 @@ void massBlock(MeshBuilder& mb, const Vec3& base, const Vec3& size, const Color&
     mb.popSurface();
 }
 
-void cottage(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
-    const Color wall = palette::jitter(rng.chance(0.5f) ? palette::Plaster : palette::Timber, rng, 0.07f);
-    const Color roof = palette::jitter(rng.chance(0.4f) ? palette::RoofThatch : palette::RoofTile, rng, 0.07f);
+// A slab of floors with real windows on every side, at any position.
+void windowedBlock(MeshBuilder& mb, const Vec3& at, const Vec3& size, int floors, const Color& wall,
+                   float density, bool cornice) {
+    massBlock(mb, at, size, wall, at.y < 0.01f, cornice);
+    mb.pushMatrix();
+    mb.translate(at);
+    for (int f = 0; f < floors; ++f)
+        windowBand(mb, {size.x, 0.0f, size.z}, float(f) * kFloor + 0.62f, 0.46f, palette::GlassDay, density);
+    mb.popMatrix();
+}
 
-    const float h = rng.range(0.85f, 1.05f);
-    const Vec3 body{foot.x * 0.86f, 0.0f, foot.z * 0.86f};
-
-    massBlock(mb, Vec3{}, {body.x, h, body.z}, wall, true, false);
-    mb.pushSurface(surfaces::Tile);
-    mb.addGableRoof({0.0f, h, 0.0f}, body, rng.range(0.5f, 0.75f), roof, foot.x < foot.z,
-                    0.08f, wall, wallSurface(wall));
+// Glass from floor to floor, held in a frame: a dark band at each storey and
+// slim fins between the panes.
+void curtainWall(MeshBuilder& mb, const Vec3& at, const Vec3& size, const Color& glass,
+                 const Color& frame) {
+    mb.pushSurface(surfaces::Glass);
+    mb.addGroundedBox(at, size, lit(glass));
     mb.popSurface();
-    door(mb, body, palette::shade(palette::Timber, 0.3f));
-    windowBand(mb, body, h * 0.55f, 0.3f, palette::GlassDay, 0.8f);
-    chimney(mb, foot, h, rng, palette::BrickRed);
+    mb.pushSurface(surfaces::Metal);
+    const int floors = std::max(1, int(size.y / kFloor + 0.5f));
+    for (int f = 0; f <= floors; ++f)
+        mb.addBox({at.x, at.y + size.y * float(f) / float(floors), at.z},
+                  {size.x + 0.05f, 0.1f, size.z + 0.05f}, frame);
+    auto fins = [&](float width, float depth, bool alongX) {
+        const int n = std::max(2, int(width / 0.42f + 0.5f));
+        for (int i = 0; i <= n; ++i) {
+            const float o = -width * 0.5f + width * float(i) / float(n);
+            for (float side : {-0.5f, 0.5f}) {
+                const Vec3 p = alongX ? Vec3{at.x + o, at.y + size.y * 0.5f, at.z + depth * side}
+                                      : Vec3{at.x + depth * side, at.y + size.y * 0.5f, at.z + o};
+                mb.addBox(p, {0.045f, size.y, 0.045f}, frame);
+            }
+        }
+    };
+    fins(size.x, size.z, true);
+    fins(size.z, size.x, false);
+    mb.popSurface();
+    mb.pushSurface(surfaces::Felt);
+    mb.addGroundedBox({at.x, at.y + size.y, at.z}, {size.x + 0.06f, 0.08f, size.z + 0.06f}, palette::hex("77756F"));
+    mb.popSurface();
+}
+
+// Hedges, a path to the door and a tree: what is round a house.
+void garden(MeshBuilder& mb, const Vec3& foot, float doorX, Rng& rng) {
+    mb.pushSurface(surfaces::Stone);
+    mb.addGroundedBox({doorX, 0.0f, foot.z * 0.45f}, {0.3f, 0.025f, foot.z * 0.12f}, palette::hex("B5AFA2"));
+    mb.popSurface();
+    mb.pushSurface(surfaces::Foliage);
+    const Color hedge = palette::jitter(palette::hex("4E7A3E"), rng, 0.12f);
+    const float x = foot.x * 0.485f, z = foot.z * 0.49f;
+    if (rng.chance(0.75f)) {
+        for (float side : {-1.0f, 1.0f}) {
+            const float inner = doorX + side * 0.26f, outer = side * x;
+            if ((outer - inner) * side > 0.1f)
+                mb.addGroundedBox({(inner + outer) * 0.5f, 0.0f, z}, {std::fabs(outer - inner), 0.17f, 0.07f}, hedge);
+        }
+        mb.addGroundedBox({-x, 0.0f, 0.0f}, {0.07f, 0.17f, z * 2.0f}, hedge);
+    }
+    mb.popSurface();
+    if (rng.chance(0.6f)) {
+        const Vec3 t{foot.x * 0.4f * rng.sign(), 0.0f, -foot.z * 0.4f};
+        mb.addCylinder(t, 0.03f, 0.025f, 0.35f, 6, palette::hex("5A4632"), false);
+        mb.pushSurface(surfaces::Foliage);
+        mb.addFacetedSphere(t + Vec3{0.0f, 0.5f, 0.0f}, {0.24f, 0.28f, 0.24f}, 5, 8, hedge, 0.12f, &rng);
+        mb.popSurface();
+    }
+}
+
+// Homes built round an L or a T with crossing gables, a porch or a bay.
+void homeShape(MeshBuilder& mb, const Vec3& foot, int floors, Rng& rng, const Color& wall,
+               const Color& roof, float roofPitch) {
+    // Nobody lines houses up with a ruler.
+    mb.pushMatrix();
+    mb.translate({foot.x * rng.range(-0.03f, 0.03f), 0.0f, foot.z * rng.range(-0.05f, 0.02f)});
+    mb.rotateY(rng.range(-3.5f, 3.5f));
+
+    const float h = float(floors) * kFloor - 0.08f;
+    const float side = rng.sign();
+    const Vec3 main{foot.x * rng.range(0.68f, 0.76f), h, foot.z * rng.range(0.44f, 0.52f)};
+    const Vec3 at{0.0f, 0.0f, -foot.z * 0.08f};
+    const float rise = main.z * 0.5f * roofPitch;
+    const Surface skin = wallSurface(wall);
+
+    massBlock(mb, at, main, wall, true, false);
+    mb.pushSurface(surfaces::Tile);
+    mb.addGableRoof(at + Vec3{0.0f, h, 0.0f}, main, rise, roof, false, 0.1f, wall, skin);
+    mb.popSurface();
+
+    // The front wing, its own gable facing the street.
+    const Vec3 wing{main.x * rng.range(0.4f, 0.48f), h, foot.z * rng.range(0.3f, 0.36f)};
+    const Vec3 wingAt{at.x + side * (main.x - wing.x) * 0.5f, 0.0f, at.z + main.z * 0.5f + wing.z * 0.32f};
+    massBlock(mb, wingAt, wing, wall, true, false);
+    mb.pushSurface(surfaces::Tile);
+    const float wingRise = std::min(rise * 0.94f, wing.x * 0.5f * roofPitch * 1.15f);
+    // Runs back into the main roof, so the two meet in valleys.
+    mb.addGableRoof(wingAt + Vec3{0.0f, h, -wing.z * 0.28f}, {wing.x, 0.0f, wing.z * 1.5f}, wingRise, roof,
+                    true, 0.09f, wall, skin);
+    mb.popSurface();
+
+    const float wingFront = wingAt.z + wing.z * 0.5f;
+    for (int f = 0; f < floors; ++f) {
+        const float y = float(f) * kFloor + 0.6f;
+        const int across = std::max(2, int(main.x / 0.55f));
+        windowRow(mb, {at.x, 0.0f, at.z - main.z * 0.5f}, main.x * 0.9f, y, across, 0.26f, 0.38f, palette::GlassDay, 180.0f);
+        for (float e : {-1.0f, 1.0f})
+            windowRow(mb, {at.x + e * main.x * 0.5f, 0.0f, at.z}, main.z * 0.8f, y, 1, 0.26f, 0.38f, palette::GlassDay, e > 0 ? 90.0f : 270.0f);
+        if (f > 0 || floors == 1)
+            windowRow(mb, {wingAt.x, 0.0f, wingFront}, wing.x * 0.8f, y, 1, 0.34f, 0.4f, palette::GlassDay, 0.0f);
+        // The stretch of main wall beside the wing.
+        const float gapW = main.x - wing.x;
+        if (f > 0) windowRow(mb, {at.x - side * wing.x * 0.5f, 0.0f, at.z + main.z * 0.5f}, gapW * 0.9f, y,
+                             std::max(1, int(gapW / 0.5f)), 0.26f, 0.38f, palette::GlassDay, 0.0f);
+    }
+    if (floors > 1) {
+        // A bay window at the foot of the wing, with its own little roof.
+        const Vec3 bay{wing.x * 0.6f, 0.78f, 0.16f};
+        mb.pushSurface(skin);
+        mb.addChamferedBox({wingAt.x, 0.0f, wingFront + 0.05f}, bay, 0.08f, wall);
+        mb.popSurface();
+        windowRow(mb, {wingAt.x, 0.0f, wingFront + 0.05f + bay.z * 0.5f}, bay.x * 0.92f, 0.52f, 2, 0.18f, 0.36f, palette::GlassDay, 0.0f);
+        mb.pushSurface(surfaces::Tile);
+        mb.addHipRoof({wingAt.x, 0.78f, wingFront + 0.05f}, bay, 0.13f, roof, 0.2f, 0.05f);
+        mb.popSurface();
+    }
+
+    // Front door beside the wing, under a porch on posts.
+    const float doorX = at.x - side * wing.x * 0.5f;
+    const float front = at.z + main.z * 0.5f;
+    const Color doors[] = {palette::hex("8C2F2A"), palette::hex("27496B"), palette::hex("2F5B44"), palette::hex("3A3A3C")};
+    mb.pushMatrix();
+    mb.translate({doorX, 0.0f, front + 0.028f});
+    mb.addBox({0.0f, 0.31f, 0.0f}, {0.34f, 0.62f, 0.03f}, palette::hex("E8E4DA"));
+    mb.addPanel({0.0f, 0.3f, 0.018f}, 0.25f, 0.56f, pick(rng, doors));
+    mb.addBox({0.0f, 0.03f, 0.12f}, {0.5f, 0.06f, 0.26f}, palette::hex("9C968A"));
+    for (float e : {-0.21f, 0.21f}) mb.addBox({e, 0.4f, 0.21f}, {0.035f, 0.72f, 0.035f}, palette::hex("E8E4DA"));
+    mb.pushSurface(surfaces::Tile);
+    mb.addGableRoof({0.0f, 0.76f, 0.12f}, {0.5f, 0.0f, 0.26f}, 0.16f, roof, true, 0.04f, palette::hex("E8E4DA"), surfaces::Matt);
+    mb.popSurface();
+    mb.popMatrix();
+
+    // Chimney on the ridge at the quiet end, with pots.
+    const Vec3 stack{at.x - side * main.x * 0.36f, h + rise * 0.55f, at.z};
+    mb.pushSurface(surfaces::Brick);
+    mb.addGroundedBox(stack, {0.17f, rise * 0.45f + 0.3f, 0.2f}, palette::BrickRed);
+    mb.popSurface();
+    for (float e : {-0.045f, 0.045f})
+        mb.addCylinder(stack + Vec3{0.0f, rise * 0.45f + 0.3f, e}, 0.03f, 0.025f, 0.09f, 7, palette::hex("B5673F"), true);
+    mb.popMatrix();
+    garden(mb, foot, doorX, rng);
+}
+
+void cottage(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
+    const Color walls[] = {palette::Plaster, palette::hex("E9DFCB"), palette::BrickPale, palette::BrickRed};
+    const Color wall = palette::jitter(pick(rng, walls), rng, 0.06f);
+    const Color roof = palette::jitter(rng.chance(0.25f) ? palette::hex("9C8656") : rng.chance(0.5f) ? palette::RoofTile : palette::RoofSlate, rng, 0.07f);
+    homeShape(mb, foot, 1, rng, wall, roof, 1.15f);
 }
 
 
 void house(MeshBuilder& mb, const Vec3& foot, const BuildingDef& def, Rng& rng) {
-    const int floors = std::max(1, def.floors);
-    const Color wallOptions[] = {palette::Plaster, palette::BrickPale,
-                                 palette::BrickRed, palette::Timber};
-    const Color wall = palette::jitter(pick(rng, wallOptions), rng, 0.07f);
+    const Color walls[] = {palette::Plaster, palette::BrickPale, palette::BrickRed, palette::hex("D9CDB4")};
+    const Color wall = palette::jitter(pick(rng, walls), rng, 0.06f);
     const Color roof = palette::jitter(rng.chance(0.5f) ? palette::RoofTile : palette::RoofSlate, rng, 0.06f);
-
-    const float h = float(floors) * kFloor;
-    const Vec3 body{foot.x * 0.88f, 0.0f, foot.z * 0.88f};
-    massBlock(mb, Vec3{}, {body.x, h, body.z}, wall, true, false);
-
-    // A small porch or side wing breaks up the box.
-    if (rng.chance(0.55f)) {
-        const float wingX = foot.x * rng.range(0.3f, 0.45f);
-        const float wingZ = foot.z * rng.range(0.3f, 0.45f);
-        const Vec3 p{foot.x * 0.3f * rng.sign(), 0.0f, foot.z * 0.3f * rng.sign()};
-        massBlock(mb, p, {wingX, h * 0.72f, wingZ}, palette::shade(wall, 0.06f), false, false);
-        mb.pushSurface(surfaces::Tile);
-        mb.addGableRoof(p + Vec3{0.0f, h * 0.72f, 0.0f}, {wingX, 0.0f, wingZ},
-                        0.38f, roof, wingX < wingZ, 0.05f, palette::shade(wall, 0.06f),
-                        wallSurface(wall));
-        mb.popSurface();
-    }
-
-    mb.pushSurface(surfaces::Tile);
-
-    mb.addGableRoof({0.0f, h, 0.0f}, body, rng.range(0.55f, 0.85f), roof, foot.x < foot.z,
-                    0.08f, wall, wallSurface(wall));
-    mb.popSurface();
-
-    for (int f = 0; f < floors; ++f)
-        windowBand(mb, body, float(f) * kFloor + 0.6f, 0.36f, palette::GlassDay, 0.9f);
-
-    door(mb, body, palette::shade(palette::Timber, 0.25f));
-    chimney(mb, foot, h, rng, palette::BrickRed);
+    homeShape(mb, foot, std::max(1, def.floors), rng, wall, roof, 1.0f);
 }
 
 void townhouse(MeshBuilder& mb, const Vec3& foot, const BuildingDef& def, Rng& rng) {
@@ -305,106 +416,174 @@ void townhouse(MeshBuilder& mb, const Vec3& foot, const BuildingDef& def, Rng& r
 
 void apartmentBlock(MeshBuilder& mb, const Vec3& foot, const BuildingDef& def, Rng& rng) {
     const int floors = std::max(3, def.floors);
-    const float h = float(floors) * kFloor;
-    const Color wallOptions[] = {palette::Concrete, palette::BrickPale, palette::Plaster};
-    const Color wall = palette::jitter(pick(rng, wallOptions), rng, 0.05f);
-    const Vec3 body{foot.x * 0.92f, 0.0f, foot.z * 0.92f};
+    const Color walls[] = {palette::Concrete, palette::BrickPale, palette::Plaster, palette::BrickRed};
+    const Color wall = palette::jitter(pick(rng, walls), rng, 0.05f);
+    const Color accent = palette::jitter(rng.chance(0.5f) ? palette::hex("5E656C") : palette::hex("C9BFA9"), rng, 0.05f);
+    const float side = rng.sign();
 
-    // Stepped massing: a taller core with a lower wing.
-    massBlock(mb, Vec3{}, {body.x, h, body.z}, wall);
-    if (rng.chance(0.6f) && floors > 4) {
-        const float coreH = h * rng.range(1.1f, 1.35f);
-        massBlock(mb, {foot.x * 0.18f, 0.0f, 0.0f},
-                  {foot.x * 0.45f, coreH, foot.z * 0.6f}, palette::shade(wall, 0.06f),
-                  false, true);
-        rooftopClutter(mb, foot * 0.5f, coreH, rng);
-    }
+    // An L round a courtyard: a long range on the street, a taller wing
+    // running back from one end, and a glazed stair where they meet.
+    const Vec3 street{foot.x * 0.92f, float(floors) * kFloor, foot.z * 0.46f};
+    const Vec3 streetAt{0.0f, 0.0f, foot.z * 0.21f};
+    const int back = floors + rng.range(0, 3);
+    const Vec3 wing{foot.x * 0.42f, float(back) * kFloor, foot.z * 0.62f};
+    const Vec3 wingAt{side * foot.x * 0.25f, 0.0f, -foot.z * 0.16f};
+    windowedBlock(mb, streetAt, street, floors, wall, 1.5f, true);
+    windowedBlock(mb, wingAt, wing, back, accent, 1.5f, true);
+    curtainWall(mb, {-side * foot.x * 0.05f, 0.0f, -foot.z * 0.08f},
+                {foot.x * 0.2f, float(floors) * kFloor + 0.5f, foot.z * 0.2f}, palette::GlassDay, palette::hex("4A4F55"));
 
-    for (int f = 0; f < floors; ++f) {
-        windowBand(mb, body, float(f) * kFloor + 0.62f, 0.44f, palette::GlassDay, 1.2f);
-
-        // Balconies on alternate floors.
-        if (f % 2 == 1) {
-            mb.addBox({0.0f, float(f) * kFloor + 0.42f, foot.z * 0.5f + 0.12f},
-                      {foot.x * 0.7f, 0.05f, 0.26f}, palette::ConcreteDark);
-            mb.addBox({0.0f, float(f) * kFloor + 0.62f, foot.z * 0.5f + 0.24f},
-                      {foot.x * 0.7f, 0.36f, 0.03f}, palette::MetalSteel);
+    // Balconies in stacks, each with a slab, glass and a rail.
+    const float face = streetAt.z + street.z * 0.5f;
+    for (int f = 1; f < floors; ++f)
+        for (float x : {-0.31f, 0.31f}) {
+            const float y = float(f) * kFloor + 0.3f;
+            const Vec3 p{foot.x * x, y, face + 0.13f};
+            mb.addBox(p, {0.7f, 0.05f, 0.28f}, palette::hex("CFCBC1"));
+            mb.pushSurface(surfaces::Glass);
+            mb.addBox(p + Vec3{0.0f, 0.15f, 0.13f}, {0.68f, 0.24f, 0.015f}, lit(palette::hex("9DB9C6")));
+            mb.popSurface();
+            mb.addBox(p + Vec3{0.0f, 0.28f, 0.13f}, {0.7f, 0.02f, 0.03f}, palette::hex("4A4F55"));
         }
-    }
 
-    mb.pushSurface(surfaces::Felt);
-    mb.addBox({0.0f, h + 0.06f, 0.0f}, {foot.x * 0.96f, 0.12f, foot.z * 0.96f},
-              palette::ConcreteDark);
+    // The way in.
+    mb.pushSurface(surfaces::Glass);
+    mb.addBox({0.0f, 0.36f, face + 0.03f}, {0.62f, 0.72f, 0.03f}, lit(palette::GlassDay));
     mb.popSurface();
-    rooftopClutter(mb, foot, h + 0.12f, rng);
+    mb.addBox({0.0f, 0.78f, face + 0.18f}, {0.86f, 0.05f, 0.4f}, palette::hex("4A4F55"));
+    mb.pushMatrix();
+    mb.translate(wingAt);
+    rooftopClutter(mb, wing * 0.9f, wing.y + 0.05f, rng);
+    mb.popMatrix();
 }
 
 void tower(MeshBuilder& mb, const Vec3& foot, const BuildingDef& def, Rng& rng) {
     const int floors = std::max(8, def.floors);
     const float h = float(floors) * kFloor;
-    const Color glass = palette::jitter(palette::GlassDay, rng, 0.08f);
-    const Color frame = palette::jitter(palette::ConcreteDark, rng, 0.05f);
+    const Color glasses[] = {palette::hex("7FA9C4"), palette::hex("86B0AE"), palette::hex("8FA0B8"), palette::hex("A8B4B8")};
+    const Color glass = palette::jitter(pick(rng, glasses), rng, 0.06f);
+    const Color frames[] = {palette::hex("D5D3CC"), palette::hex("4C5259"), palette::hex("8E8272")};
+    const Color frame = pick(rng, frames);
 
-    // Setbacks every few floors give the tower a profile instead of a slab.
-    const int sections = rng.range(2, 4);
-    float y = 0.0f;
-    float shrink = 1.0f;
+    // A stone podium at street scale, so the tower meets the pavement.
+    const float podium = 2.0f * kFloor;
+    windowedBlock(mb, Vec3{}, {foot.x * 0.94f, podium, foot.z * 0.94f}, 2, palette::jitter(palette::Concrete, rng, 0.05f), 1.4f, true);
+    mb.pushSurface(surfaces::Glass);
+    mb.addBox({0.0f, 0.42f, foot.z * 0.47f + 0.05f}, {foot.x * 0.42f, 0.84f, 0.05f}, lit(glass));
+    mb.popSurface();
+    mb.addBox({0.0f, 0.9f, foot.z * 0.47f + 0.22f}, {foot.x * 0.5f, 0.06f, 0.44f}, frame);
 
-    for (int s = 0; s < sections; ++s) {
-        const float sectionH = h / float(sections) * rng.range(0.85f, 1.15f);
-        const Vec3 size{foot.x * 0.9f * shrink, sectionH, foot.z * 0.9f * shrink};
-        massBlock(mb, {0.0f, y, 0.0f}, size, frame, s == 0, true);
-
-        const int bands = std::max(1, int(sectionH / kFloor + 0.5f));
-        for (int f = 0; f < bands; ++f)
-            windowBand(mb, {size.x, 0.0f, size.z}, y + float(f) * kFloor + 0.6f, 0.7f, glass, 1.5f);
-
-        y += sectionH;
-        shrink *= rng.range(0.76f, 0.9f);
+    const float up = h - podium;
+    float top = podium;
+    const int style = rng.range(0, 3);
+    if (style == 0) {
+        // Offset slabs: two shafts of different heights slipped past each other.
+        const float a = up * rng.range(0.74f, 0.86f);
+        const float s = rng.sign();
+        curtainWall(mb, {s * foot.x * 0.13f, podium, 0.05f * foot.z}, {foot.x * 0.46f, up, foot.z * 0.6f}, glass, frame);
+        curtainWall(mb, {-s * foot.x * 0.2f, podium, -0.06f * foot.z}, {foot.x * 0.36f, a, foot.z * 0.7f}, palette::shade(glass, 0.12f), frame);
+        top += up;
+    } else if (style == 1) {
+        // Round, with a ring at every floor and a drum on top.
+        const float r = std::min(foot.x, foot.z) * 0.36f;
+        mb.pushSurface(surfaces::Glass);
+        mb.addCylinder({0.0f, podium, 0.0f}, r, r, up, 28, lit(glass), true);
+        mb.popSurface();
+        mb.pushSurface(surfaces::Metal);
+        const int n = int(up / kFloor);
+        for (int f = 0; f <= n; ++f)
+            mb.addCylinder({0.0f, podium + up * float(f) / float(n) - 0.05f, 0.0f}, r + 0.035f, r + 0.035f, 0.1f, 28, frame, true, true);
+        for (int i = 0; i < 14; ++i) {
+            const float a = float(i) / 14.0f * kTwoPi;
+            mb.addBox({std::cos(a) * r, podium + up * 0.5f, std::sin(a) * r}, {0.05f, up, 0.05f}, frame);
+        }
+        mb.popSurface();
+        mb.addCylinder({0.0f, podium + up, 0.0f}, r * 0.6f, r * 0.55f, 0.7f, 20, frame, true);
+        top += up + 0.7f;
+    } else {
+        // Stepped back towards the top, each step a terrace.
+        const float parts[] = {0.5f, 0.3f, 0.2f};
+        float width = 0.72f;
+        for (float part : parts) {
+            curtainWall(mb, {0.0f, top, 0.0f}, {foot.x * width, up * part, foot.z * width}, glass, frame);
+            top += up * part;
+            width -= 0.14f;
+        }
     }
-
-    // Crown.
-    mb.addBox({0.0f, y + 0.1f, 0.0f}, {foot.x * 0.5f, 0.2f, foot.z * 0.5f}, frame);
-    mb.addCylinder({0.0f, y + 0.2f, 0.0f}, 0.05f, 0.03f, rng.range(0.8f, 2.2f), 5,
-                   palette::MetalSteel, true);
+    mb.addGroundedBox({0.0f, top, 0.0f}, {foot.x * 0.18f, 0.45f, foot.z * 0.2f}, frame);
+    if (floors > 14)
+        mb.addCylinder({0.0f, top + 0.45f, 0.0f}, 0.045f, 0.012f, rng.range(1.2f, 2.4f), 6, palette::MetalSteel, true);
 }
 
 // --- commercial -----------------------------------------------------------
 
 void shop(MeshBuilder& mb, const Vec3& foot, const BuildingDef& def, Rng& rng) {
-    const int floors = std::max(1, def.floors);
-    const float h = float(floors) * kFloor;
-    const Color wallOptions[] = {palette::Plaster, palette::BrickPale, palette::Concrete};
-    const Color wall = palette::jitter(pick(rng, wallOptions), rng, 0.06f);
-    const Color awning = palette::jitter(pick(rng, palette::CarBodies), rng, 0.1f);
-    const Vec3 body{foot.x * 0.92f, 0.0f, foot.z * 0.92f};
+    // Flats or a stockroom over the shop, as on any high street.
+    const int floors = std::max(1, def.floors) + (rng.chance(0.55f) ? 1 : 0);
+    const float h = float(floors) * kFloor + 0.12f;
+    const Color walls[] = {palette::Plaster, palette::BrickPale, palette::BrickRed, palette::hex("D9CDB4")};
+    const Color fronts[] = {palette::hex("2F5B44"), palette::hex("27496B"), palette::hex("8C2F2A"),
+                            palette::hex("3A3A3C"), palette::hex("B98A2E")};
+    const Color wall = palette::jitter(pick(rng, walls), rng, 0.05f);
+    const Color front = pick(rng, fronts);
+    const Vec3 body{foot.x * 0.94f, h, foot.z * 0.74f};
+    const Vec3 at{0.0f, 0.0f, foot.z * 0.09f};
+    const float face = at.z + body.z * 0.5f;
 
-    massBlock(mb, Vec3{}, {body.x, h, body.z}, wall);
+    // A low stockroom behind, so the block steps down at the back.
+    massBlock(mb, {-foot.x * 0.14f, 0.0f, -foot.z * 0.34f}, {foot.x * 0.6f, 0.86f, foot.z * 0.26f}, wall, true, true);
+    const bool pitched = floors > 1 && rng.chance(0.55f);
+    massBlock(mb, at, body, wall, false, !pitched);
+    if (pitched) {
+        mb.pushSurface(surfaces::Tile);
+        mb.addGableRoof(at + Vec3{0.0f, h, 0.0f}, body, body.z * 0.38f, palette::jitter(palette::RoofSlate, rng, 0.06f), false, 0.08f, wall, wallSurface(wall));
+        mb.popSurface();
+    } else {
+        // A stepped gable hides the flat roof from the street.
+        mb.pushSurface(wallSurface(wall));
+        mb.addGroundedBox({0.0f, h, face - 0.06f}, {body.x * 0.9f, 0.2f, 0.1f}, wall);
+        mb.addGroundedBox({0.0f, h + 0.2f, face - 0.06f}, {body.x * 0.42f, 0.17f, 0.1f}, wall);
+        mb.popSurface();
+        mb.pushMatrix(); mb.translate(at); rooftopClutter(mb, body * 0.8f, h, rng); mb.popMatrix();
+    }
 
-    // Full-height shopfront glazing at street level.
+    // Shopfronts: timber surround, stall riser, big panes, a recessed door
+    // and a sign, repeated for every unit in a parade.
+    const int units = std::max(1, int(foot.x / 1.8f + 0.3f));
+    const float uw = body.x / float(units);
+    for (int u = 0; u < units; ++u) {
+        const Color paint = units > 1 ? pick(rng, fronts) : front;
+        mb.pushMatrix();
+        mb.translate({-body.x * 0.5f + uw * (float(u) + 0.5f), 0.0f, face});
+        mb.addBox({0.0f, 0.47f, 0.02f}, {uw * 0.94f, 0.94f, 0.05f}, paint);
+        const float dx = uw * 0.3f * (u % 2 == 0 ? 1.0f : -1.0f), glassW = uw * 0.54f, gx = -dx * 0.55f;
+        mb.pushSurface(surfaces::Glass);
+        mb.addPanel({gx, 0.48f, 0.05f}, glassW, 0.56f, lit(palette::GlassDay));
+        mb.addPanel({dx, 0.4f, 0.05f}, 0.24f, 0.66f, lit(palette::GlassDay));
+        mb.popSurface();
+        for (float m : {-1.0f / 6.0f, 1.0f / 6.0f}) mb.addBox({gx + glassW * m, 0.48f, 0.055f}, {0.025f, 0.56f, 0.02f}, paint);
+        mb.addBox({0.0f, 1.0f, 0.05f}, {uw * 0.94f, 0.17f, 0.09f}, palette::shade(paint, 0.25f));
+        mb.addPanel({0.0f, 1.0f, 0.097f}, uw * 0.6f, 0.07f, lit(palette::hex("F2E9D2")));
+        // A striped awning, sloping, not a shelf.
+        if (rng.chance(0.65f)) {
+            const int stripes = std::max(5, int(uw / 0.16f));
+            for (int i = 0; i < stripes; ++i) {
+                const float a = -uw * 0.45f + uw * 0.9f * float(i) / float(stripes), b = a + uw * 0.9f / float(stripes);
+                const Color c = i % 2 == 0 ? paint : palette::hex("EFEAE0");
+                mb.addQuad({a, 0.7f, 0.42f}, {b, 0.7f, 0.42f}, {b, 0.9f, 0.08f}, {a, 0.9f, 0.08f}, c);
+                mb.addQuad({a, 0.9f, 0.08f}, {b, 0.9f, 0.08f}, {b, 0.7f, 0.42f}, {a, 0.7f, 0.42f}, c.shaded(0.7f));
+                mb.addQuad({a, 0.64f, 0.42f}, {b, 0.64f, 0.42f}, {b, 0.7f, 0.42f}, {a, 0.7f, 0.42f}, c.shaded(0.92f));
+            }
+        }
+        mb.popMatrix();
+    }
     mb.pushMatrix();
-    mb.translate({0.0f, 0.46f, foot.z * 0.46f + 0.015f});
-    mb.pushSurface(surfaces::Glass);
-    mb.addPanel(Vec3{}, foot.x * 0.78f, 0.78f, lit(palette::GlassDay));
-    mb.popSurface();
-    mb.popMatrix();
-
-    // Awning over the pavement.
-    mb.addBox({0.0f, 0.96f, foot.z * 0.5f + 0.2f}, {foot.x * 0.86f, 0.06f, 0.42f}, awning);
-
-    // Sign band.
-    mb.pushMatrix();
-    mb.translate({0.0f, 1.16f, foot.z * 0.46f + 0.02f});
-    mb.addPanel(Vec3{}, foot.x * 0.7f, 0.22f, lit(awning));
-    mb.popMatrix();
-
+    mb.translate(at);
     for (int f = 1; f < floors; ++f)
-        windowBand(mb, body, float(f) * kFloor + 0.6f, 0.4f, palette::GlassDay, 1.1f);
-
-    mb.pushSurface(surfaces::Felt);
-    mb.addBox({0.0f, h + 0.05f, 0.0f}, {foot.x * 0.96f, 0.1f, foot.z * 0.96f},
-              palette::ConcreteDark);
-    mb.popSurface();
+        windowBand(mb, {body.x, 0.0f, body.z}, float(f) * kFloor + 0.66f, 0.46f, palette::GlassDay, 1.35f);
+    windowRow(mb, { body.x * 0.5f, 0.0f, 0.0f}, body.z * 0.8f, 0.6f, 1, 0.26f, 0.34f, palette::GlassDay,  90.0f);
+    windowRow(mb, {-body.x * 0.5f, 0.0f, 0.0f}, body.z * 0.8f, 0.6f, 1, 0.26f, 0.34f, palette::GlassDay, 270.0f);
+    mb.popMatrix();
 }
 
 void bigBox(MeshBuilder& mb, const Vec3& foot, Rng& rng) {

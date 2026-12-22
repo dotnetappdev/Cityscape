@@ -59,7 +59,17 @@ void CitySimulation::update(WorldGrid& grid, RoadNetwork& roads, BuildingRegistr
 
 void CitySimulation::tickDay(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& buildings,
                              CityState& city, float days) {
+    roadTiles_ = roads.tileCount();
     utilities_.recalculate(grid, roads, buildings);
+    const Budget& plan = city.budget;
+    fields_.funding = [&plan](ServiceKind k) {
+        Department d = Department::Leisure;
+        if (k == ServiceKind::Police || k == ServiceKind::Fire) d = Department::Safety;
+        else if (k == ServiceKind::Health)    d = Department::Health;
+        else if (k == ServiceKind::Education) d = Department::Education;
+        else if (k == ServiceKind::Transit)   d = Department::Roads;
+        return float(plan.funding[int(d)]) / 100.0f;
+    };
     fields_.recalculate(grid, roads, buildings, days);
 
     // Farming runs before the economy so the harvest lands in the same tick
@@ -81,6 +91,7 @@ void CitySimulation::tickDay(WorldGrid& grid, RoadNetwork& roads, BuildingRegist
     farms_.refresh(grid);
 
     updatePopulation(buildings, city, days);
+    updateShopping(buildings, city, days);
     updateEconomy(buildings, city, days);
     updateDemand(city);
     updateHappiness(grid, city);
@@ -152,6 +163,14 @@ void CitySimulation::updatePopulation(BuildingRegistry& buildings, CityState& ci
     // People move in where the building is actually habitable, and drift away
     // where it is not. The rate is gentle so a district fills over days.
     const float rate = 1.0f - std::exp(-days * 0.6f);
+    // Move at least one whole person towards the target. Rounding the eased
+    // value froze a four-person cottage at one, so homes never filled.
+    auto approach = [rate](int now, float target) {
+        const int goal = int(target + 0.5f);
+        if (now == goal) return now;
+        const int step = int(float(goal - now) * rate);
+        return now + (step != 0 ? step : (goal > now ? 1 : -1));
+    };
 
     for (BuildingInstance& b : buildings.mutableBuildings()) {
         if (!b.def || !b.isComplete()) continue;
@@ -164,7 +183,7 @@ void CitySimulation::updatePopulation(BuildingRegistry& buildings, CityState& ci
             habitability *= clampf(b.condition, 0.1f, 1.0f);
 
             const float target = float(b.def->residents) * habitability;
-            b.occupants = int(lerpf(float(b.occupants), target, rate) + 0.5f);
+            b.occupants = approach(b.occupants, target);
             population += b.occupants;
             capacity   += b.def->residents;
         }
@@ -174,18 +193,25 @@ void CitySimulation::updatePopulation(BuildingRegistry& buildings, CityState& ci
             // A workplace only staffs up if people can reach it.
             const float reachable = b.hasRoadAccess ? 1.0f : 0.15f;
             const float target = float(b.def->jobs) * reachable;
-            b.staffedJobs = int(lerpf(float(b.staffedJobs), target, rate) + 0.5f);
+            b.staffedJobs = approach(b.staffedJobs, target);
         }
     }
 
     // Jobs cannot be filled by more workers than the city has.
     const int workforce = int(float(population) * 0.62f);
-    int remaining = workforce;
+    // Everyone runs equally short-handed. Filling them in list order gave the
+    // first few buildings everybody and left every shop without a till.
+    int wantedStaff = 0;
+    for (const BuildingInstance& b : buildings.buildings())
+        if (b.def && b.def->jobs > 0 && b.isComplete()) wantedStaff += b.staffedJobs;
+    const float share = wantedStaff > workforce ? float(workforce) / float(wantedStaff) : 1.0f;
+    float owed = 0.0f;
     for (BuildingInstance& b : buildings.mutableBuildings()) {
         if (!b.def || b.def->jobs <= 0) continue;
-        const int take = std::min(b.staffedJobs, std::max(0, remaining));
+        owed += float(b.staffedJobs) * share;
+        const int take = std::min(b.staffedJobs, int(owed + 0.001f));
+        owed -= float(take);
         b.staffedJobs = take;
-        remaining -= take;
         staffed += take;
     }
 
@@ -195,52 +221,160 @@ void CitySimulation::updatePopulation(BuildingRegistry& buildings, CityState& ci
     city.homeless   = std::max(0, workforce - capacity);
 }
 
-void CitySimulation::updateEconomy(const BuildingRegistry& buildings, CityState& city,
-                                   float days) {
-    int upkeep = 0;
-    for (const BuildingInstance& b : buildings.buildings()) {
-        if (!b.def) continue;
-        upkeep += b.def->upkeepPerDay;
+void CitySimulation::recordPurchase(BuildingInstance& shop, int people, int spent) {
+    shop.visitsToday  += people;
+    shop.takingsToday += spent;
+    walkInSales_      += spent;
+}
+
+// Households spend in proportion to how many they are and how things are
+// going; shops sell what their staff can handle. The people seen walking in
+// are part of that total, and the rest of the city makes up the difference.
+void CitySimulation::updateShopping(BuildingRegistry& buildings, CityState& city, float days) {
+    const int today = int(city.elapsedDays);
+    if (today != lastTradingDay_) {
+        lastTradingDay_ = today;
+        for (BuildingInstance& b : buildings.mutableBuildings()) {
+            if (!b.isShop()) continue;
+            b.visitsYesterday  = b.visitsToday;   b.visitsToday  = 0;
+            b.takingsYesterday = b.takingsToday;  b.takingsToday = 0;
+        }
     }
 
-    // Residents pay rates, employers pay business rates. Both scale with how
-    // desirable the city is, so improving it pays for itself.
-    // Tuned against the soak test: a city with its services working and its
-    // people employed should run a modest surplus, and one that has
-    // over-built infrastructure for its population should not.
-    const float prosperity = 0.7f + city.happiness * 0.7f;
-    const int residentTax = int(float(city.population) * 1.9f * prosperity);
-    const int businessTax = int(float(city.employed) * 2.6f * prosperity);
+    constexpr float kBasket = 6.0f, kSalesPerStaff = 45.0f;
+    const float wanted = float(city.population) * 4.0f * (0.6f + 0.6f * city.happiness);
+    float capacity = 0.0f;
+    for (const BuildingInstance& b : buildings.buildings())
+        if (b.isShop() && b.hasPower) capacity += float(b.staffedJobs) * kSalesPerStaff;
 
-    city.incomePerDay = residentTax + businessTax;
+    const float sold = std::min(wanted, capacity);
+    city.shoppingWanted = int(wanted);
+    city.shoppingDone   = int(sold);
+
+    const float rest = std::max(0.0f, sold * days - float(walkInSales_));
+    walkInSales_ = 0;
+    if (capacity <= 0.0f) return;
+    for (BuildingInstance& b : buildings.mutableBuildings()) {
+        if (!b.isShop() || !b.hasPower) continue;
+        const float share = rest * float(b.staffedJobs) * kSalesPerStaff / capacity;
+        b.takingsToday += int(share + 0.5f);
+        b.visitsToday  += int(share / kBasket + 0.5f);
+    }
+}
+
+Department CitySimulation::departmentOf(const BuildingDef& def, bool& utility, bool& other) {
+    utility = def.category == BuildCategory::Power || def.category == BuildCategory::WaterWorks;
+    other = false;
+    if (utility) return Department::Roads;
+    switch (def.service) {
+        case ServiceKind::Police:
+        case ServiceKind::Fire:      return Department::Safety;
+        case ServiceKind::Health:    return Department::Health;
+        case ServiceKind::Education: return Department::Education;
+        case ServiceKind::Leisure:
+        case ServiceKind::Faith:     return Department::Leisure;
+        case ServiceKind::Transit:   return Department::Roads;
+        default: break;
+    }
+    if (def.category == BuildCategory::Transport) return Department::Roads;
+    if (def.category == BuildCategory::Leisure)   return Department::Leisure;
+    if (def.category == BuildCategory::Education) return Department::Education;
+    other = true;
+    return Department::Roads;
+}
+
+void CitySimulation::updateEconomy(const BuildingRegistry& buildings, CityState& city,
+                                   float days) {
+    Budget& book = city.budget;
+    float cost[int(Department::Count)] = {};
+    float utilities = 0.0f, otherCost = 0.0f;
+    float commercialStaff = 0.0f, industrialStaff = 0.0f;
+
+    for (const BuildingInstance& b : buildings.buildings()) {
+        if (!b.def) continue;
+        bool utility = false, other = false;
+        const Department d = departmentOf(*b.def, utility, other);
+        // Homes, shops and works pay their own way; the city keeps up the rest.
+        if (utility)                     utilities += float(b.def->upkeepPerDay);
+        else if (b.def->isGrowable || other) otherCost += float(b.def->upkeepPerDay);
+        else                             cost[int(d)] += float(b.def->upkeepPerDay);
+
+        const bool industry = b.def->growsIn == ZoneType::Industrial ||
+                              b.def->category == BuildCategory::Industry ||
+                              b.def->category == BuildCategory::Farming;
+        (industry ? industrialStaff : commercialStaff) += float(b.staffedJobs);
+    }
+
+    // Tuned against the soak test: a city with its services working and its
+    // people employed should run a modest surplus at the usual tax rate.
+    const float prosperity = 0.7f + city.happiness * 0.7f;
+    auto rate = [](int tax) { return float(tax) / float(Budget::kNeutralTax); };
+    book.inResidential = int(float(city.population) * 1.2f * prosperity * rate(book.taxResidential));
+    book.inCommercial  = int(commercialStaff * 1.2f * prosperity * rate(book.taxCommercial));
+    book.inIndustrial  = int(industrialStaff * 1.8f * prosperity * rate(book.taxIndustrial));
+    book.inSales       = int(float(city.shoppingDone) * float(book.taxCommercial) / 100.0f);
+
+    int upkeep = 0;
+    for (int d = 0; d < int(Department::Count); ++d) {
+        if (d == int(Department::Roads)) cost[d] += float(roadTiles_) * 0.6f;   // upkeep of every tile
+        book.out[d] = int(cost[d] * float(book.funding[d]) / 100.0f + 0.5f);
+        upkeep += book.out[d];
+    }
+    book.outUtilities = int(utilities);
+    book.outOther     = int(otherCost);
+    book.outLoans     = book.loanCount() * Budget::kLoanPayment;
+    upkeep += book.outUtilities + book.outOther + book.outLoans;
+
+    city.incomePerDay = book.inResidential + book.inCommercial + book.inIndustrial + book.inSales;
     city.upkeepPerDay = upkeep;
+
+    // Loans run down by whole days.
+    static double lastDay = 0.0;
+    if (city.elapsedDays < lastDay) lastDay = city.elapsedDays;
+    while (city.elapsedDays - lastDay >= 1.0) {
+        lastDay += 1.0;
+        for (int& d : book.loanDaysLeft) if (d > 0) --d;
+    }
 
     // Carried as a running fraction so a quarter-day tick does not round the
     // whole balance away to nothing.
-    static float carry = 0.0f;
-    const float change = float(city.balancePerDay()) * days + carry;
+    const float change = float(city.balancePerDay()) * days + moneyCarry_;
     const int whole = int(change);
-    carry = change - float(whole);
+    moneyCarry_ = change - float(whole);
     city.funds += whole;
 }
 
-void CitySimulation::updateDemand(const CityState& city) {
+void CitySimulation::updateDemand(CityState& city) {
     // Residential demand rises when there are jobs going spare, commercial
     // when there are people to sell to, industry behind both.
     const float people = float(std::max(1, city.population));
     const float jobs   = float(std::max(1, city.jobs));
 
     const float jobsPerPerson = jobs / people;
-    const float residential = saturate(0.25f + (jobsPerPerson - 0.55f) * 1.2f +
+    float residential = saturate(0.25f + (jobsPerPerson - 0.55f) * 1.2f +
                                        float(city.homeless) / people * 0.5f);
 
-    const float commercial = saturate(0.2f + (people / std::max(1.0f, jobs) - 0.9f) * 0.8f +
+    float commercial = saturate(0.2f + (people / std::max(1.0f, jobs) - 0.9f) * 0.8f +
                                       city.happiness * 0.25f);
 
-    const float industrial = saturate(0.18f + (people / 900.0f) * 0.5f +
+    float industrial = saturate(0.18f + (people / 900.0f) * 0.5f +
                                       (1.0f - city.unemployment()) * 0.2f);
 
-    const float office = saturate((float(city.level) - 4.0f) * 0.14f + commercial * 0.4f);
+    float office = saturate((float(city.level) - 4.0f) * 0.14f + commercial * 0.4f);
+
+    // Tax is felt against the usual rate, and shoppers who cannot find
+    // anywhere to spend are the best reason to open a shop.
+    const Budget& book = city.budget;
+    auto taxed = [](float demand, int tax) {
+        return saturate(demand - float(tax - Budget::kNeutralTax) * 0.055f);
+    };
+    const float unmet = city.shoppingWanted > 0
+        ? 1.0f - float(city.shoppingDone) / float(city.shoppingWanted) : 0.0f;
+    residential = taxed(residential, book.taxResidential);
+    commercial  = taxed(saturate(commercial + unmet * 0.5f), book.taxCommercial);
+    industrial  = taxed(industrial, book.taxIndustrial);
+    office      = taxed(office, book.taxCommercial);
+    city.demandR = residential; city.demandC = commercial; city.demandI = industrial;
 
     demand_[size_t(ZoneType::ResidentialLow)]    = residential;
     demand_[size_t(ZoneType::ResidentialMedium)] = residential * 0.85f;
@@ -263,6 +397,14 @@ void CitySimulation::updateHappiness(const WorldGrid& grid, CityState& city) {
     score -= fields_.averagePollution(grid) * 0.25f;
     score -= city.unemployment() * 0.3f;
     if (city.funds < 0) score -= 0.1f;
+    // Shops within reach, and what people make of the tax bill and services.
+    if (city.shoppingWanted > 0)
+        score += 0.06f * float(city.shoppingDone) / float(city.shoppingWanted);
+    const Budget& book = city.budget;
+    score -= float(book.taxResidential - Budget::kNeutralTax) * 0.022f;
+    float funding = 0.0f;
+    for (int f : book.funding) funding += float(f - 100) / 100.0f;
+    score += funding / float(int(Department::Count)) * 0.18f;
 
     // Eased rather than snapped, so one bad day does not swing the whole mood.
     city.happiness = lerpf(city.happiness, saturate(score), 0.25f);

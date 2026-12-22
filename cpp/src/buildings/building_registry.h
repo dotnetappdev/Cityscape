@@ -46,6 +46,15 @@ struct BuildingInstance {
     int staffedJobs = 0;
     int occupants   = 0;
 
+    // Shops: today's trade so far, and yesterday's for the record.
+    int visitsToday = 0, visitsYesterday = 0;
+    int takingsToday = 0, takingsYesterday = 0;
+    bool isShop() const {
+        return def && (def->archetype == BuildingArchetype::Shop ||
+                       def->archetype == BuildingArchetype::BigBox ||
+                       def->archetype == BuildingArchetype::Market);
+    }
+
     bool hasPower      = false;
     bool hasWater      = false;
     bool hasSewage     = false;

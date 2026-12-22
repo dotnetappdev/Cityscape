@@ -133,8 +133,15 @@ public:
                 }
 
                 case SDL_MOUSEMOTION:
-                    in.mouseX   = ev.motion.x;
-                    in.mouseY   = ev.motion.y;
+                {
+                    // The interface is laid out in drawable pixels, which on a
+                    // high-density screen are not the pixels SDL reports.
+                    int ww = 1, wh = 1, dw = 1, dh = 1;
+                    SDL_GetWindowSize(window_, &ww, &wh);
+                    SDL_GL_GetDrawableSize(window_, &dw, &dh);
+                    in.mouseX = ev.motion.x * dw / std::max(1, ww);
+                    in.mouseY = ev.motion.y * dh / std::max(1, wh);
+                }
                     in.mouseDX += ev.motion.xrel;
                     in.mouseDY += ev.motion.yrel;
                     break;

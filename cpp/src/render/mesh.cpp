@@ -330,7 +330,10 @@ void MeshBuilder::addPyramid(const Vec3& baseCentre, const Vec3& footprint, floa
 void MeshBuilder::addCylinder(const Vec3& baseCentre, float radiusBottom, float radiusTop,
                               float height, int sides, const Color& color,
                               bool capTop, bool capBottom, std::optional<Color> topColor) {
-    sides = std::max(3, sides);
+    // Anything meant to be round gets enough sides, and smooth normals, to be
+    // round. Posts and low-sided shapes keep their facets.
+    const bool smooth = sides >= 8;
+    sides = smooth ? std::max(24, sides) : std::max(3, sides);
     const float y0 = baseCentre.y;
     const float y1 = baseCentre.y + height;
     const Color cap = topColor.value_or(color.shaded(1.12f));
@@ -349,7 +352,16 @@ void MeshBuilder::addCylinder(const Vec3& baseCentre, float radiusBottom, float 
         // Facet shading follows the angle, so a cylinder reads as round even
         // with a low side count and no smooth normals.
         const float facing = 0.86f + 0.18f * (0.5f + 0.5f * c0);
-        addQuad(b1, b0, t0p, t1p, color.shaded(facing));
+        if (!smooth) {
+            addQuad(b1, b0, t0p, t1p, color.shaded(facing));
+        } else {
+            const float lean = height > 1e-4f ? (radiusBottom - radiusTop) / height : 0.0f;
+            const Vec3 o = transformPoint(Vec3{});
+            const Vec3 n0 = (transformPoint({c0, lean, s0}) - o).normalised();
+            const Vec3 n1 = (transformPoint({c1, lean, s1}) - o).normalised();
+            addSmoothTriangle({b1, b0, t0p}, {n1, n0, n0}, {color, color, color});
+            addSmoothTriangle({b1, t0p, t1p}, {n1, n0, n1}, {color, color, color});
+        }
 
         if (capTop && radiusTop > 1e-5f)
             addTriangle(Vec3{baseCentre.x, y1, baseCentre.z}, t1p, t0p, cap);

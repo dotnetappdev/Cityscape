@@ -1,313 +1,551 @@
 #include "ui/hud.h"
+#include "buildings/building_database.h"
 
-#include <array>
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdio>
+#include <fstream>
 
 namespace cityscape {
 namespace {
 
-struct CategoryEntry {
-    BuildCategory category;
-    const char*   label;
-    const char*   shortcut;
-};
+struct CategoryEntry { BuildCategory category; const char* label; const char* key; const char* colour; };
 
-// Terraform and Demolish sit at the end, away from the building tools, so a
-// mis-click does not bulldoze anything.
+// The two that can undo the player's work sit at the far end.
 constexpr std::array<CategoryEntry, 13> kCategories = {{
-    {BuildCategory::Zoning,     "ZONE",   "1"},
-    {BuildCategory::Roads,      "ROAD",   "2"},
-    // Houses, shops and offices, placed directly rather than waiting for a
-    // zone to grow them.
-    {BuildCategory::Buildings,  "BUILD",  "3"},
-    {BuildCategory::Farming,    "FARM",   "4"},
-    {BuildCategory::Power,      "POWER",  "5"},
-    {BuildCategory::WaterWorks, "WATER",  "6"},
-    {BuildCategory::Services,   "SERV",   "7"},
-    {BuildCategory::Education,  "EDU",    "8"},
-    {BuildCategory::Leisure,    "PARK",   "9"},
-    {BuildCategory::Transport,  "TRANS",  "0"},
-    {BuildCategory::Industry,   "IND",    "I"},
-    {BuildCategory::Terraform,  "LAND",   "-"},
-    {BuildCategory::Demolish,   "RAZE",   "="},
+    {BuildCategory::Zoning,     "Zones",     "1", "3E9F5C"},
+    {BuildCategory::Roads,      "Roads",     "2", "5F6B78"},
+    {BuildCategory::Buildings,  "Buildings", "3", "A8713C"},
+    {BuildCategory::Farming,    "Farming",   "4", "8B8A2C"},
+    {BuildCategory::Power,      "Power",     "5", "C98A12"},
+    {BuildCategory::WaterWorks, "Water",     "6", "2583BE"},
+    {BuildCategory::Services,   "Services",  "7", "C7443B"},
+    {BuildCategory::Education,  "Schools",   "8", "6A5BB8"},
+    {BuildCategory::Leisure,    "Parks",     "9", "4F9A35"},
+    {BuildCategory::Transport,  "Transport", "0", "1F8C96"},
+    {BuildCategory::Industry,   "Industry",  "-", "96683A"},
+    {BuildCategory::Terraform,  "Land",      "=", "80664C"},
+    {BuildCategory::Demolish,   "Bulldoze",  "B", "B5532A"},
 }};
 
-Color categoryColor(BuildCategory c) {
-    switch (c) {
-        case BuildCategory::Zoning:     return palette::hex("5BC27A");
-        case BuildCategory::Roads:      return palette::hex("9A9A94");
-        case BuildCategory::Buildings:  return palette::hex("C8A878");
-        case BuildCategory::Farming:    return palette::hex("C2B45A");
-        case BuildCategory::Power:      return palette::hex("E8C54A");
-        case BuildCategory::WaterWorks: return palette::hex("4FA8D4");
-        case BuildCategory::Services:   return palette::hex("E05A4A");
-        case BuildCategory::Education:  return palette::hex("7A8CD4");
-        case BuildCategory::Leisure:    return palette::hex("8FD46A");
-        case BuildCategory::Transport:  return palette::hex("46B0E0");
-        case BuildCategory::Industry:   return palette::hex("D4A03A");
-        case BuildCategory::Terraform:  return palette::hex("A3866A");
-        case BuildCategory::Demolish:   return palette::hex("E04A3A");
-        default:                        return palette::UiAccent;
+std::string money(int64_t v) {
+    std::string digits = std::to_string(v < 0 ? -v : v), out;
+    for (size_t i = 0; i < digits.size(); ++i) {
+        if (i > 0 && (digits.size() - i) % 3 == 0) out += ',';
+        out += digits[i];
     }
+    return (v < 0 ? "-$" : "$") + out;
 }
-
-std::string compactNumber(int value) {
-    char buffer[24];
-    if (value >= 1000000)      std::snprintf(buffer, sizeof buffer, "%.1fM", double(value) / 1e6);
-    else if (value >= 10000)   std::snprintf(buffer, sizeof buffer, "%.1fK", double(value) / 1e3);
-    else                       std::snprintf(buffer, sizeof buffer, "%d", value);
-    return buffer;
-}
+std::string number(int64_t v) { std::string s = money(v); s.erase(s.find('$'), 1); return s; }
+std::string percent(float v) { return std::to_string(int(saturate(v) * 100.0f + 0.5f)) + "%"; }
 
 } // namespace
 
-void Hud::drawCategoryIcon(UiRenderer& ui, BuildCategory c,
-                           float x, float y, float size, const Color& tint) {
-    // Each icon is a few rectangles. At this size a recognisable silhouette
-    // beats any amount of detail, and it keeps the UI asset-free like the
-    // rest of the game.
-    const float u = size / 8.0f;
-    switch (c) {
-        case BuildCategory::Zoning:
-            ui.frame(x + u, y + u, size - u * 2.0f, size - u * 2.0f, u, tint);
-            ui.rect(x + u * 3.0f, y + u * 3.0f, u * 2.0f, u * 2.0f, tint);
-            break;
-        case BuildCategory::Roads:
-            ui.rect(x + u, y + u * 3.0f, size - u * 2.0f, u * 2.0f, tint);
-            for (int i = 0; i < 3; ++i)
-                ui.rect(x + u * (1.5f + float(i) * 2.0f), y + u * 3.7f, u, u * 0.6f,
-                        palette::UiPanel);
-            break;
-        case BuildCategory::Buildings: {
-            // A low block beside a taller one, with windows: the plainest
-            // thing that reads as "put up a building" at this size.
-            ui.rect(x + u * 1.2f, y + u * 3.2f, u * 2.6f, u * 3.6f, tint);
-            ui.rect(x + u * 4.4f, y + u * 1.4f, u * 2.4f, u * 5.4f, tint);
-            for (int i = 0; i < 2; ++i)
-                for (int j = 0; j < 2; ++j)
-                    ui.rect(x + u * (1.7f + float(i) * 1.2f), y + u * (3.8f + float(j) * 1.3f),
-                            u * 0.7f, u * 0.8f, palette::UiPanel);
-            for (int j = 0; j < 3; ++j)
-                ui.rect(x + u * 5.1f, y + u * (2.0f + float(j) * 1.4f), u * 0.9f, u * 0.8f,
-                        palette::UiPanel);
-            break;
+bool UiSettings::load(const std::string& path) {
+    std::ifstream in(path);
+    std::string key; int value = 0;
+    if (!in) return false;
+    while (in >> key >> value) {
+        if (key == "text")     textPercent  = std::clamp(value, 75, 250);
+        if (key == "contrast") highContrast = value != 0;
+        if (key == "colours")  colourSafe   = value != 0;
+    }
+    return true;
+}
+bool UiSettings::save(const std::string& path) const {
+    std::ofstream out(path);
+    out << "text " << textPercent << "\ncontrast " << int(highContrast)
+        << "\ncolours " << int(colourSafe) << "\n";
+    return bool(out);
+}
+
+const char* Hud::shortcutFor(int i) { return kCategories[size_t(i)].key; }
+BuildCategory Hud::categoryAt(int i) { return kCategories[size_t(i)].category; }
+int Hud::categoryCount() { return int(kCategories.size()); }
+
+// Every pair used for text here keeps at least 4.5:1 contrast.
+struct Hud::Theme {
+    Color panel, raised, edge, ink, dim, accent, onAccent, good, bad, track, focus;
+};
+
+// One frame's worth of context, and the widgets built on it.
+struct Hud::Frame {
+    Hud& hud; UiRenderer& ui; CityState& city; const CitySimulation& sim;
+    const BuildingRegistry& registry; const Thumbnails& thumbs; const BuildingDef* tool;
+    float speed; const HudInput& in; float S; Theme t; HudActions out;
+    float barTop = 0.0f;
+
+    float W() const { return float(ui.screenWidth()) / S; }
+    float H() const { return float(ui.screenHeight()) / S; }
+    void box(float x, float y, float w, float h, float r, const Color& c) { ui.box(x * S, y * S, w * S, h * S, r * S, c); }
+    void line(float x0, float y0, float x1, float y1, float th, const Color& c) { ui.line(x0 * S, y0 * S, x1 * S, y1 * S, th * S, c); }
+    void outline(float x, float y, float w, float h, float r, float th, const Color& c) { ui.outline(x * S, y * S, w * S, h * S, r * S, th * S, c); }
+    void text(float x, float cy, float size, const Color& c, const std::string& s, TextAlign a = TextAlign::Left) { ui.text(x * S, cy * S, size * S, c, s, a); }
+    float width(const std::string& s, float size) const { return ui.textWidth(s, size * S) / S; }
+    bool over(float x, float y, float w, float h) const {
+        const float mx = float(in.mouseX) / S, my = float(in.mouseY) / S;
+        return mx >= x && mx < x + w && my >= y && my < y + h;
+    }
+    // A surface that swallows the pointer, so clicks do not reach the city.
+    void surface(float x, float y, float w, float h, float r) {
+        box(x - 1, y + 3, w + 2, h + 1, r + 2, Color{0, 0, 0, 0.22f});
+        box(x, y, w, h, r, t.panel);
+        outline(x, y, w, h, r, hud.settings_.highContrast ? 2.0f : 1.0f, t.edge);
+        if (over(x, y, w, h)) hud.pointerOverUi_ = true;
+    }
+    // Registers a control for mouse and keyboard. True when it is used.
+    bool control(float x, float y, float w, float h, float r, bool enabled, bool& hot) {
+        const int id = hud.widgets_++;
+        hot = enabled && over(x, y, w, h);
+        const bool focused = hud.focus_ == id;
+        if (focused) outline(x - 3, y - 3, w + 6, h + 6, r + 3, 3.0f, t.focus);
+        if (hot) hud.pointerOverUi_ = true;
+        return enabled && ((hot && in.clicked) || (focused && in.activate));
+    }
+    bool button(float x, float y, float w, float h, const std::string& label, bool selected = false,
+                bool enabled = true, float size = 14.0f) {
+        bool hot = false;
+        const bool used = control(x, y, w, h, 7, enabled, hot);
+        box(x, y, w, h, 7, selected ? t.accent : hot ? t.edge : t.raised);
+        outline(x, y, w, h, 7, 1, selected ? t.accent : t.edge);
+        text(x + w * 0.5f, y + h * 0.5f, size, selected ? t.onAccent : enabled ? t.ink : t.dim, label, TextAlign::Centre);
+        return used;
+    }
+    void close(float x, float y) { if (button(x, y, 32, 32, "X")) hud.window_ = Window::None; }
+
+    // Minus, a bar that can be dragged, plus. Returns the new value.
+    int slider(float x, float y, float w, int value, int lo, int hi, int step, int neutral,
+               const std::string& shown, const Color& colour) {
+        if (button(x, y, 32, 32, "-", false, value > lo, 18)) value = std::max(lo, value - step);
+        if (button(x + w - 32, y, 32, 32, "+", false, value < hi, 18)) value = std::min(hi, value + step);
+        const float bx = x + 44, bw = w - 88 - 62;
+        const int id = hud.widgets_ * 1000;
+        if (over(bx - 6, y, bw + 12, 32)) { hud.pointerOverUi_ = true; if (in.clicked) hud.dragging_ = id; }
+        if (hud.dragging_ == id && in.held) {
+            const float k = saturate((float(in.mouseX) / S - bx) / bw);
+            value = lo + int(k * float(hi - lo) / float(step) + 0.5f) * step;
         }
-        case BuildCategory::Farming:
-            for (int i = 0; i < 3; ++i)
-                ui.rect(x + u * (1.5f + float(i) * 2.0f), y + u * 2.0f, u, u * 4.0f, tint);
-            ui.rect(x + u, y + u * 6.0f, size - u * 2.0f, u, tint);
-            break;
-        case BuildCategory::Power:
-            ui.rect(x + u * 4.0f, y + u, u, u * 3.0f, tint);
-            ui.rect(x + u * 2.5f, y + u * 3.5f, u * 3.0f, u, tint);
-            ui.rect(x + u * 3.0f, y + u * 4.0f, u, u * 3.0f, tint);
-            break;
-        case BuildCategory::WaterWorks:
-            ui.rect(x + u * 3.0f, y + u, u * 2.0f, u * 3.0f, tint);
-            ui.rect(x + u * 2.0f, y + u * 4.0f, u * 4.0f, u * 2.0f, tint);
-            break;
-        case BuildCategory::Services:
-            ui.rect(x + u * 3.0f, y + u, u * 2.0f, size - u * 2.0f, tint);
-            ui.rect(x + u, y + u * 3.0f, size - u * 2.0f, u * 2.0f, tint);
-            break;
-        case BuildCategory::Education:
-            ui.rect(x + u, y + u * 3.0f, size - u * 2.0f, u * 3.0f, tint);
-            ui.rect(x + u * 2.0f, y + u * 1.5f, size - u * 4.0f, u * 1.5f, tint);
-            break;
-        case BuildCategory::Leisure:
-            ui.rect(x + u * 3.5f, y + u * 4.0f, u, u * 3.0f, tint);
-            ui.rect(x + u * 1.5f, y + u * 1.5f, u * 5.0f, u * 2.5f, tint);
-            break;
-        case BuildCategory::Transport:
-            ui.rect(x + u, y + u * 2.5f, size - u * 2.0f, u * 3.0f, tint);
-            ui.rect(x + u * 1.5f, y + u * 5.5f, u, u, tint);
-            ui.rect(x + u * 5.5f, y + u * 5.5f, u, u, tint);
-            break;
-        case BuildCategory::Industry:
-            ui.rect(x + u, y + u * 4.0f, size - u * 2.0f, u * 3.0f, tint);
-            ui.rect(x + u * 2.0f, y + u * 1.5f, u, u * 2.5f, tint);
-            ui.rect(x + u * 4.5f, y + u * 2.5f, u, u * 1.5f, tint);
-            break;
-        case BuildCategory::Terraform:
-            ui.rect(x + u, y + u * 5.0f, size - u * 2.0f, u * 2.0f, tint);
-            ui.rect(x + u * 2.0f, y + u * 3.0f, u * 4.0f, u * 2.0f, tint);
-            ui.rect(x + u * 3.0f, y + u * 1.5f, u * 2.0f, u * 1.5f, tint);
-            break;
-        case BuildCategory::Demolish:
-            ui.rect(x + u * 2.0f, y + u * 3.5f, size - u * 4.0f, u, tint);
-            ui.rect(x + u * 3.5f, y + u * 2.0f, u, u * 4.0f, tint);
-            break;
-        default:
-            ui.rect(x + u * 2.0f, y + u * 2.0f, size - u * 4.0f, size - u * 4.0f, tint);
-            break;
+        const float k = float(value - lo) / float(hi - lo), n = float(neutral - lo) / float(hi - lo);
+        box(bx, y + 13, bw, 6, 3, t.track);
+        box(bx, y + 13, bw * k, 6, 3, colour);
+        box(bx + bw * n - 1, y + 8, 2, 16, 1, t.dim);           // the usual setting
+        box(bx + bw * k - 8, y + 8, 16, 16, 8, t.panel);
+        outline(bx + bw * k - 8, y + 8, 16, 16, 8, 3, colour);
+        text(x + w - 42, y + 16, 15, t.ink, shown, TextAlign::Right);
+        return value;
+    }
+    void picture(const std::string& id, float x, float y, float w, float h, float alpha = 1.0f) {
+        if (const Thumbnails::Rect* r = thumbs.find(id))
+            ui.image(x * S, y * S, w * S, h * S, r->u0, r->v0, r->u1, r->v1, Color{1, 1, 1, alpha});
+    }
+    void icon(BuildCategory c, float cx, float cy, float u, const Color& k);
+};
+
+// Icons are strokes and boxes on a grid of +-8, so they scale like the text.
+void Hud::Frame::icon(BuildCategory c, float cx, float cy, float u, const Color& k) {
+    auto L = [&](float a, float b, float d, float e, float w = 2.0f) { line(cx + a * u, cy + b * u, cx + d * u, cy + e * u, w * u, k); };
+    auto B = [&](float a, float b, float w, float h, float r = 1.0f) { box(cx + a * u, cy + b * u, w * u, h * u, r * u, k); };
+    auto T = [&](float a, float b, float d, float e, float f, float g) {
+        ui.triangle((cx + a * u) * S, (cy + b * u) * S, (cx + d * u) * S, (cy + e * u) * S, (cx + f * u) * S, (cy + g * u) * S, k); };
+    switch (c) {
+        case BuildCategory::Zoning:     B(-7, -7, 6, 6); B(1, -7, 6, 6); B(-7, 1, 6, 6); outline(cx + u, cy + u, 6 * u, 6 * u, u, 1.6f * u, k); break;
+        case BuildCategory::Roads:      L(-6, 7, -2, -7); L(6, 7, 2, -7); L(0, 6, 0, 3); L(0, 0, 0, -2); L(0, -5, 0, -6); break;
+        case BuildCategory::Buildings:  T(-8, 0, 0, -8, 8, 0); B(-6, 0, 4.4f, 7, 0.5f); B(1.6f, 0, 4.4f, 7, 0.5f); B(-3, 0, 6, 2.5f, 0); break;
+        case BuildCategory::Farming:    L(0, 8, 0, -6); for (float y : {-4.0f, 0.0f, 4.0f}) { L(0, y + 2, -4, y - 1); L(0, y + 2, 4, y - 1); } break;
+        case BuildCategory::Power:      T(2, -8, -5, 1, 1, 1); T(-2, 8, 5, -1, -1, -1); break;
+        case BuildCategory::WaterWorks: T(0, -8, -4.6f, 1, 4.6f, 1); box(cx - 5 * u, cy - 2 * u, 10 * u, 10 * u, 5 * u, k); break;
+        case BuildCategory::Services:   B(-2, -7, 4, 14); B(-7, -2, 14, 4); break;
+        case BuildCategory::Education:  T(-8, -2, 0, -7, 8, -2); T(-8, -2, 0, 3, 8, -2); L(-4, 1, -4, 5); L(4, 1, 4, 5); L(-4, 5, 4, 5); break;
+        case BuildCategory::Leisure:    box(cx - 6 * u, cy - 8 * u, 12 * u, 11 * u, 5.5f * u, k); L(0, 2, 0, 7, 2.4f); break;
+        case BuildCategory::Transport:  T(-1.6f, -2, 1.6f, -2, 0, -8); L(0, -5, 0, 6, 2.6f); L(0, -1, -7, 3); L(0, -1, 7, 3); L(0, 5, -3, 7); L(0, 5, 3, 7); break;
+        case BuildCategory::Industry:   B(-7, 1, 14, 6); T(-7, 1, -7, -3, -2, 1); T(-2, 1, -2, -3, 3, 1); B(3.6f, -8, 3, 9); break;
+        case BuildCategory::Terraform:  T(-8, 6, -2, -6, 4, 6); T(0, 6, 4, -1, 8, 6); break;
+        case BuildCategory::Demolish:   B(-3, -6, 8, 6); B(-7, 1, 13, 5, 2.5f); L(-8, -3, -8, 5, 2.4f); break;
+        default: break;
     }
 }
 
-void Hud::drawStatusBar(UiRenderer& ui, const CityState& city) {
-    const float s = scale_;
-    const float barHeight = 26.0f * s;
-    const float width = float(ui.screenWidth());
+void Hud::drawBar(Frame& f) {
+    const Theme& t = f.t;
+    const float W = f.W(), H = f.H(), bh = 66.0f, left = 262.0f, rci = 92.0f, right = 344.0f;
+    const float cell = 66.0f, all = cell * float(kCategories.size()) + 12.0f;
+    // Beside the readouts when there is room, on rows of its own when not.
+    const bool inlineTools = W >= left + rci + right + all + 20.0f;
+    const float y = H - bh;
+    f.surface(0, y, W, bh, 0);
 
-    ui.rect(0.0f, 0.0f, width, barHeight, palette::UiPanel.withAlpha(0.94f));
-    ui.rect(0.0f, barHeight - 2.0f, width, 2.0f, palette::UiPanelEdge);
+    // Name, date and clock.
+    const bool narrow = W < left + rci + right;
+    f.text(14, y + 20, 17, t.ink, f.city.name);
+    char date[48];
+    static const char* kMonths[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    std::snprintf(date, sizeof date, "%d %s, year %d", f.city.day, kMonths[(f.city.month + 11) % 12], f.city.year);
+    f.text(14, y + 45, 13, t.dim, date);
+    const char* names[] = {"II", "1x", "2x", "4x"};
+    const float speeds[] = {0.0f, 1.0f, 2.0f, 4.0f};
+    for (int i = 0; i < 4; ++i)
+        if (f.button(130 + float(i) * 32.0f, y + 30, 30, 28, names[i], std::fabs(f.speed - speeds[i]) < 0.5f, true, 12))
+            f.out.speed = speeds[i];
 
-    const float textY = (barHeight - ui.textHeight(s)) * 0.5f;
-    float x = 10.0f * s;
+    // Demand: how much each kind of zone is wanted.
+    if (!narrow) {
+        const struct { const char* l; float v; const char* c; } bars[] = {
+            {"R", f.city.demandR, "3E9F5C"}, {"C", f.city.demandC, "2583BE"}, {"I", f.city.demandI, "C98A12"}};
+        for (int i = 0; i < 3; ++i) {
+            const float x = left + 12 + float(i) * 25.0f, h = 34.0f * saturate(bars[i].v);
+            f.box(x, y + 8, 16, 34, 3, t.track);
+            f.box(x, y + 42 - h, 16, h, 3, palette::hex(bars[i].c));
+            f.text(x + 8, y + 54, 13, t.ink, bars[i].l, TextAlign::Centre);
+        }
+    }
 
-    ui.text(x, textY, s, palette::UiText, city.name);
-    x += ui.textWidth(city.name, s) + 18.0f * s;
+    // Money, people, mood. The money opens the budget.
+    const float mx = W - 336.0f;
+    bool hot = false;
+    if (f.control(mx, y + 6, 136, bh - 12, 8, true, hot))
+        window_ = window_ == Window::Budget ? Window::None : Window::Budget;
+    f.box(mx, y + 6, 136, bh - 12, 8, window_ == Window::Budget || hot ? t.edge : t.raised);
+    f.text(mx + 12, y + 23, 18, f.city.funds < 0 ? t.bad : t.ink, money(f.city.funds));
+    const int net = f.city.balancePerDay();
+    f.text(mx + 12, y + 45, 13, net < 0 ? t.bad : t.good, (net < 0 ? "Down " : "Up ") + money(std::abs(net)) + " a day");
+    f.text(mx + 150, y + 23, 18, t.ink, number(f.city.population));
+    f.text(mx + 150, y + 45, 13, t.dim, "people");
+    // A face, with the figure beside it, so mood never relies on colour.
+    const float hx = mx + 236, hy = y + 33, mood = f.city.happiness;
+    f.box(hx - 14, hy - 14, 28, 28, 14, mood > 0.6f ? t.good : mood > 0.4f ? palette::hex("C98A12") : t.bad);
+    for (float e : {-5.0f, 5.0f}) f.box(hx + e - 1.8f, hy - 6, 3.6f, 3.6f, 1.8f, t.panel);
+    const float bend = (mood - 0.45f) * 14.0f;
+    f.line(hx - 6, hy + 5 - bend * 0.35f, hx, hy + 5 + bend * 0.35f, 2, t.panel);
+    f.line(hx, hy + 5 + bend * 0.35f, hx + 6, hy + 5 - bend * 0.35f, 2, t.panel);
+    f.text(hx + 19, hy, 14, t.ink, percent(mood));
+    if (f.button(W - 36, y + 17, 30, 32, "", window_ == Window::Settings))
+        window_ = window_ == Window::Settings ? Window::None : Window::Settings;
+    for (float d : {-6.0f, 0.0f, 6.0f}) f.box(W - 28, y + 32 + d, 14, 2.4f, 1.2f, window_ == Window::Settings ? t.onAccent : t.ink);
 
-    ui.text(x, textY, s, palette::UiTextDim, city.dateText());
-    x += ui.textWidth(city.dateText(), s) + 18.0f * s;
+    // The toolbar.
+    float x0, y0; int columns = int(kCategories.size());
+    if (inlineTools) { x0 = left + rci + (W - left - rci - right - all) * 0.5f; y0 = y; f.barTop = y; }
+    else {
+        columns = std::clamp(int((W - 24.0f) / cell), 1, columns);
+        const int rows = (int(kCategories.size()) + columns - 1) / columns;
+        const float w = float(columns) * cell + 12.0f, h = float(rows) * 64.0f + 6.0f;
+        x0 = (W - w) * 0.5f; y0 = y - h - 6.0f;
+        f.surface(x0, y0, w, h, 10);
+        f.barTop = y0;
+    }
+    for (int i = 0; i < int(kCategories.size()); ++i) {
+        const CategoryEntry& e = kCategories[size_t(i)];
+        const float x = x0 + 6 + float(i % columns) * cell, cy = y0 + float(i / columns) * 64.0f;
+        const bool open = category_ == e.category;
+        bool over = false;
+        if (f.control(x + 2, cy + 3, cell - 4, 60, 8, true, over)) {
+            if (open) { category_ = BuildCategory::Count; f.out.toolCleared = true; }
+            else {
+                openCategory(e.category);
+                // One tool in the box: pick it up straight away.
+                const auto options = buildingdb::inCategory(e.category, f.city.level);
+                if (options.size() == 1) f.out.tool = options[0];
+            }
+        }
+        if (open || over) f.box(x + 2, cy + 3, cell - 4, 60, 8, open ? t.edge : t.raised);
+        const Color c = palette::hex(e.colour);
+        f.box(x + cell * 0.5f - 18, cy + 6, 36, 36, 18, c);
+        if (open) f.outline(x + cell * 0.5f - 21, cy + 3, 42, 42, 21, 2.5f, t.ink);
+        f.icon(e.category, x + cell * 0.5f, cy + 24, 1.28f, Color{1, 1, 1, 1});
+        f.text(x + cell * 0.5f, cy + 53, 12, t.ink, e.label, TextAlign::Centre);
+        f.text(x + 7, cy + 11, 10.5f, t.dim, e.key);
+    }
 
-    // Funds turn red once the city is in the red, which is the one number a
-    // player must never have to hunt for.
-    const Color fundsColor = city.funds < 0 ? palette::UiDanger : palette::UiPositive;
-    ui.text(x, textY, s, fundsColor, city.fundsText());
-    x += ui.textWidth(city.fundsText(), s) + 10.0f * s;
-
-    const int balance = city.balancePerDay();
-    char balanceText[32];
-    std::snprintf(balanceText, sizeof balanceText, "%s%d/DAY", balance >= 0 ? "+" : "", balance);
-    ui.text(x, textY, s, balance >= 0 ? palette::UiTextDim : palette::UiWarning, balanceText);
-
-    // Population and level sit on the right.
-    const std::string level = "LVL " + std::to_string(city.level);
-    ui.text(width - 10.0f * s, textY, s, palette::UiAccentWarm, level, TextAlign::Right);
-
-    const std::string pop = "POP " + compactNumber(city.population);
-    ui.text(width - 10.0f * s - ui.textWidth(level, s) - 18.0f * s, textY, s,
-            palette::UiText, pop, TextAlign::Right);
+    if (!status_.empty()) {
+        const float w = f.width(status_, 15) + 28.0f;
+        const float sy = category_ != BuildCategory::Count ? 14.0f : f.barTop - 42.0f;
+        f.surface((W - w) * 0.5f, sy, w, 32, 8);
+        f.text(W * 0.5f, sy + 16, 15, t.ink, status_, TextAlign::Centre);
+    }
 }
 
-void Hud::drawMeters(UiRenderer& ui, const CityState& city) {
-    const float s = scale_;
-    const float barW = 96.0f * s;
-    const float barH = 8.0f * s;
-    const float rowGap = 4.0f * s;
-    const float labelW = 26.0f * s;
-    const float pad = 6.0f * s;
+void Hud::drawToolbox(Frame& f) {
+    if (category_ == BuildCategory::Count) return;
+    const Theme& t = f.t;
+    std::vector<const BuildingDef*> items = buildingdb::inCategory(category_, 99);
+    std::stable_sort(items.begin(), items.end(), [](const BuildingDef* a, const BuildingDef* b) { return a->requiredLevel < b->requiredLevel; });
+    if (items.empty()) return;
 
-    struct Meter { const char* label; float value; Color color; };
-    const Meter meters[] = {
-        // Supply and reach both matter, and the worse of the two is the one
-        // that is actually limiting the city.
-        {"PWR", std::min(city.powerServed,
-                         CityState::coverage(city.powerSupplied, city.powerDemanded)),
-                palette::hex("E8C54A")},
-        {"WTR", std::min(city.waterServed,
-                         CityState::coverage(city.waterSupplied, city.waterDemanded)),
-                palette::hex("4FA8D4")},
-        {"SEW", std::min(city.sewageServed,
-                         CityState::coverage(city.sewageCapacity, city.sewageProduced)),
-                palette::hex("8C8A82")},
-        {"JOY", city.happiness, palette::hex("5BC27A")},
+    const float cw = 138, ch = 142, W = f.W();
+    const int columns = std::clamp(int((W - 40) / cw), 1, std::min(8, std::max(3, int(items.size()))));
+    const int rowsFit = std::clamp(int((f.barTop - 170) / ch), 1, 2);
+    const int perPage = columns * rowsFit, pages = (int(items.size()) + perPage - 1) / perPage;
+    page_ = std::clamp(page_, 0, pages - 1);
+    const int onPage = std::min(perPage, int(items.size()) - page_ * perPage);
+    const int rows = (onPage + columns - 1) / columns;
+    const float w = std::max(430.0f, float(columns) * cw + 20), h = float(rows) * ch + 118;
+    const float x = (W - w) * 0.5f, y = f.barTop - h - 10;
+    f.surface(x, y, w, h, 12);
+
+    const char* title = ""; Color colour = t.accent;
+    for (const auto& e : kCategories) if (e.category == category_) { title = e.label; colour = palette::hex(e.colour); }
+    f.box(x + 14, y + 14, 5, 22, 2.5f, colour);
+    f.text(x + 28, y + 25, 19, t.ink, title);
+    if (f.button(x + w - 44, y + 9, 32, 32, "X")) { category_ = BuildCategory::Count; f.out.toolCleared = true; return; }
+    if (pages > 1) {
+        if (f.button(x + w - 206, y + 9, 32, 32, "<", false, page_ > 0)) --page_;
+        f.text(x + w - 128, y + 25, 13, t.dim, "Page " + std::to_string(page_ + 1) + " of " + std::to_string(pages), TextAlign::Centre);
+        if (f.button(x + w - 84, y + 9, 32, 32, ">", false, page_ + 1 < pages)) ++page_;
+        if (f.over(x, y, w, h) && f.in.wheel != 0.0f) page_ = std::clamp(page_ + (f.in.wheel < 0 ? 1 : -1), 0, pages - 1);
+    }
+
+    const BuildingDef* shown = f.tool && f.tool->category == category_ ? f.tool : nullptr;
+    for (int i = 0; i < onPage; ++i) {
+        const BuildingDef* d = items[size_t(page_ * perPage + i)];
+        const float cx = x + 10 + float(i % columns) * cw, cy = y + 48 + float(i / columns) * ch;
+        const bool locked = d->requiredLevel > f.city.level, picked = f.tool == d;
+        const bool poor = int64_t(d->cost) > f.city.funds;
+        bool hot = false;
+        const int id = widgets_;
+        if (f.control(cx + 4, cy + 3, cw - 8, ch - 8, 8, true, hot) && !locked) f.out.tool = d;
+        if (hot || focus_ == id) shown = d;
+        f.box(cx + 4, cy + 3, cw - 8, ch - 8, 8, hot || picked ? t.edge : t.raised);
+        if (picked) f.outline(cx + 4, cy + 3, cw - 8, ch - 8, 8, 3, t.accent);
+        if (f.thumbs.find(d->id)) f.picture(d->id, cx + 12, cy + 6, cw - 24, 88, locked ? 0.35f : 1.0f);
+        else {
+            const Color k = d->isZoneTool || d->isRoadTool ? d->iconColor : colour;
+            f.box(cx + cw * 0.5f - 28, cy + 20, 56, 56, 10, locked ? k.withAlpha(0.35f) : k);
+            f.icon(category_, cx + cw * 0.5f, cy + 48, 1.9f, Color{1, 1, 1, locked ? 0.5f : 1.0f});
+        }
+        std::string name = d->displayName;
+        while (name.size() > 3 && f.width(name, 13) > cw - 16) name = name.substr(0, name.size() - 3) + "..";
+        f.text(cx + cw * 0.5f, cy + 104, 13, locked ? t.dim : t.ink, name, TextAlign::Centre);
+        f.text(cx + cw * 0.5f, cy + 122, 13, locked ? t.dim : poor ? t.bad : t.dim,
+               locked ? "Opens at level " + std::to_string(d->requiredLevel)
+                      : money(d->cost) + (poor ? " (too dear)" : ""), TextAlign::Centre);
+    }
+
+    // What the pointed-at thing does, in words.
+    const float ny = y + h - 60;
+    f.line(x + 14, ny, x + w - 14, ny, 1, t.edge);
+    if (!shown) { f.text(x + 16, ny + 28, 14, t.dim, "Point at something to see what it does."); return; }
+    std::string facts;
+    auto add = [&](const std::string& s) { facts += (facts.empty() ? "" : "   ") + s; };
+    if (shown->upkeepPerDay > 0)  add(money(shown->upkeepPerDay) + " a day to run");
+    if (shown->residents > 0)     add("homes for " + std::to_string(shown->residents));
+    if (shown->jobs > 0)          add(std::to_string(shown->jobs) + " jobs");
+    if (shown->powerProduced > 0) add("makes " + std::to_string(int(shown->powerProduced)) + " power");
+    if (shown->waterProduced > 0) add("makes " + std::to_string(int(shown->waterProduced)) + " water");
+    if (shown->sizeX > 1 || shown->sizeZ > 1) add(std::to_string(shown->sizeX) + " by " + std::to_string(shown->sizeZ) + " tiles");
+    const auto lines = f.ui.wrap(shown->displayName + ": " + (shown->description.empty() ? "grows in its zone, or place it yourself." : shown->description), 14 * f.S, (w - 32) * f.S);
+    f.text(x + 16, ny + 18, 14, t.ink, lines.empty() ? "" : lines[0] + (lines.size() > 1 ? ".." : ""));
+    f.text(x + 16, ny + 40, 13, t.dim, facts);
+}
+
+void Hud::drawBudget(Frame& f) {
+    const Theme& t = f.t;
+    Budget& b = f.city.budget;
+    const float W = f.W(), avail = f.barTop - 20;
+    const bool wide = W >= 860 && avail >= 520;
+    // Too little room for both halves at this text size: show one at a time.
+    static int half = 0;
+    const float w = wide ? 840.0f : std::min(W - 16, 440.0f), h = std::min(avail, 540.0f);
+    const float x = (W - w) * 0.5f, y = std::max(10.0f, (avail - h) * 0.5f);
+    f.surface(x, y, w, h, 14);
+    f.text(x + 22, y + 32, 22, t.ink, "City budget");
+    f.close(x + w - 46, y + 15);
+    if (!wide) {
+        if (f.button(x + 160, y + 15, 84, 32, "Settings", half == 0, true, 13)) half = 0;
+        if (f.button(x + 250, y + 15, 84, 32, "Accounts", half == 1, true, 13)) half = 1;
+    }
+    const float cw = wide ? 400.0f : w - 24, lx = x + 18, rx = wide ? x + 436 : x + 18;
+
+    if (wide || half == 0) {
+        float cy = y + 66;
+        const float row = std::min(52.0f, (h - 118) / 8.4f);
+        const bool tight = row < 47;
+        f.text(lx, cy, 15, t.accent, "Taxes");
+        if (!tight) f.text(lx + cw - 4, cy, 12, t.dim, "people expect 9%", TextAlign::Right);
+        cy += tight ? 9 : 14;
+        const float label = wide ? 104.0f : 100.0f;
+        auto tax = [&](const char* name, int& v, const char* c) {
+            f.text(lx, cy + 16, 14, t.ink, name);
+            v = f.slider(lx + label, cy, cw - label, v, 0, Budget::kMaxTax, 1, Budget::kNeutralTax, std::to_string(v) + "%", palette::hex(c));
+            cy += row * 0.86f;
+        };
+        tax("Homes", b.taxResidential, "3E9F5C");
+        tax("Business", b.taxCommercial, "2583BE");
+        tax("Industry", b.taxIndustrial, "C98A12");
+        cy += 12;
+        f.text(lx, cy, 15, t.accent, "Department funding");
+        cy += tight ? 9 : 14;
+        const char* names[] = {"Transport", "Police, fire", "Health", "Schools", "Parks"};
+        for (int d = 0; d < int(Department::Count); ++d) {
+            f.text(lx, cy + 16, 14, t.ink, names[d]);
+            b.funding[d] = f.slider(lx + label, cy, cw - label, b.funding[d], 50, 150, 10, 100, std::to_string(b.funding[d]) + "%", t.accent);
+            cy += row * 0.86f;
+        }
+    }
+    if (wide || half == 1) {
+        if (wide) f.line(rx - 18, y + 62, rx - 18, y + h - 20, 1, t.edge);
+        const float rw = wide ? 386.0f : w - 36, step = std::min(24.0f, (h - 170) / 15.0f);
+        float cy = y + 66;
+        auto entry = [&](const std::string& name, int v, bool out, bool strong = false) {
+            f.text(rx, cy, strong ? 15.0f : 14.0f, strong ? t.ink : t.dim, name);
+            f.text(rx + rw, cy, strong ? 15.0f : 14.0f, t.ink, (out && v > 0 ? "-" : "") + money(v), TextAlign::Right);
+            cy += step;
+        };
+        f.text(rx, cy, 15, t.accent, "Money in, each day"); cy += step;
+        entry("Tax on homes", b.inResidential, false);
+        entry("Tax on business", b.inCommercial, false);
+        entry("Tax on industry", b.inIndustrial, false);
+        entry("Sales tax from shoppers", b.inSales, false);
+        cy += 5; f.text(rx, cy, 15, t.accent, "Money out, each day"); cy += step;
+        entry("Transport", b.out[0], true);
+        entry("Police and fire", b.out[1], true);
+        entry("Health", b.out[2], true);
+        entry("Schools and parks", b.out[3] + b.out[4], true);
+        entry("Power and water", b.outUtilities, true);
+        entry("Everything else", b.outOther, true);
+        entry("Loan payments", b.outLoans, true);
+        f.line(rx, cy - step * 0.4f, rx + rw, cy - step * 0.4f, 1, t.edge);
+        cy += 5;
+        const int net = f.city.balancePerDay();
+        f.text(rx, cy, 17, t.ink, net < 0 ? "Losing each day" : "Gaining each day");
+        f.text(rx + rw, cy, 17, net < 0 ? t.bad : t.good, money(net), TextAlign::Right);
+        cy += step * 0.75f + 4;
+        const bool can = b.loanCount() < Budget::kMaxLoans;
+        if (f.button(rx, cy, 158, 34, "Borrow $10,000", false, can)) {
+            for (int& d : b.loanDaysLeft) if (d <= 0) { d = Budget::kLoanDays; break; }
+            f.city.funds += Budget::kLoanSize;
+        }
+        f.text(rx + 168, cy + 9, 12, t.dim, can ? "$125 a day for 100 days" : "No more until one is paid");
+        f.text(rx + 168, cy + 26, 12, t.dim, std::to_string(b.loanCount()) + " of 3 loans out");
+    }
+}
+
+void Hud::drawBuilding(Frame& f) {
+    const BuildingInstance* b = nullptr;
+    for (const BuildingInstance& i : f.registry.buildings()) if (i.id == inspected_ && i.def) b = &i;
+    if (!b) { window_ = Window::None; return; }
+    const Theme& t = f.t;
+    const int needs = 1 + (b->def->powerDemand > 0.01f) + (b->def->waterDemand > 0.01f) + (b->def->sewageOutput > 0.01f);
+    const float w = 320, h = 164.0f + float(needs) * 25.0f + (b->isShop() ? 74.0f : 0.0f) + 6.0f;
+    const float x = f.W() - w - 14, y = 14;
+    f.surface(x, y, w, h, 14);
+    f.text(x + 16, y + 28, 18, t.ink, b->def->displayName);
+    f.close(x + w - 44, y + 12);
+    f.picture(b->def->id, x + 12, y + 46, 124, 104);
+    float cy = y + 62;
+    auto side = [&](const std::string& a, const std::string& v) {
+        f.text(x + 146, cy, 13, t.dim, a);
+        f.text(x + w - 16, cy, 14, t.ink, v, TextAlign::Right); cy += 25;
     };
-    constexpr int rows = int(sizeof(meters) / sizeof(meters[0]));
+    if (b->def->residents > 0) side("Living here", std::to_string(b->occupants) + " of " + std::to_string(b->def->residents));
+    if (b->def->jobs > 0)      side("Staff", std::to_string(b->staffedJobs) + " of " + std::to_string(b->def->jobs));
+    side("Condition", percent(b->condition));
+    side("Running cost", money(b->def->upkeepPerDay));
+    cy = y + 168;
+    if (b->isShop()) {
+        f.text(x + 16, cy, 15, t.accent, "Trade"); cy += 24;
+        auto trade = [&](const char* a, int people, int cash) {
+            f.text(x + 16, cy, 14, t.dim, a);
+            f.text(x + 206, cy, 14, t.ink, number(people) + " served", TextAlign::Right);
+            f.text(x + w - 16, cy, 14, t.ink, money(cash), TextAlign::Right); cy += 25;
+        };
+        trade("Today", b->visitsToday, b->takingsToday);
+        trade("Yesterday", b->visitsYesterday, b->takingsYesterday);
+    }
+    auto service = [&](const char* name, bool needed, bool has) {
+        if (!needed) return;
+        f.text(x + 16, cy, 14, t.dim, name);
+        f.text(x + w - 16, cy, 14, has ? t.good : t.bad, has ? "Connected" : "Missing", TextAlign::Right); cy += 25;
+    };
+    service("Road", true, b->hasRoadAccess);
+    service("Power", b->def->powerDemand > 0.01f, b->hasPower);
+    service("Water", b->def->waterDemand > 0.01f, b->hasWater);
+    service("Sewage", b->def->sewageOutput > 0.01f, b->hasSewage);
+}
 
-    const float panelW = labelW + barW + pad * 2.0f;
-    const float panelH = float(rows) * barH + float(rows - 1) * rowGap + pad * 2.0f;
-    const float panelX = float(ui.screenWidth()) - panelW - 10.0f * s;
-    const float panelY = 32.0f * s;
+void Hud::drawSettings(Frame& f) {
+    const Theme& t = f.t;
+    const float w = std::min(440.0f, f.W() - 16), h = 330, x = (f.W() - w) * 0.5f, y = std::max(8.0f, (f.barTop - h) * 0.5f);
+    f.surface(x, y, w, h, 14);
+    f.text(x + 22, y + 32, 22, t.ink, "Settings");
+    f.close(x + w - 46, y + 15);
+    const UiSettings before = settings_;
+    f.text(x + 22, y + 82, 15, t.ink, "Text and menu size");
+    if (f.button(x + w - 176, y + 64, 40, 36, "-", false, settings_.textPercent > 75, 18)) settings_.textPercent -= 25;
+    f.text(x + w - 98, y + 82, 16, t.ink, std::to_string(settings_.textPercent) + "%", TextAlign::Centre);
+    if (f.button(x + w - 62, y + 64, 40, 36, "+", false, settings_.textPercent < 250, 18)) settings_.textPercent += 25;
+    f.text(x + 22, y + 108, 12.5f, t.dim, "Or press Ctrl with + or -");
+    auto toggle = [&](float ty, const char* name, const char* note, bool& v) {
+        f.text(x + 22, ty + 12, 15, t.ink, name);
+        f.text(x + 22, ty + 33, 12.5f, t.dim, note);
+        if (f.button(x + w - 92, ty + 2, 70, 36, v ? "On" : "Off", v)) v = !v;
+    };
+    toggle(y + 134, "High contrast", "White on black, heavier outlines", settings_.highContrast);
+    toggle(y + 188, "Colour-blind friendly", "Blue and orange, not green and red", settings_.colourSafe);
+    if (f.button(x + 22, y + h - 58, w - 44, 38, "Quit the game")) f.out.quit = true;
+    f.out.settingsChanged = before.textPercent != settings_.textPercent ||
+        before.highContrast != settings_.highContrast || before.colourSafe != settings_.colourSafe;
+}
 
-    // Without a backing panel the labels sit straight on the world and are
-    // unreadable over anything busy, which is most of a city.
-    ui.panel(panelX, panelY, panelW, panelH,
-             palette::UiPanel.withAlpha(0.88f), palette::UiPanelEdge);
-
-    float y = panelY + pad;
-    const float barX = panelX + pad + labelW;
-
-    for (const Meter& m : meters) {
-        ui.text(barX - 4.0f * s, y + (barH - ui.textHeight(s)) * 0.5f, s,
-                palette::UiTextDim, m.label, TextAlign::Right);
-
-        ui.rect(barX, y, barW, barH, palette::UiPanelRaised);
-
-        // A short bar is the warning, so it is tinted by how bad it is rather
-        // than always drawing in its own colour.
-        const float fill = saturate(m.value);
-        const Color bar = fill < 0.55f ? palette::UiDanger
-                        : fill < 0.85f ? palette::UiWarning : m.color;
-        if (fill > 0.0f)
-            ui.rect(barX + 1.0f, y + 1.0f, (barW - 2.0f) * fill, barH - 2.0f, bar);
-
-        // The percentage, so an empty bar still says what it means.
-        char readout[8];
-        std::snprintf(readout, sizeof readout, "%d%%", int(fill * 100.0f + 0.5f));
-        ui.text(barX + barW * 0.5f, y + (barH - ui.textHeight(s * 0.75f)) * 0.5f, s * 0.75f,
-                fill > 0.45f ? palette::UiPanel : palette::UiText, readout, TextAlign::Centre);
-
-        ui.frame(barX, y, barW, barH, 1.0f, palette::UiPanelEdge);
-        y += barH + rowGap;
+void Hud::drawAlerts(Frame& f) {
+    const Theme& t = f.t;
+    if (window_ != Window::None) return;
+    float y = 14;
+    int shown = 0;
+    const auto& all = f.sim.alerts();
+    for (auto it = all.rbegin(); it != all.rend() && shown < 3; ++it) {
+        if (f.city.elapsedDays - it->atDay > 5.0 || it->atDay <= dismissedBefore_) break;
+        const float w = std::min(330.0f, f.W() - 28), x = f.W() - w - 14;
+        f.surface(x, y, w, 56, 10);
+        const bool bad = it->severity >= 2;
+        f.box(x + 12, y + 15, 26, 26, 13, bad ? t.bad : t.good);
+        f.text(x + 25, y + 28, 16, t.panel, bad ? "!" : "i", TextAlign::Centre);
+        std::string title = it->title;
+        for (size_t i = 1; i < title.size(); ++i) title[i] = char(std::tolower(title[i]));
+        f.text(x + 50, y + 19, 14, t.ink, title);
+        f.text(x + 50, y + 39, 12.5f, t.dim, it->detail);
+        if (f.button(x + w - 36, y + 13, 28, 28, "X", false, true, 12)) dismissedBefore_ = f.city.elapsedDays;
+        y += 62; ++shown;
     }
 }
 
-BuildCategory Hud::drawToolbar(UiRenderer& ui, const HudInput& input) {
-    const float s = scale_;
-    const float button = 34.0f * s;
-    const float gap    = 3.0f * s;
-    const float count  = float(kCategories.size());
-    const float barW   = count * button + (count + 1.0f) * gap;
-    const float barH   = button + gap * 2.0f + 11.0f * s;
-    const float x0     = (float(ui.screenWidth()) - barW) * 0.5f;
-    const float y0     = float(ui.screenHeight()) - barH - 8.0f * s;
-
-    ui.panel(x0, y0, barW, barH, palette::UiPanel.withAlpha(0.94f), palette::UiPanelEdge);
-
-    BuildCategory clicked = BuildCategory::Count;
-
-    for (size_t i = 0; i < kCategories.size(); ++i) {
-        const CategoryEntry& entry = kCategories[i];
-        const float bx = x0 + gap + float(i) * (button + gap);
-        const float by = y0 + gap;
-
-        const bool hovered = float(input.mouseX) >= bx && float(input.mouseX) < bx + button &&
-                             float(input.mouseY) >= by && float(input.mouseY) < by + button;
-        const bool isSelected = entry.category == selected_;
-
-        if (hovered) pointerOverUi_ = true;
-
-        const Color face = isSelected ? palette::UiPanelEdge
-                         : hovered    ? palette::UiPanelRaised
-                                      : palette::UiPanel;
-        ui.rect(bx, by, button, button, face);
-
-        const Color accent = categoryColor(entry.category);
-        drawCategoryIcon(ui, entry.category, bx, by, button,
-                         isSelected || hovered ? accent : accent.shaded(0.72f));
-
-        if (isSelected) ui.frame(bx, by, button, button, 2.0f, palette::UiFocusRing);
-
-        ui.text(bx + button * 0.5f, by + button + 2.0f * s, s * 0.8f,
-                isSelected ? palette::UiText : palette::UiTextDim,
-                entry.label, TextAlign::Centre);
-
-        // The shortcut sits in the corner of the key itself.
-        ui.text(bx + 3.0f * s, by + 2.0f * s, s * 0.7f, palette::UiTextDim, entry.shortcut);
-
-        if (hovered && input.clicked) clicked = entry.category;
-    }
-
-    if (!status_.empty())
-        ui.textShadowed(float(ui.screenWidth()) * 0.5f, y0 - 14.0f * s, s,
-                        palette::UiText, status_, TextAlign::Centre);
-
-    return clicked;
-}
-
-BuildCategory Hud::draw(UiRenderer& ui, const CityState& city, const HudInput& input) {
+HudActions Hud::draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
+                     const BuildingRegistry& registry, const Thumbnails& thumbs,
+                     const BuildingDef* tool, float gameSpeed, const HudInput& input,
+                     float pixelScale) {
     pointerOverUi_ = false;
+    if (!input.held) dragging_ = -1;
+    if (input.clicked) focus_ = -1;
+    if (widgets_ > 0 && (input.next || input.previous))
+        focus_ = focus_ < 0 ? (input.next ? 0 : widgets_ - 1)
+                            : (focus_ + (input.next ? 1 : widgets_ - 1)) % widgets_;
+    widgets_ = 0;
 
-    // The status bar also swallows clicks, so note it before the toolbar.
-    if (float(input.mouseY) < 26.0f * scale_) pointerOverUi_ = true;
+    Theme t{palette::hex("F7F9FB"), palette::hex("E8EDF2"), palette::hex("C6D0DA"), palette::hex("17222E"),
+            palette::hex("4A5866"), palette::hex("0F6FAE"), palette::hex("FFFFFF"), palette::hex("1E7A3E"),
+            palette::hex("B3261E"), palette::hex("CDD6DF"), palette::hex("E07A00")};
+    t.panel.a = 0.97f;
+    if (settings_.highContrast)
+        t = {palette::hex("000000"), palette::hex("1A1A1A"), palette::hex("FFFFFF").shaded(0.55f), palette::hex("FFFFFF"),
+             palette::hex("DADADA"), palette::hex("FFD400"), palette::hex("000000"), palette::hex("6CFF8E"),
+             palette::hex("FF8A80"), palette::hex("4A4A4A"), palette::hex("00E5FF")};
+    if (settings_.colourSafe) {
+        t.good = palette::hex(settings_.highContrast ? "7CC4FF" : "0B5FA5");
+        t.bad  = palette::hex(settings_.highContrast ? "FFB066" : "A84300");
+    }
 
-    drawStatusBar(ui, city);
-    drawMeters(ui, city);
-    const BuildCategory clicked = drawToolbar(ui, input);
-    if (clicked != BuildCategory::Count) selected_ = clicked;
-    return clicked;
+    // One unit is a pixel at 900 lines; taller screens get larger everything.
+    const float base = clampf(float(ui.screenHeight()) / pixelScale / 900.0f, 0.8f, 3.0f);
+    const float S = base * pixelScale * float(settings_.textPercent) / 100.0f;
+    Frame f{*this, ui, city, sim, registry, thumbs, tool, gameSpeed, input, S, t, {}};
+    drawBar(f);
+    drawToolbox(f);
+    drawAlerts(f);
+    if      (window_ == Window::Budget)   drawBudget(f);
+    else if (window_ == Window::Settings) drawSettings(f);
+    else if (window_ == Window::Building) drawBuilding(f);
+    if (focus_ >= widgets_) focus_ = -1;
+    return f.out;
 }
 
 } // namespace cityscape

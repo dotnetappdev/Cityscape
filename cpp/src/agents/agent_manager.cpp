@@ -47,6 +47,13 @@ void AgentManager::initialise(const WorldGrid& grid, const RoadNetwork& roads, i
                 citizenmesh::build(mb, CitizenRole(r), 6000 + r * 97 + v * 23);
             });
 
+    builder.clear();
+    builder.pushSurface(surfaces::Paint);
+    builder.addGroundedBox({0.075f, 0.09f, 0.0f}, {0.05f, 0.08f, 0.07f}, palette::hex("E8F0F4"));
+    builder.addBox({0.075f, 0.13f, 0.0f}, {0.052f, 0.02f, 0.072f}, palette::hex("D8574A"));
+    builder.popSurface();
+    bagTemplate_ = {builder.vertices(), builder.indices()};
+
     // Index the tiles agents can start from.
     drivable_.clear();
     walkable_.clear();
@@ -84,6 +91,107 @@ bool AgentManager::chooseRoute(const RoadNetwork& roads, Agent& agent, Rng& rng)
         }
     }
     return false;
+}
+
+void AgentManager::setShops(const BuildingRegistry& registry) {
+    shops_.clear();
+    for (const BuildingInstance& b : registry.buildings()) {
+        if (!b.isShop() || !b.frontDoor.valid() || !b.isComplete()) continue;
+        // The door is in the middle of the front, which faces rotation * 90.
+        const float a = float(b.rotation) * 90.0f * kDeg2Rad;
+        const Vec3 out{std::sin(a), 0.0f, std::cos(a)};
+        const float half = float(b.def->sizeZ) * 0.5f;
+        const Vec3 door = b.worldCentre + out * (half - 0.04f);
+        const Vec3 kerb = b.worldCentre + out * (half + 0.5f);
+        const Coord road{int(std::floor(kerb.x)), int(std::floor(kerb.z))};
+        shops_.push_back({b.id, road, door, 1.0f + float(b.def->jobs) * 0.05f});
+    }
+}
+
+bool AgentManager::goShopping(const RoadNetwork& roads, Agent& agent) {
+    if (shops_.empty()) return false;
+    const Coord from = agent.path.empty()
+                     ? randomTile(roads, rng_, true)
+                     : agent.path[std::min(agent.pathIndex, agent.path.size() - 1)];
+    if (!from.valid()) return false;
+
+    // Nearby and big both draw people in; the pick is weighted, not fixed.
+    const Shop* best = nullptr;
+    float bestScore = 0.0f;
+    for (int i = 0; i < 8; ++i) {
+        const Shop& s = shops_[size_t(rng_.range(0, int(shops_.size())))];
+        if (!roads.isWalkable(s.road)) continue;
+        const float score = s.pull * rng_.range(0.5f, 1.0f) /
+                            (4.0f + float(gridmath::manhattan(from, s.road)));
+        if (score > bestScore) { bestScore = score; best = &s; }
+    }
+    if (!best) return false;
+    if (from == best->road) agent.path.assign(1, from);
+    else if (!pathfinder_.find(roads, from, best->road, true, agent.path)) return false;
+
+    agent.pathIndex = 0;
+    if (agent.position.x == 0.0f && agent.position.z == 0.0f)
+        agent.position = {float(from.x) + 0.5f, 0.0f, float(from.z) + 0.5f};
+    agent.errand = Agent::Errand::Walking;
+    agent.shopId = best->id;
+    agent.door   = best->door;
+    return true;
+}
+
+// Handles the part of a trip that is off the road. True while it is in charge.
+bool AgentManager::runErrand(const RoadNetwork& roads, Agent& agent, float dt) {
+    using Errand = Agent::Errand;
+    if (agent.errand == Errand::None) return false;
+    const bool arrived = agent.path.size() < 2 || agent.pathIndex + 1 >= agent.path.size();
+    if (agent.errand == Errand::Walking) {
+        if (!arrived) return false;
+        agent.errand = Errand::ToDoor;
+    }
+
+    if (agent.errand == Errand::Inside) {
+        ++inside_;
+        agent.inside -= dt;
+        if (agent.inside > 0.0f) return true;
+        ++purchases_;
+        if (onPurchase) onPurchase(agent.shopId, agent.door);
+        agent.bag = 45.0f;
+        agent.errand = Errand::Leaving;
+    }
+
+    const Coord kerbTile = agent.path.empty() ? Coord{} : agent.path.back();
+    Vec3 goal = agent.door;
+    if (agent.errand == Errand::Leaving) {
+        // Back to the pavement on the shop's side of the road.
+        const Vec3 mid{float(kerbTile.x) + 0.5f, 0.0f, float(kerbTile.z) + 0.5f};
+        Vec3 side{agent.door.x - mid.x, 0.0f, agent.door.z - mid.z};
+        if (std::fabs(side.x) > std::fabs(side.z)) side.z = 0.0f; else side.x = 0.0f;
+        goal = mid + side.normalised() * kPedestrianLane;
+    }
+    const Vec3 to{goal.x - agent.position.x, 0.0f, goal.z - agent.position.z};
+    const float d = to.length();
+    if (d < 0.06f) {
+        if (agent.errand == Errand::ToDoor) {
+            agent.errand = Errand::Inside;
+            agent.inside = rng_.range(4.0f, 10.0f);
+        } else {
+            agent.errand = Errand::None;
+            agent.shopId = -1;
+        }
+        return true;
+    }
+    const Vec3 dir = to / d;
+    agent.position.x += dir.x * std::min(d, agent.speed * dt);
+    agent.position.z += dir.z * std::min(d, agent.speed * dt);
+    agent.position.y = roads.surfaceYAt(agent.position.x, agent.position.z);
+    // The shop floor is level even where the ground outside it is not.
+    if (d < 0.5f && agent.errand == Errand::ToDoor)
+        agent.position.y = std::max(agent.position.y, agent.door.y);
+    agent.heading = std::atan2(dir.x, dir.z) * kRad2Deg;
+    agent.bobPhase += dt * agent.speed * 11.0f;
+    const Mat4 t = Mat4::translation(agent.position) * Mat4::rotationY(agent.heading * kDeg2Rad);
+    appendTransformed(templates_[size_t(agent.templateIndex)], t);
+    if (agent.bag > 0.0f) appendTransformed(bagTemplate_, t);
+    return true;
 }
 
 void AgentManager::setPopulation(int vehicles, int pedestrians) {
@@ -142,12 +250,19 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
             .push_back(int(i));
     }
 
+    inside_ = 0;
     for (Agent& agent : agents_) {
+        if (agent.onFoot) {
+            agent.bag = std::max(0.0f, agent.bag - dt);
+            if (runErrand(roads, agent, dt)) continue;
+        }
         // Give up and look for a new route if there is nowhere to go.
         if (agent.path.size() < 2 || agent.pathIndex + 1 >= agent.path.size()) {
             agent.repathTimer -= dt;
             if (agent.repathTimer <= 0.0f) {
-                if (!chooseRoute(roads, agent, rng_)) {
+                const bool shopping = agent.onFoot && rng_.chance(0.6f) && goShopping(roads, agent);
+                if (shopping && agent.path.size() < 2) continue;
+                if (!shopping && !chooseRoute(roads, agent, rng_)) {
                     // Spread retries out, or every stranded agent re-searches
                     // the graph on the same frame.
                     agent.repathTimer = rng_.range(0.6f, 2.4f);
@@ -229,6 +344,7 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
         }
 
         appendTransformed(templates_[size_t(agent.templateIndex)], transform);
+        if (agent.bag > 0.0f) appendTransformed(bagTemplate_, transform);
     }
 
     mesh_.upload(vertices_, indices_, true);

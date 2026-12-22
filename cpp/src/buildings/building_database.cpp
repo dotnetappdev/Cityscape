@@ -597,12 +597,12 @@ void buildPlaceables() {
         d.cost          = 280;
         d.upkeepPerDay  = 4;
         d.powerDemand   = 1.0f;
-        d.waterProduced = 0.0f;
+        d.waterProduced = 45.0f;
         d.utilityRadius = 22.0f;
         d.requiredLevel = 1;
         d.xpReward      = 45;
         d.iconColor     = palette::hex("B6B4AC");
-        d.description   = "Stores water and holds pressure. Keeps taps running during a spike.";
+        d.description   = "Draws from a borehole and holds pressure. Works anywhere, river or not.";
         add(std::move(d));
     }
     {

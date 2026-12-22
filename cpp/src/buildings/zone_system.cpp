@@ -117,10 +117,19 @@ bool ZoneSystem::tryGrowAt(WorldGrid& grid, BuildingRegistry& buildings,
     const float landValue = landValueProvider ? landValueProvider(origin) : 0.3f;
 
     // Pick the densest tier the land will currently support.
-    const auto ladder = buildingdb::growablesFor(zone);
+    // Where the land is not yet worth a tower, a high-density zone starts with
+    // the next size down rather than standing empty for good.
     const BuildingDef* chosen = nullptr;
-    for (auto it = ladder.rbegin(); it != ladder.rend(); ++it)
-        if ((*it)->minLandValue <= landValue) { chosen = *it; break; }
+    for (ZoneType z = zone; !chosen;) {
+        const auto ladder = buildingdb::growablesFor(z);
+        for (auto it = ladder.rbegin(); it != ladder.rend(); ++it)
+            if ((*it)->minLandValue <= landValue) { chosen = *it; break; }
+        if      (z == ZoneType::ResidentialHigh)   z = ZoneType::ResidentialMedium;
+        else if (z == ZoneType::ResidentialMedium) z = ZoneType::ResidentialLow;
+        else if (z == ZoneType::CommercialHigh)    z = ZoneType::CommercialLow;
+        else if (z == ZoneType::Office)            z = ZoneType::CommercialLow;
+        else break;
+    }
     if (!chosen) return false;
 
     // A building faces its street. Finding the road first and turning the
@@ -198,7 +207,10 @@ void ZoneSystem::tickDecay(WorldGrid& grid, BuildingRegistry& buildings, float d
         if (b.def->sewageOutput > 0.01f && !b.hasSewage)     wear += 0.005f;
 
         if (wear > 0.0f) {
-            b.condition = std::max(0.0f, b.condition - wear * days);
+            // One missing service makes a building shabby. It takes no road,
+            // or two services gone, to empty it for good.
+            const float floor = b.hasRoadAccess && wear < 0.0121f ? 0.35f : 0.0f;
+            b.condition = std::max(std::min(b.condition, floor), b.condition - wear * days);
         } else {
             // Repairs are slower than decay, so neglect costs more to undo
             // than it did to cause.
@@ -209,9 +221,17 @@ void ZoneSystem::tickDecay(WorldGrid& grid, BuildingRegistry& buildings, float d
     }
 
     for (const Coord& c : abandoned) {
-        if (const BuildingInstance* b = buildings.at(c))
+        ZoneType was = ZoneType::None;
+        int sx = 1, sz = 1;
+        if (const BuildingInstance* b = buildings.at(c)) {
             if (onAbandoned) onAbandoned(*b);
+            was = b->def->growsIn; sx = b->sizeX(); sz = b->sizeZ();
+        }
         buildings.demolish(grid, c);
+        // The plot keeps its zoning, or nothing could ever replace it.
+        for (int z = c.z; z < c.z + sz; ++z)
+            for (int x = c.x; x < c.x + sx; ++x)
+                if (grid.inBounds(x, z)) paint(grid, {x, z}, was);
         ++totalAbandoned_;
     }
     if (!abandoned.empty()) buildings.refresh(grid);

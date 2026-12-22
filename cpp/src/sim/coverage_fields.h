@@ -11,6 +11,7 @@
 #include "buildings/road_network.h"
 #include "world/grid.h"
 
+#include <functional>
 #include <vector>
 
 namespace cityscape {
@@ -21,6 +22,9 @@ public:
 
     // Runs on the slow tick. Stamping a few hundred radial sources over a
     // 192x192 grid is cheap, but it is not frame work.
+    // Department funding, 1 = full. Set by the simulation from the budget.
+    std::function<float(ServiceKind)> funding;
+    float fundingFor(ServiceKind k) const { return funding ? funding(k) : 1.0f; }
     void recalculate(const WorldGrid& grid, const RoadNetwork& roads,
                      const BuildingRegistry& buildings, float deltaDays);
 

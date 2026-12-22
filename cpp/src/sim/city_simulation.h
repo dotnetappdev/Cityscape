@@ -55,6 +55,11 @@ public:
     void setRainfall(float rain01) { rainfall_ = saturate(rain01); }
     void setFrost(bool frost)      { frost_ = frost; }
 
+    // A person on the pavement has been into a shop. They stand for a few
+    // dozen shoppers, since only some of the city is drawn.
+    void recordPurchase(BuildingInstance& shop, int people, int spent);
+    static Department departmentOf(const BuildingDef& def, bool& utility, bool& other);
+
     float foodStored()    const { return foodStored_; }
     float foodPerDay()    const { return foodPerDay_; }
 
@@ -66,7 +71,8 @@ private:
                  CityState& city, float days);
     void updatePopulation(BuildingRegistry& buildings, CityState& city, float days);
     void updateEconomy(const BuildingRegistry& buildings, CityState& city, float days);
-    void updateDemand(const CityState& city);
+    void updateShopping(BuildingRegistry& buildings, CityState& city, float days);
+    void updateDemand(CityState& city);
     void updateHappiness(const WorldGrid& grid, CityState& city);
     void post(const CityState& city, const std::string& title,
               const std::string& detail, int severity);
@@ -86,6 +92,10 @@ private:
     bool   frost_ = false;
     float  foodStored_ = 0.0f;
     float  foodPerDay_ = 0.0f;
+    int    lastTradingDay_ = 0;
+    int    roadTiles_ = 0;
+    int    walkInSales_ = 0;      // rung up by visible shoppers since the last tick
+    float  moneyCarry_ = 0.0f;
 };
 
 } // namespace cityscape
