@@ -8,7 +8,8 @@
 namespace cityscape::agemesh {
 namespace {
 
-const Color kThatch = palette::hex("B5964F"), kOldThatch = palette::hex("94804E"), kOak = palette::hex("4A3423"), kPole = palette::hex("7A5C3C"), kFlint = palette::hex("8D897E"), kHide = palette::hex("9A7650"),
+constexpr Surface kStraw{248, 0, 16, 17};
+const Color kThatch = palette::hex("A78B52"), kOldThatch = palette::hex("857552"), kOak = palette::hex("4A3423"), kPole = palette::hex("7A5C3C"), kFlint = palette::hex("8D897E"), kHide = palette::hex("9A7650"),
             kEarth = palette::hex("8A7250"), kLime = palette::hex("E9DFC6"), kSlate = palette::hex("565B62"), kClay = palette::hex("A8502F"), kFire = palette::hex("FF8A2A").withAlpha(0.0f), kEmber = palette::hex("FFC24A").withAlpha(0.0f),
             kWhite = palette::hex("EEF1F2"), kGlow = palette::hex("6FE3FF").withAlpha(0.0f), kDarkGlass = palette::hex("5E8FA8");
 
@@ -24,8 +25,8 @@ void fire(MeshBuilder& mb, const Vec3& at, float s, Rng& rng) {
 }
 // Straw laid in courses, thicker at the eaves.
 void cone(MeshBuilder& mb, float r, float y, float h, const Color& c, Rng& rng) {
-    mb.pushSurface(surfaces::Tile); const int n = 5;
-    for (int i = 0; i < n; ++i) { const float a = float(i) / n, b = float(i + 1) / n; mb.addCylinder({0, y + h * a, 0}, r * (1 - a) + 0.02f, std::max(0.03f, r * (1 - b)), h / n, 18, palette::jitter(c, rng, 0.04f), i == n - 1); }
+    mb.pushSurface(kStraw); const int n = 5;
+    for (int i = 0; i < n; ++i) { const float a = float(i) / n, b = float(i + 1) / n; mb.addCylinder({0, y + h * a, 0}, r * (1 - a) + 0.02f, std::max(0.03f, r * (1 - b)) - 0.005f, h / n + 0.012f, 18, palette::jitter(c, rng, 0.04f), i == n - 1); }
     mb.addCylinder({0, y - 0.05f, 0}, r * 0.97f, r + 0.02f, 0.05f, 18, palette::shade(c, -0.12f), false, true); mb.popSurface();
 }
 void hut(MeshBuilder& mb, const Vec3& at, float r, Rng& rng) {
@@ -62,7 +63,7 @@ void framed(MeshBuilder& mb, const Vec3& at, const Vec3& s, const Color& wall, R
     }
     mb.popMatrix();
 }
-void roof(MeshBuilder& mb, const Vec3& at, const Vec3& f, float h, const Color& c, bool alongZ, const Color& gable) { mb.pushSurface(surfaces::Tile); mb.addGableRoof(at, f, h, c, alongZ, 0.11f, gable, surfaces::Plaster); mb.popSurface(); }
+void roof(MeshBuilder& mb, const Vec3& at, const Vec3& f, float h, const Color& c, bool alongZ, const Color& gable) { const bool straw = c.r == kThatch.r || c.r == kOldThatch.r; mb.pushSurface(straw ? kStraw : surfaces::Tile); mb.addGableRoof(at, f, h, c, alongZ, 0.11f, gable, surfaces::Plaster); mb.popSurface(); }
 void stack(MeshBuilder& mb, const Vec3& at, float h) { mb.pushSurface(surfaces::Stone); mb.addGroundedBox(at, {0.16f, h, 0.16f}, palette::hex("9A8F7D")); mb.addGroundedBox(at + Vec3{0, h, 0}, {0.2f, 0.05f, 0.2f}, palette::hex("857B6B")); mb.popSurface(); }
 void battlements(MeshBuilder& mb, const Vec3& a, const Vec3& b, const Color& c) { const Vec3 d = b - a; const float n = d.length(); const int k = std::max(1, int(n / 0.22f)); for (int i = 0; i < k; ++i) mb.addGroundedBox(a + d * ((float(i) + 0.5f) / float(k)), {std::fabs(d.x) > 0.1f ? 0.12f : 0.08f, 0.11f, std::fabs(d.z) > 0.1f ? 0.12f : 0.08f}, c); }
 void roundTower(MeshBuilder& mb, const Vec3& at, float r, float h, const Color& c, bool spire, const Color& flag) {
@@ -97,7 +98,7 @@ bool build(MeshBuilder& mb, const BuildingDef& def, const Vec3& f, Rng& rng) {
     }
     if (id == "grow_stone_flint") {
         ground(mb, f, palette::hex("8F8268")); for (int i = 0; i < 22; ++i) { const float a = rng.range(0.0f, kTwoPi), r = rng.range(0.0f, 0.4f); stone(mb, {-0.42f + std::cos(a) * r, 0.05f + (0.42f - r) * 0.45f, -0.4f + std::sin(a) * r}, Vec3{rng.range(0.06f, 0.13f)}, rng); }
-        for (float x : {0.05f, 0.8f}) { mb.addCylinder({x, 0, -0.75f}, 0.025f, 0.02f, 0.8f, 6, kPole, true); mb.addCylinder({x, 0, -0.05f}, 0.025f, 0.02f, 0.55f, 6, kPole, true); } mb.pushSurface(surfaces::Tile); { const Vec3 a{-0.06f, 0.86f, -0.86f}, b{0.9f, 0.86f, -0.86f}, c{0.9f, 0.53f, 0.08f}, d{-0.06f, 0.53f, 0.08f}; mb.addQuad(d, c, b, a, kThatch); mb.addQuad(a, b, c, d, kOldThatch); } mb.popSurface();
+        for (float x : {0.05f, 0.8f}) { mb.addCylinder({x, 0, -0.75f}, 0.025f, 0.02f, 0.8f, 6, kPole, true); mb.addCylinder({x, 0, -0.05f}, 0.025f, 0.02f, 0.55f, 6, kPole, true); } mb.pushSurface(kStraw); { const Vec3 a{-0.06f, 0.86f, -0.86f}, b{0.9f, 0.86f, -0.86f}, c{0.9f, 0.53f, 0.08f}, d{-0.06f, 0.53f, 0.08f}; mb.addQuad(d, c, b, a, kThatch); mb.addQuad(a, b, c, d, kOldThatch); } mb.popSurface();
         stone(mb, {0.42f, 0.08f, -0.35f}, {0.18f, 0.12f, 0.14f}, rng, palette::hex("6F6C66")); logs(mb, {0.55f, 0.02f, 0.5f}, rng); fire(mb, {-0.35f, 0.02f, 0.5f}, 0.9f, rng); return true;
     }
     if (id == "well") {
@@ -116,7 +117,7 @@ bool build(MeshBuilder& mb, const BuildingDef& def, const Vec3& f, Rng& rng) {
         for (float e : {-0.36f, 0.36f}) { beam(mb, {e, 0, -0.08f}, {e, 0.5f, 0.02f}, 0.016f, kPole); beam(mb, {e, 0, 0.1f}, {e, 0.5f, 0.0f}, 0.016f, kPole); } beam(mb, {-0.42f, 0.47f, 0.01f}, {0.42f, 0.47f, 0.01f}, 0.014f, kPole); mb.addFacetedSphere({0, 0.44f, 0.01f}, {0.17f, 0.07f, 0.07f}, 6, 9, palette::hex("8C4A2A")); return true;
     }
     if (id == "healer_hut") { ground(mb, f, palette::hex("76894D")); hut(mb, {0, 0, -0.18f}, 0.55f, rng); for (float e : {-0.62f, 0.62f}) { mb.addCylinder({e, 0, 0.55f}, 0.05f, 0.045f, 0.75f, 8, kPole, true); for (int k = 0; k < 3; ++k) { mb.addBox({e, 0.2f + 0.2f * float(k), 0.59f}, {0.09f, 0.11f, 0.05f}, palette::hex(k == 0 ? "B8452E" : k == 1 ? "E2C46A" : "3F6E8A")); } mb.addBox({e, 0.74f, 0.55f}, {0.26f, 0.06f, 0.03f}, palette::hex("E2C46A")); } for (int i = 0; i < 5; ++i) greenery(mb, {-0.4f + 0.2f * float(i), 0.05f, 0.78f}, 0.07f, rng); return true; }
-    if (id == "watch_post") { ground(mb, f, kEarth); const float h = 1.5f; for (float x : {-0.35f, 0.35f}) for (float z : {-0.35f, 0.35f}) beam(mb, {x * 1.25f, 0, z * 1.25f}, {x, h + 0.7f, z}, 0.035f, kPole); mb.addBox({0, h, 0}, {0.95f, 0.05f, 0.95f}, palette::hex("8B6B47")); for (int s = 0; s < 4; ++s) { mb.pushMatrix(); mb.rotateY(float(s) * 90); mb.addBox({0, h + 0.22f, 0.42f}, {0.85f, 0.035f, 0.03f}, kPole); beam(mb, {-0.42f, 0.1f, 0.42f}, {0.38f, h - 0.1f, 0.37f}, 0.02f, kPole); mb.popMatrix(); } mb.pushMatrix(); mb.rotateY(45); mb.pushSurface(surfaces::Tile); mb.addCylinder({0, h + 0.62f, 0}, 0.75f, 0.03f, 0.5f, 4, kThatch, true); mb.popSurface(); mb.popMatrix(); for (int i = 0; i < 7; ++i) mb.addBox({0, 0.15f + 0.2f * float(i), 0.47f}, {0.22f, 0.025f, 0.025f}, kPole); return true; }
+    if (id == "watch_post") { ground(mb, f, kEarth); const float h = 1.5f; for (float x : {-0.35f, 0.35f}) for (float z : {-0.35f, 0.35f}) beam(mb, {x * 1.25f, 0, z * 1.25f}, {x, h + 0.7f, z}, 0.035f, kPole); mb.addBox({0, h, 0}, {0.95f, 0.05f, 0.95f}, palette::hex("8B6B47")); for (int s = 0; s < 4; ++s) { mb.pushMatrix(); mb.rotateY(float(s) * 90); mb.addBox({0, h + 0.22f, 0.42f}, {0.85f, 0.035f, 0.03f}, kPole); beam(mb, {-0.42f, 0.1f, 0.42f}, {0.38f, h - 0.1f, 0.37f}, 0.02f, kPole); mb.popMatrix(); } mb.pushMatrix(); mb.rotateY(45); mb.pushSurface(kStraw); mb.addCylinder({0, h + 0.62f, 0}, 0.75f, 0.03f, 0.5f, 4, kThatch, true); mb.popSurface(); mb.popMatrix(); for (int i = 0; i < 7; ++i) mb.addBox({0, 0.15f + 0.2f * float(i), 0.47f}, {0.22f, 0.025f, 0.025f}, kPole); return true; }
     if (id == "painted_cave") {
         ground(mb, f, palette::hex("76894D")); for (int i = 0; i < 16; ++i) { const float a = rng.range(0.0f, kPi), r = rng.range(0.25f, 0.95f); stone(mb, {std::cos(a) * r * f.x * 0.42f, 0.22f + (1 - r) * 0.5f, -0.15f - std::sin(a) * r * f.z * 0.32f}, {rng.range(0.35f, 0.6f), rng.range(0.4f, 0.75f), rng.range(0.3f, 0.45f)}, rng, palette::hex("948A78")); }
         for (float e : {-0.42f, 0.42f}) stone(mb, {e, 0.32f, 0.1f}, {0.24f, 0.5f, 0.3f}, rng, palette::hex("A2937C")); stone(mb, {0, 0.82f, 0.08f}, {0.6f, 0.2f, 0.32f}, rng, palette::hex("A2937C"));

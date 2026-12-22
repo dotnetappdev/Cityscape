@@ -341,6 +341,11 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
     if (pose >= kRide && pose < kSit && seed % 3 != 0) hat({crown(0.3f, 1.16f, 1.2f), crown(0.62f, 1.2f, 1.3f), crown(1.0f, 0.98f, 1.1f), crown(1.24f, 0.5f, 0.6f), crown(1.28f, 0.02f, 0.02f)}, palette::hex(seed % 2 ? "E8E9E6" : "2A2D33"));
     if (kit && kit->hat == 1) hat({crown(-0.35f, 1.26f, 1.16f), crown(0.2f, 1.36f, 1.34f), crown(0.75f, 1.2f, 1.22f), crown(1.12f, 0.66f, 0.7f), crown(1.24f, 0.02f, 0.02f)}, kit->head);
     if (kit && kit->hat == 2) { hat({crown(0.38f, 1.14f, 1.16f), crown(0.8f, 1.08f, 1.1f), crown(1.12f, 0.6f, 0.62f), crown(1.18f, 0.02f, 0.02f)}, kit->head); mb.addBox(hd.at + Vec3{0, hd.h * 0.42f, hd.d * 1.35f}, {hd.w * 1.3f, hd.h * 0.08f, hd.d * 0.8f}, kit->head); }
+    // Nothing modern in the hand or on the head before its time: a cloth hood at most.
+    if (old) {
+        if (gAge == 1 && rng.chance(0.35f)) hat({crown(-0.1f, 1.18f, 1.14f), crown(0.5f, 1.16f, 1.18f), crown(1.0f, 0.86f, 0.9f), crown(1.2f, 0.3f, 0.34f), crown(1.24f, 0.02f, 0.02f)}, top);
+        mb.popMatrix(); return;
+    }
     switch (role) {
         case CitizenRole::Farmer: {
             const Color straw = palette::hex("C9AE6C");

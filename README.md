@@ -10,6 +10,11 @@ as the game runs. The one imported asset is the Inter typeface.
 
 | | |
 | --- | --- |
+| ![The Stone Age](docs/images/stone-age.jpg)<br>The Stone Age | ![The Middle Ages](docs/images/middle-ages.jpg)<br>The Middle Ages |
+| ![The Machine Age](docs/images/machine-age.jpg)<br>The Machine Age | ![The Tech Age](docs/images/tech-age.jpg)<br>The Tech Age |
+| ![The Space Age](docs/images/space-age.jpg)<br>The Space Age | ![Ages and what the next one needs](docs/images/ages.jpg)<br>Ages and what the next one needs |
+| ![Landing on the Moon](docs/images/moon-landing.jpg)<br>Landing on the Moon | ![The Moon base](docs/images/moon-base.jpg)<br>The Moon base |
+| ![Mars](docs/images/mars.jpg)<br>Mars | ![A Stone Age village](docs/images/stone-street.jpg)<br>A Stone Age village |
 | ![Walk around the city](docs/images/walking.jpg)<br>Walk around the city | ![Drive](docs/images/driving.jpg)<br>Drive |
 | ![Fly a jet](docs/images/jet.jpg)<br>Fly a jet | ![Take a helicopter](docs/images/helicopter.jpg)<br>Take a helicopter |
 | ![Take a penalty](docs/images/penalty.jpg)<br>Take a penalty | ![Shoot some hoops](docs/images/basketball.jpg)<br>Shoot some hoops |

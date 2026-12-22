@@ -221,8 +221,8 @@ vec3 surfaceTexture(int m, vec3 albedo, vec3 p, vec3 n, inout float roughness) {
         if (uAge < 0.5) {                           // trodden earth, wheel ruts and stones
             float n1 = fbm(p.xz * 1.3), n2 = fbm(p.xz * 5.0 + 9.0);
             vec3 earth = mix(vec3(0.185, 0.125, 0.070), vec3(0.290, 0.215, 0.130), n1) * (0.72 + 0.5 * n2);
-            float pebble = step(0.86, hash21(floor(p.xz * 26.0))) * (1.0 - smoothstep(0.02, 0.09, w));
-            earth = mix(earth, vec3(0.34, 0.31, 0.26), pebble * 0.55);
+            vec2 pc = floor(p.xz * 30.0); float pebble = step(0.88, hash21(pc)) * (1.0 - smoothstep(0.16, 0.30, length(fract(p.xz * 30.0) - 0.5 - 0.3 * (vec2(hash21(pc + 2.0), hash21(pc + 6.0)) - 0.5)))) * (1.0 - smoothstep(0.02, 0.09, w));
+            earth = mix(earth, vec3(0.27, 0.24, 0.19), pebble * 0.6);
             roughness = 0.97;
             return mix(earth, vec3(0.075, 0.120, 0.030), smoothstep(0.60, 0.74, vnoise(p.xz * 2.7 + 40.0)) * 0.55);
         }
@@ -287,6 +287,13 @@ vec3 surfaceTexture(int m, vec3 albedo, vec3 p, vec3 n, inout float roughness) {
         c *= 1.0 - 0.35 * smoothstep(0.72, 0.80, vnoise(p.xz * 23.0)) * step(0.75, an.y);
         if (an.y <= 0.75) c *= 0.72;                 // kerb faces catch the splash
         return c;
+    }
+    if (m == 17) {                                  // thatch: straw combed down the slope, in thick courses
+        float across = an.x > an.z ? p.z : p.x, down = p.y; float w = fwidth(across) + fwidth(down), near = 1.0 - smoothstep(0.01, 0.06, w);
+        float strand = vnoise(vec2(across * 95.0 + vnoise(p.xy * 6.0) * 3.0, down * 7.0)), clump = vnoise(vec2(across * 17.0, down * 3.0 + 4.0));
+        float course = fract(down / 0.24 + 0.10 * vnoise(vec2(across * 9.0, 2.0)));
+        vec3 c = albedo * (0.70 + 0.42 * mix(0.5, strand, near) + 0.26 * clump) * (0.80 + 0.28 * smoothstep(0.0, 0.30, course)) * grime;
+        return mix(c, c * vec3(0.72, 0.86, 0.55), smoothstep(0.60, 0.78, fbm(p.xz * 1.6 + 5.0)) * 0.55);
     }
     if (m == 16) {                                  // dust that has never been swept
         float w = fwidth(p.x) + fwidth(p.z), near = 1.0 - smoothstep(0.03, 0.25, w);
