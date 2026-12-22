@@ -110,7 +110,7 @@ int main(int argc, char** argv) {
     std::string shotPath;
     float sceneryDensity = 1.0f;
     // Camera overrides, used by the render tests to frame a specific spot.
-    float camDistance = 38.0f, camYaw = 35.0f, camPitch = 30.0f;
+    float camDistance = 46.0f, camYaw = 35.0f, camPitch = 30.0f;
     int   focusX = -1, focusZ = -1;
     std::string showcaseName;
     // Render-test hooks: there is no pointer in a headless run, so the tool

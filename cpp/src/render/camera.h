@@ -75,13 +75,33 @@ public:
         };
     }
 
-    Mat4 view() const { return Mat4::lookAt(eye(), focus_, Vec3{0.0f, 1.0f, 0.0f}); }
+    // How much of the downward look is done by shifting the lens instead of
+    // tilting the camera. A tilted wide lens makes upright walls lean outwards
+    // near the edges of the screen; a shifted one keeps them upright, which is
+    // how buildings are photographed. Fades out towards a straight-down plan.
+    float lensShift() const {
+        const float fade = clampf((85.0f - pitch_) / 30.0f, 0.0f, 1.0f);
+        return std::min(pitch_ * 0.9f, 34.0f) * fade;
+    }
+
+    Mat4 view() const {
+        const float yawRad = yaw_ * kDeg2Rad;
+        const float tilt   = (pitch_ - lensShift()) * kDeg2Rad;
+        const Vec3 forward{-std::sin(yawRad) * std::cos(tilt), -std::sin(tilt), -std::cos(yawRad) * std::cos(tilt)};
+        return Mat4::lookAt(eye(), eye() + forward, Vec3{0.0f, 1.0f, 0.0f});
+    }
 
     Mat4 projection() const {
         // The far plane follows the zoom so precision stays usable close in
         // without clipping the horizon when pulled right out.
         const float farZ = std::max(600.0f, distance_ * 6.0f);
-        return Mat4::perspective(fovY_ * kDeg2Rad, aspect(), 0.5f, farZ);
+        Mat4 p = Mat4::perspective(fovY_ * kDeg2Rad, aspect(), 0.5f, farZ);
+        // Keep the focus centred, and the same size, under the shifted lens.
+        const float shift = lensShift() * kDeg2Rad;
+        p.m[0] *= std::cos(shift);
+        p.m[5] *= std::cos(shift);
+        p.m[9]  = -p.m[5] * std::tan(shift);
+        return p;
     }
 
     Mat4 viewProjection() const { return projection() * view(); }
@@ -91,7 +111,7 @@ private:
     float distance_    = 90.0f;
     float yaw_         = 35.0f;
     float pitch_       = 38.0f;
-    float fovY_        = 52.0f;
+    float fovY_        = 42.0f;
     float minDistance_ = 12.0f;
     float maxDistance_ = 420.0f;
     int   width_       = 1600;

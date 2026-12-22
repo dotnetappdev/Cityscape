@@ -288,10 +288,9 @@ void garden(MeshBuilder& mb, const Vec3& foot, float doorX, Rng& rng) {
 // Homes built round an L or a T with crossing gables, a porch or a bay.
 void homeShape(MeshBuilder& mb, const Vec3& foot, int floors, Rng& rng, const Color& wall,
                const Color& roof, float roofPitch) {
-    // Nobody lines houses up with a ruler.
+    // Set back by slightly different amounts, but always square to the road.
     mb.pushMatrix();
     mb.translate({foot.x * rng.range(-0.03f, 0.03f), 0.0f, foot.z * rng.range(-0.05f, 0.02f)});
-    mb.rotateY(rng.range(-3.5f, 3.5f));
 
     const float h = float(floors) * kFloor - 0.08f;
     const float side = rng.sign();
