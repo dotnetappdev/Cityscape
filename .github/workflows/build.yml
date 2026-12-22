@@ -33,6 +33,16 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel 4
 
+      # The runners have no graphics card. Mesa draws in software instead.
+      - name: Windows software OpenGL
+        if: runner.os == 'Windows'
+        shell: bash
+        continue-on-error: true
+        run: |
+          curl -sSLo mesa.7z https://github.com/pal1000/mesa-dist-win/releases/download/24.3.4/mesa3d-24.3.4-release-msvc.7z
+          7z x -y mesa.7z -omesa > /dev/null
+          cp mesa/x64/opengl32.dll mesa/x64/libgallium_wgl.dll "$(dirname "$(find build -name cityscape.exe | head -1)")"
+
       # Runs a town for ten game days and takes a picture, on whatever OpenGL
       # the machine has. A runner with no usable OpenGL is not a failure of the
       # game, so this step reports without failing the build.

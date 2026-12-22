@@ -27,7 +27,10 @@ public:
     int helicopters() const { return int(helis_.size()); }
 
 private:
-    struct Runway { int32_t id; Vec3 centre, axis; float length, clock; };
+    struct Runway { int32_t id; Vec3 centre, axis; float length, clock; bool hasStand; Vec3 stand, nose, taxi; };
+    // Out from the runway to the stand, and how long the whole visit takes.
+    static std::vector<Vec3> taxiRoute(const Runway& r);
+    static float cycle(const Runway& r);
     struct Heli {
         int32_t base; int livery;
         Vec3 pad, at, velocity{}, target{};

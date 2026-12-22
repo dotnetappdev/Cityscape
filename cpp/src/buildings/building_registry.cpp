@@ -18,6 +18,9 @@ const char* describe(PlacementResult result) {
         case PlacementResult::NoRoadAccess:     return "No road connection";
         case PlacementResult::TooExpensive:     return "You cannot afford this";
         case PlacementResult::Locked:           return "Not unlocked yet";
+        case PlacementResult::TooNearHomes:     return "Too close to homes. Build airports out of town, by the water";
+        case PlacementResult::NeedsRunway:      return "This goes at an airport. Build a runway first, then this beside it";
+        case PlacementResult::TooNoisy:         return "Too close to the runway for anyone to live";
     }
     return "Cannot build here";
 }
@@ -35,6 +38,29 @@ void BuildingRegistry::initialise(const WorldGrid& grid, const RoadNetwork& road
     chunkDirty_.assign(size_t(chunksX_) * size_t(chunksZ_), 0);
 }
 
+PlacementResult BuildingRegistry::airportRules(const BuildingDef& def, Coord origin, int sx, int sz) const {
+    constexpr int kQuiet = 10, kBeside = 12;    // tiles of clear ground round a runway; how far an airport spreads
+    const bool strip = def.isRunway(), home = def.residents > 0;
+    if (!strip && !home && !def.isAirside()) return PlacementResult::Ok;
+    int homes = 0; bool runway = false;
+    for (const BuildingInstance& b : instances_) {
+        if (!b.def) continue;
+        // The gap between the two footprints.
+        const int gx = std::max({0, origin.x - (b.origin.x + b.sizeX()), b.origin.x - (origin.x + sx)});
+        const int gz = std::max({0, origin.z - (b.origin.z + b.sizeZ()), b.origin.z - (origin.z + sz)});
+        const int gap = std::max(gx, gz);
+        if (strip && b.def->residents > 0 && gap < kQuiet) ++homes;
+        if (b.def->isRunway()) {
+            if (home && gap < kQuiet - 2) return PlacementResult::TooNoisy;
+            runway |= gap <= kBeside;
+        }
+    }
+    // A farmhouse or two can be lived with. A street cannot.
+    if (strip && homes > 2) return PlacementResult::TooNearHomes;
+    if (def.isAirside() && !runway) return PlacementResult::NeedsRunway;
+    return PlacementResult::Ok;
+}
+
 PlacementResult BuildingRegistry::validate(const BuildingDef& def, Coord origin,
                                            int rotation, int playerLevel, int funds) const {
     if (!grid_ || !roads_) return PlacementResult::OutOfBounds;
@@ -45,6 +71,8 @@ PlacementResult BuildingRegistry::validate(const BuildingDef& def, Coord origin,
     const int sz = (rotation % 2 == 0) ? def.sizeZ : def.sizeX;
 
     if (!grid_->inBounds(origin, sx, sz)) return PlacementResult::OutOfBounds;
+
+    if (const PlacementResult airport = airportRules(def, origin, sx, sz); airport != PlacementResult::Ok) return airport;
 
     bool anyWater = false;
     bool allWater = true;

@@ -363,7 +363,11 @@ void CitySimulation::updateEconomy(const BuildingRegistry& buildings, CityState&
         const bool industry = b.def->growsIn == ZoneType::Industrial ||
                               b.def->category == BuildCategory::Industry ||
                               b.def->category == BuildCategory::Farming;
-        (industry ? industrialStaff : commercialStaff) += float(b.staffedJobs);
+        // Only businesses pay business tax: the city's own staff are a cost.
+        const bool trade = b.def->growsIn == ZoneType::CommercialLow || b.def->growsIn == ZoneType::CommercialHigh || b.isShop() ||
+                           (b.def->isGrowable && !industry && b.def->residents == 0);
+        if (industry)   industrialStaff += float(b.staffedJobs);
+        else if (trade) commercialStaff += float(b.staffedJobs);
     }
 
     // Tuned against the soak test: a city with its services working and its
@@ -376,16 +380,18 @@ void CitySimulation::updateEconomy(const BuildingRegistry& buildings, CityState&
     book.inSales       = int(float(city.shoppingDone) * float(book.taxCommercial) / 100.0f);
     // Gate money and fares: the big venues, the railway and the airport earn
     // some of their keep, as far as they are staffed.
-    int stations = 0; bool runway = false; float gate = 0.0f, flights = 0.0f;
+    int stations = 0; bool runway = false, control = false; float gate = 0.0f, flights = 0.0f;
     for (const BuildingInstance& b : buildings.buildings()) {
         if (!b.def || !b.isComplete()) continue;
         if (b.def->archetype == BuildingArchetype::Stadium) gate += float(b.staffedJobs) * 1.7f;
         stations += b.def->id == "train_station";
-        runway |= b.def->id == "runway";
-        if (b.def->id == "airport_terminal") flights += float(b.staffedJobs) * 2.4f;
+        runway |= b.def->isRunway();
+        control |= b.def->id == "control_tower" && b.staffedJobs > 0;
+        if (b.def->id == "airport_terminal") flights += float(b.staffedJobs) * 1.7f;
+        if (b.def->id == "airport_hotel") flights += float(b.staffedJobs) * 1.4f;
     }
     if (stations >= 2) gate += float(stations) * std::min(34.0f, 8.0f + float(city.population) * 0.03f);
-    book.inSales += int(gate + (runway ? flights : 0.0f));
+    book.inSales += int(gate + (runway ? flights * (control ? 1.5f : 1.0f) : 0.0f));
 
     int upkeep = 0;
     for (int d = 0; d < int(Department::Count); ++d) {
@@ -396,7 +402,10 @@ void CitySimulation::updateEconomy(const BuildingRegistry& buildings, CityState&
         upkeep += book.out[d];
     }
     book.outUtilities = int(utilities);
-    book.outOther     = int(otherCost);
+    // Bins, clerks, lamps and pensions: every person costs a little, and in a
+    // bigger place a little more each.
+    const float heads = float(city.population);
+    book.outOther     = int(otherCost + heads * (0.12f + std::min(0.45f, heads / 9000.0f)));
     book.outLoans     = book.loanCount() * Budget::kLoanPayment;
     upkeep += book.outUtilities + book.outOther + book.outLoans;
 

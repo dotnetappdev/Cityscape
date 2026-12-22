@@ -232,6 +232,17 @@ bool build(const std::string& name, MeshBuilder& mb, float& widthOut, float& dep
 
     // "def:<id>" renders one definition on its own, at several seeds. Far
     // easier than hunting an archetype down in a city.
+    if (name.rfind("one:", 0) == 0) {
+        const BuildingDef* def = buildingdb::get(name.substr(4));
+        if (!def) return false;
+        widthOut = float(def->sizeX) + 1.0f; depthOut = float(def->sizeZ) + 1.0f;
+        mb.pushMatrix();
+        mb.translate(widthOut * 0.5f, 0.0f, depthOut * 0.5f);
+        buildingmesh::build(mb, *def, 5711);
+        mb.addFlatQuad({0.0f, -0.01f, 0.0f}, widthOut, depthOut, palette::hex("7B9E5C"));
+        mb.popMatrix();
+        return true;
+    }
     if (name.rfind("def:", 0) == 0) {
         const std::string id = name.substr(4);
         const BuildingDef* def = buildingdb::get(id);

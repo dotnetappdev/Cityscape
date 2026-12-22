@@ -30,6 +30,9 @@ enum class PlacementResult : uint8_t {
     NoRoadAccess,
     TooExpensive,
     Locked,
+    TooNearHomes,
+    NeedsRunway,
+    TooNoisy,
 };
 
 const char* describe(PlacementResult result);
@@ -89,6 +92,8 @@ public:
     std::vector<BuildingInstance>& mutableBuildings() { return instances_; }
     int liveCount() const { return liveCount_; }
 
+    // Airports go away from homes and in one piece: Ok, or what is wrong.
+    PlacementResult airportRules(const BuildingDef& def, Coord origin, int sx, int sz) const;
     PlacementResult validate(const BuildingDef& def, Coord origin, int rotation,
                              int playerLevel = std::numeric_limits<int>::max(),
                              int funds = std::numeric_limits<int>::max()) const;

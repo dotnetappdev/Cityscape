@@ -545,6 +545,10 @@ int main(int argc, char** argv) {
         std::printf("grown over the run: %d   abandoned: %d\n",
                     sim.zones().totalGrown(), sim.zones().totalAbandoned());
 
+        std::printf("budget  : homes %d shops %d works %d sales %d | utilities %d other %d roads %d safety %d health %d schools %d leisure %d\n",
+                    city.budget.inResidential, city.budget.inCommercial, city.budget.inIndustrial, city.budget.inSales, city.budget.outUtilities, city.budget.outOther,
+                    city.budget.out[int(Department::Roads)], city.budget.out[int(Department::Safety)], city.budget.out[int(Department::Health)],
+                    city.budget.out[int(Department::Education)], city.budget.out[int(Department::Leisure)]);
         std::printf("\nshopping: $%d a day wanted, $%d sold\n"
                     "books   : homes %d, commerce %d, industry %d, sales %d | upkeep %d\n"
                     "alerts raised: %zu\n", city.shoppingWanted, city.shoppingDone,

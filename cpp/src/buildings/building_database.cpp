@@ -1298,7 +1298,51 @@ void buildPlaceables() {
         d.requiredLevel  = 4;
         d.xpReward       = 220;
         d.iconColor      = palette::hex("44484E");
-        d.description    = "Long, flat and loud. Aircraft need one before they will land.";
+        d.description    = "Build this first, out of town: it is loud, and nobody will have one near their home. The coast is best.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id             = "runway_long";
+        d.displayName    = "Long runway";
+        d.category       = BuildCategory::Transport;
+        d.archetype      = BuildingArchetype::Hangar;
+        d.sizeX          = 18;
+        d.sizeZ          = 3;
+        d.cost           = 3600;
+        d.upkeepPerDay   = 45;
+        d.requiresRoad   = false;
+        d.noisePerDay    = 20.0f;
+        d.landValueBonus = -10.0f;
+        d.maxSlope       = 1.6f;
+        d.requiredLevel  = 5;
+        d.xpReward       = 220;
+        d.iconColor      = palette::hex("44484E");
+        d.description    = "Room for the big jets. Keep it well away from homes, with the sea or a lake off the end.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id = "airport_apron"; d.displayName = "Aircraft stands";
+        d.category = BuildCategory::Transport;
+        d.archetype = BuildingArchetype::Hangar;
+        d.sizeX = 6; d.sizeZ = 3; d.cost = 700; d.upkeepPerDay = 12; d.jobs = 10;
+        d.requiresRoad = false; d.maxSlope = 1.6f; d.noisePerDay = 6.0f;
+        d.requiredLevel = 4; d.xpReward = 80;
+        d.iconColor = palette::hex("8E8F8C");
+        d.description = "Goes between the runway and the terminal. Arrivals taxi in and park here.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id = "airport_hotel"; d.displayName = "Airport hotel";
+        d.category = BuildCategory::Transport;
+        d.archetype = BuildingArchetype::Tower;
+        d.sizeX = 3; d.sizeZ = 3; d.floors = 6; d.cost = 1900; d.upkeepPerDay = 40; d.jobs = 40;
+        d.powerDemand = 12.0f; d.waterDemand = 14.0f; d.sewageOutput = 12.0f;
+        d.requiredLevel = 5; d.xpReward = 180;
+        d.iconColor = palette::hex("7A3140");
+        d.description = "Beds for the early flight. Earns its keep beside a busy terminal.";
         add(std::move(d));
     }
     {
@@ -1322,7 +1366,7 @@ void buildPlaceables() {
         d.requiredLevel   = 5;
         d.xpReward        = 420;
         d.iconColor       = palette::hex("7FA9C4");
-        d.description     = "Connects the city to the world. Needs a runway and a lot of road.";
+        d.description     = "Connects the city to the world. Goes beside a runway, with its back to the stands.";
         add(std::move(d));
     }
     {
@@ -1338,7 +1382,7 @@ void buildPlaceables() {
         d.jobs          = 16;
         d.powerDemand   = 6.0f;
         d.noisePerDay   = 6.0f;
-        d.requiredLevel = 6;
+        d.requiredLevel = 5;
         d.xpReward      = 160;
         d.iconColor     = palette::hex("A7ADB5");
         d.description   = "Maintenance and parking for aircraft between flights.";
@@ -1356,10 +1400,10 @@ void buildPlaceables() {
         d.upkeepPerDay  = 22;
         d.jobs          = 14;
         d.powerDemand   = 9.0f;
-        d.requiredLevel = 7;
+        d.requiredLevel = 5;
         d.xpReward      = 200;
         d.iconColor     = palette::hex("46B0E0");
-        d.description   = "Doubles how many aircraft the airport can handle at once.";
+        d.description   = "Half as many flights again. Goes beside a runway.";
         add(std::move(d));
     }
     {
