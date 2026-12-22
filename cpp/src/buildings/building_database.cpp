@@ -877,6 +877,7 @@ void buildPlaceables() {
         d.displayName    = "Town hall";
         d.category       = BuildCategory::Services;
         d.archetype      = BuildingArchetype::CivicHall;
+        d.floors         = 2;
         d.sizeX          = 4;
         d.sizeZ          = 3;
         d.cost           = 1500;
@@ -886,10 +887,10 @@ void buildPlaceables() {
         d.waterDemand    = 8.0f;
         d.sewageOutput   = 6.0f;
         d.landValueBonus = 14.0f;
-        d.requiredLevel  = 3;
+        d.requiredLevel  = 0;
         d.xpReward       = 300;
         d.iconColor      = palette::hex("E0D7C4");
-        d.description    = "The seat of the city. Unlocks the budget and taxation panels.";
+        d.description    = "The seat of the city, with a clock tower you can set your watch by.";
         add(std::move(d));
     }
     {

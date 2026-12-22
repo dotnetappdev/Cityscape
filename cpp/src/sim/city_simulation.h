@@ -32,9 +32,9 @@ struct CityAlert {
 
 class CitySimulation {
 public:
-    // Real seconds in one game day at normal speed. Anything that has to
-    // keep step with the calendar, such as the weather, works from this.
-    static constexpr float kSecondsPerDay = 4.0f;
+    // Real seconds in one unit of simulated time, an hour on the city's clock,
+    // at normal speed: three minutes from one midnight to the next.
+    static constexpr float kSecondsPerDay = 7.5f;
 
     void initialise(const WorldGrid& grid, const RoadNetwork& roads, int32_t seed);
 
@@ -54,6 +54,7 @@ public:
     // Weather drives crop growth; the weather system sets these.
     void setRainfall(float rain01) { rainfall_ = saturate(rain01); }
     void setFrost(bool frost)      { frost_ = frost; }
+    void setWeatherLight(float l)  { weatherLight_ = saturate(l); }
 
     // A person on the pavement has been into a shop. They stand for a few
     // dozen shoppers, since only some of the city is drawn.
@@ -90,6 +91,7 @@ private:
     bool   warnedPower_ = false, warnedWater_ = false, warnedFunds_ = false;
     float  rainfall_ = 0.45f;
     bool   frost_ = false;
+    float  weatherLight_ = 1.0f;
     float  foodStored_ = 0.0f;
     float  foodPerDay_ = 0.0f;
     int    lastTradingDay_ = 0;

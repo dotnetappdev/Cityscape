@@ -1,4 +1,5 @@
 #include "ui/hud.h"
+#include "render/daylight.h"
 #include "buildings/building_database.h"
 
 #include <algorithm>
@@ -180,10 +181,15 @@ void Hud::drawBar(Frame& f) {
     f.text(14, y + 20, 17, t.ink, f.city.name);
     char date[48];
     static const char* kMonths[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-    std::snprintf(date, sizeof date, "%d %s, year %d", f.city.day, kMonths[(f.city.month + 11) % 12], f.city.year);
+    std::snprintf(date, sizeof date, "%s, year %d", kMonths[(f.city.month + 11) % 12], f.city.year);
     f.text(14, y + 45, 13, t.dim, date);
-    const char* names[] = {"II", "1x", "2x", "4x"};
-    const float speeds[] = {0.0f, 1.0f, 2.0f, 4.0f};
+    // The clock, with a sun or a moon beside it.
+    f.text(254, y + 18, 18, t.ink, f.city.clockText(), TextAlign::Right);
+    const bool night = Daylight::at(f.city.hour, f.city.season01).day < 0.4f;
+    f.box(180, y + 10, 16, 16, 8, night ? t.dim : palette::hex("E0A021"));
+    if (night) f.box(186, y + 8, 14, 14, 7, t.panel.withAlpha(1.0f));
+    const char* names[] = {"II", "1x", "3x", "10x"};
+    const float* speeds = kClockSpeeds;
     for (int i = 0; i < 4; ++i)
         if (f.button(130 + float(i) * 32.0f, y + 30, 30, 28, names[i], std::fabs(f.speed - speeds[i]) < 0.5f, true, 12))
             f.out.speed = speeds[i];
@@ -208,7 +214,7 @@ void Hud::drawBar(Frame& f) {
     f.box(mx, y + 6, 136, bh - 12, 8, window_ == Window::Budget || hot ? t.edge : t.raised);
     f.text(mx + 12, y + 23, 18, f.city.funds < 0 ? t.bad : t.ink, money(f.city.funds));
     const int net = f.city.balancePerDay();
-    f.text(mx + 12, y + 45, 13, net < 0 ? t.bad : t.good, (net < 0 ? "Down " : "Up ") + money(std::abs(net)) + " a day");
+    f.text(mx + 12, y + 45, 13, net < 0 ? t.bad : t.good, (net < 0 ? "Down " : "Up ") + money(std::abs(net)) + " an hour");
     f.text(mx + 150, y + 23, 18, t.ink, number(f.city.population));
     f.text(mx + 150, y + 45, 13, t.dim, "people");
     // A face, with the figure beside it, so mood never relies on colour.
@@ -288,6 +294,14 @@ void Hud::drawToolbox(Frame& f) {
     f.box(x + 14, y + 14, 5, 22, 2.5f, colour);
     f.text(x + 28, y + 25, 19, t.ink, title);
     if (f.button(x + w - 44, y + 9, 32, 32, "X")) { category_ = BuildCategory::Count; f.out.toolCleared = true; return; }
+    if (category_ == BuildCategory::Power) {
+        // How the grid is doing right now, next to the things that fix it.
+        const int make = int(f.city.powerSupplied + 0.5f), use = int(f.city.powerDemanded + 0.5f);
+        const bool dark = f.city.powerServed < 0.995f;
+        std::string s = "Making " + number(make) + ", using " + number(use);
+        if (use > make) s += ": not enough"; else if (dark) s += ": some streets not reached";
+        f.text(x + 100, y + 26, 14, use > make || dark ? t.bad : t.good, s);
+    }
     if (pages > 1) {
         if (f.button(x + w - 206, y + 9, 32, 32, "<", false, page_ > 0)) --page_;
         f.text(x + w - 128, y + 25, 13, t.dim, "Page " + std::to_string(page_ + 1) + " of " + std::to_string(pages), TextAlign::Centre);
@@ -327,7 +341,7 @@ void Hud::drawToolbox(Frame& f) {
     if (!shown) { f.text(x + 16, ny + 28, 14, t.dim, "Point at something to see what it does."); return; }
     std::string facts;
     auto add = [&](const std::string& s) { facts += (facts.empty() ? "" : "   ") + s; };
-    if (shown->upkeepPerDay > 0)  add(money(shown->upkeepPerDay) + " a day to run");
+    if (shown->upkeepPerDay > 0)  add(money(shown->upkeepPerDay) + " an hour to run");
     if (shown->residents > 0)     add("homes for " + std::to_string(shown->residents));
     if (shown->jobs > 0)          add(std::to_string(shown->jobs) + " jobs");
     if (shown->powerProduced > 0) add("makes " + std::to_string(int(shown->powerProduced)) + " power");
@@ -391,12 +405,12 @@ void Hud::drawBudget(Frame& f) {
             f.text(rx + rw, cy, strong ? 15.0f : 14.0f, t.ink, (out && v > 0 ? "-" : "") + money(v), TextAlign::Right);
             cy += step;
         };
-        f.text(rx, cy, 15, t.accent, "Money in, each day"); cy += step;
+        f.text(rx, cy, 15, t.accent, "Money in, each hour"); cy += step;
         entry("Tax on homes", b.inResidential, false);
         entry("Tax on business", b.inCommercial, false);
         entry("Tax on industry", b.inIndustrial, false);
         entry("Sales tax from shoppers", b.inSales, false);
-        cy += 5; f.text(rx, cy, 15, t.accent, "Money out, each day"); cy += step;
+        cy += 5; f.text(rx, cy, 15, t.accent, "Money out, each hour"); cy += step;
         entry("Transport", b.out[0], true);
         entry("Police and fire", b.out[1], true);
         entry("Health", b.out[2], true);
@@ -407,7 +421,7 @@ void Hud::drawBudget(Frame& f) {
         f.line(rx, cy - step * 0.4f, rx + rw, cy - step * 0.4f, 1, t.edge);
         cy += 5;
         const int net = f.city.balancePerDay();
-        f.text(rx, cy, 17, t.ink, net < 0 ? "Losing each day" : "Gaining each day");
+        f.text(rx, cy, 17, t.ink, net < 0 ? "Losing each hour" : "Gaining each hour");
         f.text(rx + rw, cy, 17, net < 0 ? t.bad : t.good, money(net), TextAlign::Right);
         cy += step * 0.75f + 4;
         const bool can = b.loanCount() < Budget::kMaxLoans;
@@ -415,7 +429,7 @@ void Hud::drawBudget(Frame& f) {
             for (int& d : b.loanDaysLeft) if (d <= 0) { d = Budget::kLoanDays; break; }
             f.city.funds += Budget::kLoanSize;
         }
-        f.text(rx + 168, cy + 9, 12, t.dim, can ? "$125 a day for 100 days" : "No more until one is paid");
+        f.text(rx + 168, cy + 9, 12, t.dim, can ? "$125 an hour for 100 hours" : "No more until one is paid");
         f.text(rx + 168, cy + 26, 12, t.dim, std::to_string(b.loanCount()) + " of 3 loans out");
     }
 }
@@ -449,8 +463,8 @@ void Hud::drawBuilding(Frame& f) {
             f.text(x + 206, cy, 14, t.ink, number(people) + " served", TextAlign::Right);
             f.text(x + w - 16, cy, 14, t.ink, money(cash), TextAlign::Right); cy += 25;
         };
-        trade("Today", b->visitsToday, b->takingsToday);
-        trade("Yesterday", b->visitsYesterday, b->takingsYesterday);
+        trade("This hour", b->visitsToday, b->takingsToday);
+        trade("Last hour", b->visitsYesterday, b->takingsYesterday);
     }
     auto service = [&](const char* name, bool needed, bool has) {
         if (!needed) return;
@@ -509,6 +523,19 @@ void Hud::drawAlerts(Frame& f) {
     }
 }
 
+// A pin over every building that has lost its supply.
+void Hud::drawPins(Frame& f) {
+    for (const Pin& p : pins_) {
+        const float x = p.x / f.S, y = p.y / f.S;
+        if (x < 0 || x > f.W() || y < 0 || y > f.barTop - 8) continue;
+        const Color c = palette::hex(p.colour);
+        f.line(x, y + 8, x, y + 22, 2.0f, c);
+        f.box(x - 13, y - 14, 26, 26, 13, c);
+        f.box(x - 11.5f, y - 12.5f, 23, 23, 11.5f, palette::hex("1B1F24"));
+        f.icon(p.icon, x, y - 1, 0.85f, c);
+    }
+}
+
 HudActions Hud::draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
                      const BuildingRegistry& registry, const Thumbnails& thumbs,
                      const BuildingDef* tool, float gameSpeed, const HudInput& input,
@@ -538,6 +565,7 @@ HudActions Hud::draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
     const float base = clampf(float(ui.screenHeight()) / pixelScale / 900.0f, 0.8f, 3.0f);
     const float S = base * pixelScale * float(settings_.textPercent) / 100.0f;
     Frame f{*this, ui, city, sim, registry, thumbs, tool, gameSpeed, input, S, t, {}};
+    drawPins(f);
     drawBar(f);
     drawToolbox(f);
     drawAlerts(f);

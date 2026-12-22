@@ -32,10 +32,18 @@ struct CityState {
     std::string name = "New Haven";
 
     // ---- time ----
+    // The simulation's unit of time, which every "per day" rate below is
+    // counted in, is one hour on the city's clock. Twenty-four of them make a
+    // day you can watch from dawn to dark, and each such day stands for a
+    // month, so a year of seasons goes by in twelve.
+    static constexpr float kStartHour = 8.0f;
     double  elapsedDays = 0.0;
+    double  clockOffset = kStartHour;
     int     year  = 1;
-    int     month = 1;     // 1-12
-    int     day   = 1;     // 1-30, a tidy calendar beats a realistic one here
+    int     month = 3;     // 1-12; the first year opens in March
+    float   hour  = kStartHour;
+    float   sunlight = 1.0f;     // what reaches the ground, 0-1; set by the renderer's sky
+    float   solarNow = 1.0f;     // share of full output the panels are giving
     float   season01 = 0.3f;
 
     // ---- money ----
@@ -81,7 +89,7 @@ struct CityState {
         return r > 1.0f ? 1.0f : r;
     }
 
-    std::string dateText() const;
+    std::string clockText() const;
     std::string fundsText() const;
 };
 

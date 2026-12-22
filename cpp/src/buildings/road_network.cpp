@@ -603,6 +603,38 @@ void RoadNetwork::addTrafficSignal(const Vec3& pos, float facing) {
     builder_.popMatrix();
 }
 
+bool RoadNetwork::lampAt(Coord c, Vec3& base, float& facing) const {
+    const RoadClass rc = classAt(c);
+    if (rc != RoadClass::Street && rc != RoadClass::Avenue && rc != RoadClass::Highway &&
+        rc != RoadClass::Bridge) return false;
+    const uint8_t mask = maskAt(c);
+    const bool alongX = mask == 0x3, alongZ = mask == 0xC;
+    if (!alongX && !alongZ) return false;
+    const int run = alongX ? c.x : c.z;
+    if (run % 3 != 1) return false;
+    const float side = (run / 3) % 2 == 0 ? 1.0f : -1.0f;
+    const float out = side * 0.455f;
+    base = tileCentre(c, 0.0f) + (alongX ? Vec3{0.0f, 0.0f, out} : Vec3{out, 0.0f, 0.0f});
+    base.y = surfaceYAt(base.x, base.z);
+    facing = alongX ? (side > 0.0f ? 180.0f : 0.0f) : (side > 0.0f ? 270.0f : 90.0f);
+    return true;
+}
+
+void RoadNetwork::addStreetLamp(const Vec3& pos, float facing) {
+    builder_.pushMatrix();
+    builder_.translate(pos.x, drapeY(pos.x, pos.z), pos.z);
+    builder_.rotateY(facing);
+    const Color pole = palette::hex("454B52");
+    builder_.addCylinder(Vec3{}, 0.02f, 0.013f, 1.0f, 6, pole, true);
+    builder_.addCylinder(Vec3{}, 0.032f, 0.026f, 0.13f, 6, pole, true);
+    builder_.addBox({0.0f, 1.0f, 0.1f}, {0.018f, 0.018f, 0.22f}, pole);
+    builder_.addBox({0.0f, 1.002f, 0.22f}, {0.06f, 0.03f, 0.13f}, pole);
+    builder_.pushSurface(surfaces::Lamp);
+    builder_.addBox({0.0f, 0.982f, 0.22f}, {0.052f, 0.018f, 0.115f}, palette::hex("F3E7C8"));
+    builder_.popSurface();
+    builder_.popMatrix();
+}
+
 void RoadNetwork::addPavedCorner(const Vec3& pivot, float a0, float a1, float radius) {
     if (radius <= 0.01f) return;
     // Fill the whole rounded corner with pavement, then skirt it, so no
@@ -808,6 +840,9 @@ void RoadNetwork::buildTile(const WorldGrid& grid, Coord c, RoadClass rc,
     // markings boxed the island in with a white square.
     if (!island) buildMarkings(c, rc, mask, centre, width);
     buildKerbs(c, rc, mask, centre, width, y);
+
+    Vec3 lamp; float facing = 0.0f;
+    if (lampAt(c, lamp, facing)) addStreetLamp(lamp, facing);
 }
 
 void RoadNetwork::buildMarkings(Coord c, RoadClass rc, uint8_t mask,

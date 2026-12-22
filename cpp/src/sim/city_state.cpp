@@ -1,22 +1,12 @@
 #include "sim/city_state.h"
 
-#include <array>
 #include <cstdio>
 
 namespace cityscape {
-namespace {
-
-constexpr std::array<const char*, 12> kMonths = {
-    "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
-    "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"
-};
-
-} // namespace
-
-std::string CityState::dateText() const {
-    const int m = (month >= 1 && month <= 12) ? month : 1;
-    char buffer[32];
-    std::snprintf(buffer, sizeof buffer, "%02d %s YEAR %d", day, kMonths[size_t(m - 1)], year);
+std::string CityState::clockText() const {
+    const int minutes = int(hour * 60.0f) / 5 * 5;    // to five minutes, so it can be read
+    char buffer[16];
+    std::snprintf(buffer, sizeof buffer, "%02d:%02d", minutes / 60 % 24, minutes % 60);
     return buffer;
 }
 

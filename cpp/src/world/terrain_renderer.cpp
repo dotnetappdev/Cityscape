@@ -97,6 +97,23 @@ void TerrainRenderer::build(const WorldGrid& grid) {
     chunks_.resize(size_t(chunksX_) * size_t(chunksZ_));
     markAllDirty();
     refresh(grid);
+    buildOpenSea(grid);
+}
+
+void TerrainRenderer::buildOpenSea(const WorldGrid& grid) {
+    waterBuilder_.clear();
+    const float w = float(grid.width()), d = float(grid.depth()), y = WorldGrid::kSeaLevel, far = 1500.0f;
+    const Vec3 up{0.0f, 1.0f, 0.0f};
+    const Color deep{0.1f, 0.25f, 0.35f, 1.0f};
+    auto sheet = [&](float x0, float z0, float x1, float z1) {
+        waterBuilder_.addSmoothTriangle({Vec3{x0, y, z0}, {x0, y, z1}, {x1, y, z1}}, {up, up, up}, {deep, deep, deep});
+        waterBuilder_.addSmoothTriangle({Vec3{x0, y, z0}, {x1, y, z1}, {x1, y, z0}}, {up, up, up}, {deep, deep, deep});
+    };
+    sheet(-far, -far, w + far, 0.0f);
+    sheet(-far, d, w + far, d + far);
+    sheet(-far, 0.0f, 0.0f, d);
+    sheet(w, 0.0f, w + far, d);
+    waterBuilder_.toMesh(openSea_);
 }
 
 void TerrainRenderer::markAllDirty() {
@@ -322,6 +339,7 @@ void TerrainRenderer::drawScenery() const {
 }
 
 void TerrainRenderer::drawWater() const {
+    openSea_.draw();
     for (const Chunk& c : chunks_) c.water.draw();
 }
 

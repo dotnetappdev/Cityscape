@@ -58,6 +58,11 @@ public:
     Window window() const { return window_; }
     void inspect(int32_t building) { inspected_ = building; window_ = Window::Building; }
 
+    // Markers over places in the world, in screen pixels.
+    struct Pin { float x, y; BuildCategory icon; const char* colour; };
+    void setPins(std::vector<Pin> pins) { pins_ = std::move(pins); }
+
+    static constexpr float kClockSpeeds[4] = {0.0f, 1.0f, 3.0f, 10.0f};
     void setStatusLine(const std::string& s) { status_ = s; }
     bool pointerOverUi() const { return pointerOverUi_; }
     UiSettings& settings() { return settings_; }
@@ -76,6 +81,8 @@ private:
     void drawBuilding(Frame& f);
     void drawSettings(Frame& f);
     void drawAlerts(Frame& f);
+    void drawPins(Frame& f);
+    std::vector<Pin> pins_;
 
     UiSettings settings_;
     BuildCategory category_ = BuildCategory::Count;

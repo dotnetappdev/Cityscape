@@ -158,10 +158,10 @@ inline constexpr Color WaterDeep    = hex("123A5C");
 // ---- plants ----
 inline constexpr Color TrunkBrown   = hex("5A3F2B");
 inline constexpr Color TrunkPale    = hex("7C6244");
-inline constexpr Color LeafSpring   = hex("4F9A3A");
-inline constexpr Color LeafSummer   = hex("3F7F2E");
-inline constexpr Color LeafAutumn   = hex("C8712A");
-inline constexpr Color LeafPine     = hex("2C5B38");
+inline constexpr Color LeafSpring   = hex("5F7F3A");
+inline constexpr Color LeafSummer   = hex("44632E");
+inline constexpr Color LeafAutumn   = hex("A8642C");
+inline constexpr Color LeafPine     = hex("2B4631");
 inline constexpr Color BushGreen    = hex("57853F");
 inline constexpr Color FlowerPink   = hex("D9789B");
 inline constexpr Color FlowerYellow = hex("E8C54A");

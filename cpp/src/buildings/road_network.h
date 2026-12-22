@@ -74,6 +74,9 @@ public:
     struct GradeReport { float steepest = 0.0f; int flooded = 0; };
     GradeReport gradeReport(const WorldGrid& grid) const;
 
+    // Where a street lamp stands on this tile, if it has one, and which way
+    // its arm reaches. Every third tile of a straight street, sides alternating.
+    bool  lampAt(Coord c, Vec3& base, float& facing) const;
     float surfaceY(Coord c) const;
     bool  isBridge(Coord c) const { return classAt(c) == RoadClass::Bridge; }
     // The height of whatever a vehicle is standing on at an exact position:
@@ -129,6 +132,7 @@ private:
     void  addRoundaboutIsland(const Vec3& centre, float radius);
     // A signal head on a pole, facing the given heading in degrees.
     void  addTrafficSignal(const Vec3& pos, float facing);
+    void  addStreetLamp(const Vec3& pos, float facing);
     // A junction's rounded corner, paved all the way in.
     void  addPavedCorner(const Vec3& pivot, float a0, float a1, float radius);
     // The wedge left over in a junction's corner, with its inner angle rounded.

@@ -59,6 +59,7 @@ struct BuildingInstance {
     bool hasWater      = false;
     bool hasSewage     = false;
     bool hasRoadAccess = false;
+    float darkFor = 0.0f;       // hours since the power went off
 
     float condition = 1.0f;
     bool  onFire = false;

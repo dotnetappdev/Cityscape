@@ -94,7 +94,7 @@ public:
     Mat4 projection() const {
         // The far plane follows the zoom so precision stays usable close in
         // without clipping the horizon when pulled right out.
-        const float farZ = std::max(600.0f, distance_ * 6.0f);
+        const float farZ = std::max(1600.0f, distance_ * 8.0f);
         Mat4 p = Mat4::perspective(fovY_ * kDeg2Rad, aspect(), 0.5f, farZ);
         // Keep the focus centred, and the same size, under the shifted lens.
         const float shift = lensShift() * kDeg2Rad;

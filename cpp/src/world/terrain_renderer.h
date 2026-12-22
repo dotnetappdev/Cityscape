@@ -28,6 +28,8 @@ public:
     // Scenery density scales how many trees are scattered. Lowering it is the
     // cheapest way to trade detail for frame rate on weak hardware.
     void setSceneryDensity(float d) { sceneryDensity_ = clampf(d, 0.0f, 1.0f); }
+    // The sea beyond the edge of the map, out to the horizon.
+    void buildOpenSea(const WorldGrid& grid);
     void setSeason(float season01)  { season_ = saturate(season01); }
     void setHeightScale(float s)    { heightScale_ = s; }
 
@@ -89,6 +91,7 @@ private:
     float sceneryDensity_ = 1.0f;
     float season_         = 0.35f;
     float heightScale_    = 26.0f;
+    Mesh openSea_;
 };
 
 } // namespace cityscape

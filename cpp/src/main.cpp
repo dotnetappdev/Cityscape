@@ -23,6 +23,8 @@
 #include "farming/crop_def.h"
 #include "math/rng.h"
 #include "buildings/placement.h"
+#include "render/daylight.h"
+#include "render/light_map.h"
 #include "buildings/building_database.h"
 
 #include <cstdio>
@@ -56,6 +58,8 @@ struct Lighting {
     // How much light reaches the film before the tone curve. Lower for a
     // bright noon, higher for an overcast afternoon.
     float exposure    = 0.95f;
+    Daylight sky;             // broad day unless told otherwise
+    float overcast    = 0.0f;
 };
 
 // Hands the shadow map to whichever shader is about to draw. With no map
@@ -87,7 +91,6 @@ void applyLighting(const Shader& shader, const Lighting& light, const Camera& ca
     shader.set("uSunColor",     Vec3{light.sunColor.r, light.sunColor.g, light.sunColor.b});
     shader.set("uSkyColor",     Vec3{light.skyColor.r, light.skyColor.g, light.skyColor.b});
     shader.set("uGroundColor",  Vec3{light.groundColor.r, light.groundColor.g, light.groundColor.b});
-    shader.set("uFogColor",     Vec3{light.fogColor.r, light.fogColor.g, light.fogColor.b});
     shader.set("uFogDensity",   light.fogDensity);
     shader.set("uCameraPos",    camera.eye());
     shader.set("uViewProjection", camera.viewProjection());
@@ -96,7 +99,12 @@ void applyLighting(const Shader& shader, const Lighting& light, const Camera& ca
     // Lighting is done in linear light now, so there has to be an exposure
     // before the tone map decides what counts as white.
     shader.set("uExposure",       light.exposure);
-    shader.set("uNight",          0.0f);   // no day and night cycle yet
+    shader.set("uDay",            light.sky.day);
+    shader.set("uGlow",           light.sky.glow);
+    shader.set("uOvercast",       light.overcast);
+    shader.set("uTrueSun",        light.sky.sun);
+    shader.set("uMoon",           light.sky.light);
+    LightMap::applyNone(shader);           // set by the grid's own map where wanted
     shader.set("uTopTexel",       0.0f);   // set by applySkyOcclusion where wanted
 }
 
@@ -121,6 +129,7 @@ int main(int argc, char** argv) {
     int inspectX = -1, inspectZ = -1, inspectR = 6;
     int forcedMouseX = -1, forcedMouseY = -1;
     bool demoTown = false;
+    float forcedHour = -1.0f;        // show the city at this time of day
     bool roadMap = false;
     int  superSample = 1;
     std::string forcedWeather;
@@ -151,6 +160,7 @@ int main(int argc, char** argv) {
         }
         else if (!std::strcmp(a, "--showcase") && i + 1 < argc) showcaseName = argv[++i];
         else if (!std::strcmp(a, "--town")) demoTown = true;
+        else if (!std::strcmp(a, "--time") && i + 1 < argc) forcedHour = float(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--roadmap")) roadMap = true;
         else if (!std::strcmp(a, "--ui") && i + 1 < argc) forcedUi = argv[++i];
         else if (!std::strcmp(a, "--text-size") && i + 1 < argc) forcedText = std::atoi(argv[++i]);
@@ -195,7 +205,7 @@ int main(int argc, char** argv) {
     std::printf("GL       : %s\n", reinterpret_cast<const char*>(gl::GetString(gl::VERSION)));
 
     Shader groundShader, waterShader;
-    Shader depthShader;
+    Shader depthShader, skyShader, beamShader;
     ShadowMap shadows;
     ShadowMap topDown;      // looking straight down, for sky occlusion
     WeatherSystem weather(uint32_t(terrainSettings.seed) ^ 0x5A17u);
@@ -211,11 +221,14 @@ int main(int argc, char** argv) {
         else                               weather.force(WeatherKind::Clear,  0.0f);
     }
     Precipitation precipitation;
+    LightMap gridLight;
     if (!groundShader.build("vertex-color-lit", shaders::kVertexColorLitVS,
                             shaders::kVertexColorLitFS, error) ||
         !depthShader.build("shadow-depth", shaders::kShadowDepthVS,
                            shaders::kShadowDepthFS, error) ||
-        !waterShader.build("water", shaders::kWaterVS, shaders::kWaterFS, error)) {
+        !waterShader.build("water", shaders::kWaterVS, shaders::kWaterFS, error) ||
+        !skyShader.build("sky", shaders::kSkyVS, shaders::kSkyFS, error) ||
+        !beamShader.build("beams", shaders::kVertexColorLitVS, shaders::kBeamFS, error)) {
         std::fprintf(stderr, "shader build failed:\n%s\n", error.c_str());
         return 2;
     }
@@ -452,6 +465,9 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "shadow map unavailable; rendering without cast shadows\n");
 
 
+    uint32_t skyVao = 0;
+    gl::GenVertexArrays(1, &skyVao);
+
     gl::Enable(gl::DEPTH_TEST);
     gl::DepthFunc(gl::LEQUAL);
     gl::Enable(gl::CULL_FACE);
@@ -467,7 +483,7 @@ int main(int argc, char** argv) {
         const float step = 0.25f;                 // game days per iteration
         for (int day = 0; day <= simTestDays; ++day) {
             for (int i = 0; i < int(1.0f / step); ++i)
-                sim.update(*grid, roads, registry, city, step * 4.0f, 1.0f);
+                sim.update(*grid, roads, registry, city, step * CitySimulation::kSecondsPerDay, 1.0f);
 
             if (day % std::max(1, simTestDays / 20) == 0 || day == simTestDays) {
                 // Mean condition of the growables, which is what decides
@@ -524,13 +540,19 @@ int main(int argc, char** argv) {
     // city that has actually been lived in rather than one placed a moment ago.
     if (warmupDays > 0) {
         for (int i = 0; i < warmupDays * 4; ++i)
-            sim.update(*grid, roads, registry, city, 1.0f, 1.0f);
+            sim.update(*grid, roads, registry, city, CitySimulation::kSecondsPerDay * 0.25f, 1.0f);
         registry.refresh(*grid);
         terrainView.markAllDirty();
         terrainView.refresh(*grid);
         std::printf("warmup   : %d days, pop %d, %d buildings, %d grown, %d abandoned\n",
                     warmupDays, city.population, registry.liveCount(),
                     sim.zones().totalGrown(), sim.zones().totalAbandoned());
+    }
+
+    if (forcedHour >= 0.0f) {
+        city.clockOffset += std::fmod(double(forcedHour) - std::fmod(city.elapsedDays + city.clockOffset, 24.0) + 24.0, 24.0);
+        sim.update(*grid, roads, registry, city, CitySimulation::kSecondsPerDay * 0.26f, 1.0f);
+        city.clockOffset -= 0.26;
     }
 
     // Name what is standing in a patch of the map. Far quicker than trying
@@ -567,6 +589,7 @@ int main(int argc, char** argv) {
         const float dt = float(current - previous);
         previous = current;
 
+        sim.setWeatherLight(0.35f + 0.65f * weather.sunFactor());
         sim.update(*grid, roads, registry, city, std::min(dt, 0.1f), gameSpeed);
 
         // Escape backs out one step at a time, and only then offers to quit.
@@ -585,8 +608,11 @@ int main(int argc, char** argv) {
 
         // Space pauses; comma and period step the speed down and up.
         if (input.pressed(Key::Space))  gameSpeed = gameSpeed > 0.0f ? 0.0f : 1.0f;
-        if (input.pressed(Key::Comma))  gameSpeed = std::max(0.0f, gameSpeed - 1.0f);
-        if (input.pressed(Key::Period)) gameSpeed = std::min(5.0f, gameSpeed + 1.0f);
+        if (input.pressed(Key::Comma) || input.pressed(Key::Period)) {
+            int at = 0;
+            for (int i = 0; i < 4; ++i) if (gameSpeed >= Hud::kClockSpeeds[i]) at = i;
+            gameSpeed = Hud::kClockSpeeds[std::clamp(at + (input.pressed(Key::Period) ? 1 : -1), 0, 3)];
+        }
 
         if (forcedMouseX >= 0) { input.mouseX = forcedMouseX; input.mouseY = forcedMouseY; }
 
@@ -624,7 +650,7 @@ int main(int argc, char** argv) {
         if (layers & 0x20) {
             static double shopsAt = -1.0;
             if (city.elapsedDays - shopsAt > 1.0) { shopsAt = city.elapsedDays; agents.setShops(registry); }
-            agents.update(*grid, roads, std::min(dt, 0.1f) * std::min(gameSpeed, 2.0f));
+            agents.update(*grid, roads, std::min(dt, 0.1f) * std::min(gameSpeed, 3.0f));
         }
 
         // --- weather ---
@@ -632,7 +658,7 @@ int main(int argc, char** argv) {
         // weather follows the same clock so a spell lasts in game-hours.
         if (!weatherPinned)
             weather.tick(city.season01,
-                         float(std::min(dt, 0.1f)) * gameSpeed / CitySimulation::kSecondsPerDay);
+                         float(std::min(dt, 0.1f)) * gameSpeed / CitySimulation::kSecondsPerDay * 0.25f);
         const WeatherState& sky = weather.state();
 
         // Snow settling on the ground is baked into the terrain mesh, so it
@@ -642,18 +668,34 @@ int main(int argc, char** argv) {
             terrainView.refresh(*grid);
         }
 
+        // --- light ---
         Lighting lit = light;
-        const float sun = weather.sunFactor();
-        lit.sunColor    = {light.sunColor.r * sun, light.sunColor.g * sun,
-                           light.sunColor.b * sun, 1.0f};
+        lit.sky      = Daylight::at(city.hour, city.season01);
+        lit.overcast = clampf(sky.cloud * 0.9f + sky.precipitation * 0.25f, 0.0f, 1.0f);
+        const Daylight& now = lit.sky;
+        const float through = weather.sunFactor() * now.strength;
+        // A low sun is orange; the moon is a dim blue lamp from the other side.
+        const Color low = palette::hex("FF9A4E") * 1.2f, moon = palette::hex("8FA8D8") * 0.16f;
+        const Color beam = now.moonlit ? moon : lerp(low, light.sunColor, Daylight::ease(0.05f, 0.5f, now.height));
+        lit.sunDirection = now.light;
+        lit.sunColor     = beam * through;
+        // Tint the ambient, do not amplify it, or cast shadows vanish into it.
         const Color tint = weather.skyTint();
-        // Tint the ambient, do not amplify it. Multiplying it up drowned the
-        // cast shadows: a shadowed face is lit by ambient alone, so a strong
-        // ambient means there is nothing to see in a shadow.
-        lit.skyColor    = {light.skyColor.r * tint.r, light.skyColor.g * tint.g,
-                           light.skyColor.b * tint.b, 1.0f};
-        lit.fogColor    = tint;
-        lit.fogDensity  = light.fogDensity + weather.fogBoost();
+        const Color daySky{light.skyColor.r * tint.r, light.skyColor.g * tint.g, light.skyColor.b * tint.b, 1.0f};
+        // Night is kept bright enough to build by.
+        lit.skyColor    = lerp(palette::hex("5E79B0") * 0.115f, daySky, now.day);
+        lit.groundColor = lerp(palette::hex("2A3040") * 0.06f, light.groundColor, now.day);
+        lit.exposure    = lerpf(1.25f, light.exposure, now.day);
+        lit.fogDensity  = light.fogDensity * 0.22f + weather.fogBoost() * 0.5f;
+
+        // The grid's own light is redrawn a couple of times a second at most.
+        {
+            static double drawnAt = -1.0e9;
+            if (current - drawnAt > 0.5 || drawnAt > current) {
+                gridLight.rebuild(*grid, roads, registry, sim.utilities());
+                drawnAt = current;
+            }
+        }
 
         // Everything solid, in one place, so the shadow pass and the lit pass
         // cannot disagree about what casts and what does not.
@@ -671,7 +713,7 @@ int main(int argc, char** argv) {
             // whole map instead would spend almost all of the resolution on
             // ground nobody is looking at.
             shadows.fit(camera.focus(), camera.distance() * 0.85f + 26.0f,
-                        light.sunDirection);
+                        lit.sunDirection);
             shadows.beginDepthPass();
             depthShader.bind();
             depthShader.set("uLightViewProjection", shadows.lightViewProjection());
@@ -692,6 +734,19 @@ int main(int argc, char** argv) {
         gl::ClearColor(lit.fogColor.r, lit.fogColor.g, lit.fogColor.b, 1.0f);
         gl::Clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
 
+        // The sky, behind everything.
+        gl::Disable(gl::DEPTH_TEST);
+        gl::Disable(gl::BLEND);
+        gl::Disable(gl::CULL_FACE);
+        skyShader.bind();
+        applyLighting(skyShader, lit, camera);
+        skyShader.set("uInverse", camera.viewProjection().inverted());
+        gl::BindVertexArray(skyVao);
+        gl::DrawArrays(gl::TRIANGLES, 0, 3);
+        gl::BindVertexArray(0);
+        gl::Enable(gl::CULL_FACE);
+        gl::Enable(gl::DEPTH_TEST);
+
         // Opaque ground first, so the blended water has something to sit on.
         gl::Disable(gl::BLEND);
         gl::DepthMask(gl::TRUE_);
@@ -700,7 +755,22 @@ int main(int argc, char** argv) {
         // Heavy cloud means no hard shadows, because there is no hard sun.
         applyShadows(groundShader, shadows, 1.0f * weather.sunFactor());
         applySkyOcclusion(groundShader, topDown);
+        gridLight.apply(groundShader, now.homes, now.work);
         drawSolidWorld();
+
+        // Headlamps on the road.
+        if ((layers & 0x20) && now.day < 0.6f) {
+            gl::Enable(gl::BLEND);
+            gl::BlendFunc(gl::ONE, gl::ONE);
+            gl::DepthMask(gl::FALSE_);
+            beamShader.bind();
+            beamShader.set("uViewProjection", camera.viewProjection());
+            beamShader.set("uModel", Mat4::identity());
+            beamShader.set("uStrength", 0.45f * (1.0f - now.day / 0.6f));
+            agents.drawBeams();
+            gl::DepthMask(gl::TRUE_);
+            gl::Disable(gl::BLEND);
+        }
 
         if ((layers & 0x10) && terrainView.hasWater()) {
             gl::Enable(gl::BLEND);
@@ -711,6 +781,7 @@ int main(int argc, char** argv) {
             waterShader.bind();
             applyLighting(waterShader, lit, camera);
             applyShadows(waterShader, shadows, 1.0f * weather.sunFactor());
+            gridLight.apply(waterShader, now.homes, now.work);
             waterShader.set("uTime", float(current));
             terrainView.drawWater();
             gl::DepthMask(gl::TRUE_);
@@ -773,7 +844,7 @@ int main(int argc, char** argv) {
                 gl::BlendFunc(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
                 gl::DepthMask(gl::FALSE_);
                 groundShader.bind();
-                applyLighting(groundShader, light, camera);
+                applyLighting(groundShader, light, camera);   // always lit as by day
                 const Color tint = placement.ghostTint();
                 groundShader.set("uTint", Vec4{tint.r, tint.g, tint.b, tint.a});
                 placement.ghost().draw();
@@ -803,6 +874,19 @@ int main(int argc, char** argv) {
                 for (int i = 0; i < Hud::categoryCount(); ++i)
                     if (forcedUi == Hud::shortcutFor(i)) hud.openCategory(Hud::categoryAt(i));
                 forcedUi.clear();
+            }
+            // Mark whatever has no electricity, nearest the camera's focus first.
+            {
+                std::vector<Hud::Pin> pins;
+                const Mat4 vp = camera.viewProjection();
+                for (const BuildingInstance& b : registry.buildings()) {
+                    if (!b.def || b.hasPower || b.def->powerDemand <= 0.01f || !b.isComplete()) continue;
+                    const Vec4 c = vp * Vec4{b.worldCentre + Vec3{0.0f, float(b.def->floors) * 1.05f + 1.2f, 0.0f}, 1.0f};
+                    if (c.w <= 0.1f || pins.size() >= 80) continue;
+                    pins.push_back({(c.x / c.w * 0.5f + 0.5f) * float(w), (0.5f - c.y / c.w * 0.5f) * float(h),
+                                    BuildCategory::Power, "FFC53D"});
+                }
+                hud.setPins(std::move(pins));
             }
             hud.setStatusLine(placement.statusLine());
 

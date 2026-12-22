@@ -33,7 +33,7 @@ struct Surface {
 namespace surfaces {
 // Must match the material switch in kVertexColorLitFS.
 enum Material : uint8_t { Plain = 0, MasonryTex, BrickTex, TileTex, GlassTex,
-                          AsphaltTex, GroundTex, PlasterTex, FeltTex };
+                          AsphaltTex, GroundTex, PlasterTex, FeltTex, LampTex, LeafTex };
 // The materials a city is actually made of.
 inline constexpr Surface Matt     {245,   0,  28, Plain};   // render, plaster, soil
 inline constexpr Surface Stone    {225,   0,  38, MasonryTex};   // masonry, concrete
@@ -47,6 +47,8 @@ inline constexpr Surface Asphalt  {215,   0,  34, AsphaltTex};
 inline constexpr Surface Water    { 18,   0, 160, 0};
 inline constexpr Surface Ground   {245,   0,  24, GroundTex};
 inline constexpr Surface Plaster  {240,   0,  28, PlasterTex};
+inline constexpr Surface Leaves   {225,   0,  30, LeafTex};   // canopies: soft and ragged
+inline constexpr Surface Lamp     {120,   0,  40, LampTex};   // lit by the grid after dark
 inline constexpr Surface Felt     {235,   0,  26, FeltTex};
 }  // namespace surfaces
 

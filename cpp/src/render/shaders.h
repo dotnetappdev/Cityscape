@@ -59,38 +59,14 @@ void main() {
 }
 )GLSL";
 
-inline constexpr const char* kVertexColorLitFS = R"GLSL(
-#version 330 core
-
-in vec3 vNormal;
-in vec4 vColor;
-in vec4 vSurface;
-in vec3 vWorldPos;
-
-uniform vec3  uSunDirection;   // points from the surface towards the sun
-uniform vec3  uSunColor;
-uniform vec3  uSkyColor;       // ambient from above
-uniform vec3  uGroundColor;    // bounce from below
-uniform vec3  uFogColor;
-uniform float uFogDensity;
-uniform vec3  uCameraPos;
-// Multiplied over the final colour. Used to draw the placement ghost tinted
-// and translucent through the same pipeline as everything else.
-uniform vec4  uTint;
-
-uniform mat4      uLightViewProjection;
-uniform sampler2D uShadowMap;
-uniform float     uShadowTexel;     // 1 / resolution; 0 disables shadowing
-uniform float     uShadowStrength;
-uniform float     uExposure;
-
-uniform mat4      uTopViewProjection;   // straight down, for sky occlusion
-uniform sampler2D uTopMap;
-uniform float     uTopTexel;
-uniform float     uTopDepthRange;       // world units covered by 0..1
-uniform float     uNight;               // 0 day, 1 dark: how lit the windows are
-
-out vec4 FragColor;
+// Shared by the world, water and sky shaders, so what a window or a river
+// reflects is the same sky that is behind the hills.
+#define CITYSCAPE_SKY_GLSL R"GLSL(
+uniform vec3  uTrueSun;      // towards the sun, up or down
+uniform vec3  uMoon;         // towards the moon
+uniform float uDay;          // 1 day, 0 night
+uniform float uGlow;         // orange at sunrise and sunset
+uniform float uOvercast;     // 0 clear, 1 solid cloud
 
 float hash21(vec2 p) {
     vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -108,6 +84,73 @@ float fbm(vec2 p) {
     for (int i = 0; i < 4; ++i) { s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; }
     return s / 0.9375;
 }
+vec3 toLinear(vec3 c) { return pow(c, vec3(2.2)); }
+vec3 toGamma(vec3 c)  { return pow(c, vec3(1.0 / 2.2)); }
+// Filmic curve, so bright surfaces roll off into white instead of clipping.
+vec3 tonemap(vec3 x) {
+    const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+// Clear air in a direction, without clouds. Distance fades to this.
+vec3 airAt(vec3 d) {
+    float up = clamp(d.y, 0.0, 1.0);
+    vec3 dayAir   = mix(vec3(0.50, 0.62, 0.74), vec3(0.10, 0.24, 0.55), pow(up, 0.5));
+    vec3 nightAir = mix(vec3(0.022, 0.032, 0.062), vec3(0.004, 0.007, 0.020), pow(up, 0.5));
+    dayAir = mix(dayAir, vec3(0.44, 0.47, 0.50), uOvercast * 0.85) * (1.0 - 0.3 * uOvercast);
+    vec3 air = mix(nightAir, dayAir, uDay);
+    float towards = 0.5 + 0.5 * dot(normalize(vec3(d.x, 0.001, d.z)), normalize(vec3(uTrueSun.x, 0.001, uTrueSun.z)));
+    float band = uGlow * (1.0 - 0.75 * uOvercast) * exp(-up * 4.5);
+    air = mix(air, vec3(0.85, 0.34, 0.12) * (0.25 + 0.75 * towards * towards), band * (0.25 + 0.6 * towards * towards));
+    return air;
+}
+// The sky as a mirror or an empty pixel sees it.
+vec3 skyAt(vec3 d) {
+    vec3 sky = airAt(d);
+    float cloud = smoothstep(0.62 - 0.35 * uOvercast, 0.86, fbm(d.xz / max(d.y + 0.22, 0.1) * 1.5));
+    vec3 lit = mix(vec3(0.018, 0.024, 0.04), mix(vec3(0.9), vec3(0.42), uOvercast), uDay);
+    lit = mix(lit, vec3(0.95, 0.48, 0.28), uGlow * 0.5 * (1.0 - uOvercast));
+    sky = mix(sky, lit, cloud * 0.75 * clamp(d.y * 4.0, 0.0, 1.0));
+    return sky;
+}
+)GLSL"
+
+inline constexpr const char* kVertexColorLitFS = R"GLSL(
+#version 330 core
+)GLSL" CITYSCAPE_SKY_GLSL R"GLSL(
+
+in vec3 vNormal;
+in vec4 vColor;
+in vec4 vSurface;
+in vec3 vWorldPos;
+
+uniform vec3  uSunDirection;   // points from the surface towards the sun
+uniform vec3  uSunColor;
+uniform vec3  uSkyColor;       // ambient from above
+uniform vec3  uGroundColor;    // bounce from below
+uniform float uFogDensity;
+uniform vec3  uCameraPos;
+// Multiplied over the final colour. Used to draw the placement ghost tinted
+// and translucent through the same pipeline as everything else.
+uniform vec4  uTint;
+
+uniform mat4      uLightViewProjection;
+uniform sampler2D uShadowMap;
+uniform float     uShadowTexel;     // 1 / resolution; 0 disables shadowing
+uniform float     uShadowStrength;
+uniform float     uExposure;
+
+uniform mat4      uTopViewProjection;   // straight down, for sky occlusion
+uniform sampler2D uTopMap;
+uniform float     uTopTexel;
+uniform float     uTopDepthRange;       // world units covered by 0..1
+// The power grid as light: r supplied, g lamplight, b a workplace,
+// a height of the ground.
+uniform sampler2D uLightMap;
+uniform vec2      uLightScale;          // world to texture; 0 switches it off
+uniform vec2      uWindowsLit;          // share of rooms with a light on: homes, work
+
+out vec4 FragColor;
 
 // Courses of blocks laid in running bond. Returns x: 1 in the joint, y: a
 // random number per block. Fades out before it can shimmer in the distance.
@@ -126,7 +169,7 @@ vec2 courses(vec2 uv, vec2 size, float joint, float bond) {
 // Every surface texture in the game, worked out from world position. Buildings
 // only ever turn by right angles, so projecting along the dominant axis works.
 vec3 surfaceTexture(int m, vec3 albedo, vec3 p, vec3 n, inout float roughness) {
-    if (m == 0 || m == 4) return albedo;
+    if (m == 0 || m == 4 || m == 9) return albedo;
     vec3 an = abs(n);
     vec2 uv = an.y > 0.75 ? p.xz : (an.x > an.z ? p.zy : p.xy);
     float grime = 0.86 + 0.28 * fbm(uv * 1.7);
@@ -158,30 +201,39 @@ vec3 surfaceTexture(int m, vec3 albedo, vec3 p, vec3 n, inout float roughness) {
         return albedo * mix(1.0, 0.8, patches) * grain * (0.85 + 0.3 * fbm(p.xz * 3.0));
     }
     if (m == 6) {                                   // turf, soil, sand, snow
-        float broad = fbm(p.xz * 0.45);
-        float mid   = fbm(p.xz * 2.6 + 9.0);
         float w     = fwidth(p.x) + fwidth(p.z);
-        float blade = mix(vnoise(p.xz * vec2(46.0, 30.0)), 0.5, smoothstep(0.02, 0.09, w));
-        vec3 c = albedo * (0.66 + 0.34 * broad + 0.24 * mid + 0.26 * blade);
-        return mix(c, c * vec3(1.18, 1.02, 0.72), smoothstep(0.52, 0.8, mid) * 0.5);
+        float broad = fbm(p.xz * 0.11 + 3.0);        // fields' width: lush to dry
+        float mid   = fbm(p.xz * 0.8 + 9.0);
+        float tuft  = mix(fbm(p.xz * 6.5), 0.5, smoothstep(0.06, 0.3, w));
+        float blade = mix(vnoise(p.xz * vec2(58.0, 37.0)) * 0.6 + vnoise(p.zx * vec2(83.0, 49.0)) * 0.4,
+                          0.5, smoothstep(0.015, 0.07, w));
+        float isGreen = smoothstep(0.0, 0.05, albedo.g - max(albedo.r, albedo.b) * 0.96);
+        // Tufts shade their own roots, which is most of what makes turf look
+        // deep instead of painted.
+        vec3 c = albedo * (0.62 + 0.42 * tuft + 0.36 * (blade - 0.2));
+        vec3 dry  = vec3(0.150, 0.128, 0.052), lush = vec3(0.036, 0.066, 0.018), bare = vec3(0.105, 0.080, 0.050);
+        float dryness = smoothstep(0.40, 0.72, broad * 0.65 + mid * 0.35);
+        vec3 turf = mix(lush, dry, dryness * 0.8) * (0.55 + 0.6 * tuft + 0.45 * (blade - 0.2));
+        turf = mix(turf, bare * (0.7 + 0.5 * tuft), smoothstep(0.66, 0.80, mid) * 0.6);
+        c = mix(c, turf, isGreen * 0.85);
+        // Steep ground sheds its soil and shows the rock.
+        float cliff = smoothstep(0.66, 0.46, n.y);
+        float strata = 0.75 + 0.5 * vnoise(vec2(p.y * 5.0, (p.x + p.z) * 0.7));
+        return mix(c, vec3(0.17, 0.15, 0.13) * strata * (0.7 + 0.6 * mid), cliff);
     }
     if (m == 7) {                                   // render: stains run downward
         float streak = fbm(vec2(uv.x * 9.0, uv.y * 0.9));
         return albedo * (0.86 + 0.2 * streak) * (0.97 + 0.06 * vnoise(uv * 80.0));
     }
+    if (m == 10) {                                  // leaves: clumps with dark between
+        float w = fwidth(p.x) + fwidth(p.y) + fwidth(p.z);
+        float clump = fbm(uv * 3.4 + p.y);
+        float leaf  = mix(vnoise(uv * 19.0) * 0.6 + vnoise(uv.yx * 34.0) * 0.4, 0.5, smoothstep(0.03, 0.16, w));
+        return albedo * (0.40 + 0.75 * clump + 0.55 * (leaf - 0.3)) * mix(vec3(1.0), vec3(1.25, 1.08, 0.7), clump * clump * 0.5);
+    }
     // roofing felt: strips, patches and standing damp
     float seam = 1.0 - smoothstep(0.01, 0.02 + fwidth(p.x), abs(fract(p.x / 0.6) - 0.5) * 0.6);
     return albedo * (0.72 + 0.5 * fbm(p.xz * 2.2)) * (1.0 - 0.25 * seam);
-}
-
-// What a reflection or a miss sees: horizon haze up to a deeper blue.
-vec3 skyAt(vec3 d) {
-    vec3 zenith = vec3(0.10, 0.23, 0.50), horizon = vec3(0.55, 0.66, 0.76);
-    vec3 sky = mix(horizon, zenith, pow(clamp(d.y, 0.0, 1.0), 0.55));
-    float cloud = smoothstep(0.52, 0.78, fbm(d.xz / max(d.y + 0.25, 0.1) * 1.6));
-    sky = mix(sky, vec3(0.85), cloud * 0.7 * clamp(d.y * 3.0, 0.0, 1.0));
-    vec3 city = vec3(0.10, 0.10, 0.11);             // below the horizon
-    return mix(city, sky, smoothstep(-0.06, 0.05, d.y)) * dot(uSunColor, vec3(0.33));
 }
 
 // How much open sky this point has above it, from a height map taken looking
@@ -237,20 +289,6 @@ float sunVisibility(vec3 worldPos, float ndl) {
     return lit / 9.0;
 }
 
-// Colours are authored the way a painter picks them, which is in gamma
-// space. Lighting maths only behaves if it is done on linear values, so
-// everything is converted on the way in and back again at the end. Skipping
-// this is what makes a scene look like flat coloured plastic.
-vec3 toLinear(vec3 c) { return pow(c, vec3(2.2)); }
-vec3 toGamma(vec3 c)  { return pow(c, vec3(1.0 / 2.2)); }
-
-// Filmic curve, so bright surfaces roll off into white instead of clipping
-// flat and losing all their shape.
-vec3 tonemap(vec3 x) {
-    const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
-    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
-}
-
 float distributionGGX(float ndh, float roughness) {
     float a  = roughness * roughness;
     float a2 = a * a;
@@ -279,6 +317,14 @@ void main() {
     // linear: decoding them as well darkened the whole scene twice over.
     int  material = int(vSurface.w * 255.0 + 0.5);
     vec3 albedo = surfaceTexture(material, toLinear(vColor.rgb), vWorldPos, n, roughness);
+    if (material == 10) {
+        // Break the outline up: thin foliage at the edge lets the sky through.
+        vec2 q = (abs(n.x) > abs(n.z) ? vWorldPos.zy : vWorldPos.xy) + vWorldPos.y * 0.3;
+        float edge = abs(dot(n, v));
+        if (edge < 0.42 * vnoise(q * 11.0)) discard;
+        vec3 bump = vec3(vnoise(q * 8.0), vnoise(q * 8.0 + 31.0), vnoise(q * 8.0 + 67.0)) - 0.5;
+        n = normalize(n + bump * 1.1);
+    }
     vec3 sunCol = uSunColor;
     vec3 skyCol = uSkyColor;
     vec3 grdCol = uGroundColor;
@@ -330,6 +376,7 @@ void main() {
     vec3 reflected  = skyCol * envFresnel * gloss;
 
     vec3 lit = diffuse + direct + reflected;
+    vec3 mirrorAdd = vec3(0.0);
 
     if (material == 4) {
         // A window by day is a dark room behind a mirror. The room varies from
@@ -340,21 +387,50 @@ void main() {
         vec3 mirror = skyAt(normalize(reflect(-v, normalize(n + wobble))));
         float f = 0.16 + 0.84 * pow(1.0 - ndv, 4.0);
         lit = room * (0.5 + 0.5 * open) + mirror * f + direct;
+        mirrorAdd = mirror * f * 0.5;
     }
 
-    // Emissive mask: alpha below 1 marks lit windows and signs, which should
-    // keep their colour at night rather than going dark with the rest.
-    float emissive = 1.0 - vColor.a;
-    if (material == 4) emissive *= uNight;            // windows light up after dark
-    lit = mix(lit, albedo * 1.15, emissive);
+    // What the grid lights. Lamplight falls from above, so the ground takes it
+    // in full and walls only up to about the height of the lamp.
+    float dark = 1.0 - uDay;
+    vec4 grid = uLightScale.x > 0.0 ? texture(uLightMap, vWorldPos.xz * uLightScale) : vec4(0.0);
+    float above = vWorldPos.y - (grid.a * 40.0 - 6.0);         // over the ground here
+    grid.g *= 1.0 - smoothstep(0.7, 1.5, above);
+    float supplied = step(0.5, grid.r);
+    float lampOn = smoothstep(0.35, 0.7, dark);
+    vec3 lampGlow = vec3(1.0, 0.66, 0.34) * grid.g * lampOn * (0.30 + 0.70 * max(n.y, 0.0)) * open;
+    lit += albedo * (1.0 - metalness) * lampGlow * 1.5;
 
-    // Tone map in linear, then fog in display space: fog is what the air
-    // between here and there looks like, not another light source.
-    lit = toGamma(tonemap(lit * uExposure));
+    // Emissive mask: alpha below 1 marks lamps and signs, which keep their
+    // colour at night rather than going dark with the rest. On glass it is the
+    // room's number instead.
+    if (material == 4) {
+        float a = vColor.a;
+        if (a < 0.999 && dark > 0.02) {
+            vec3 inward = vWorldPos - n * 0.2;
+            float number = a > 0.03 ? a - 0.1 * step(0.09, a)
+                                    : hash21(floor(vec2(inward.x + inward.z * 7.0, inward.y) / vec2(0.84, 1.05)) +
+                                             floor(inward.xz * 0.6) * 3.7);
+            float share = mix(uWindowsLit.x, uWindowsLit.y, step(0.5, grid.b));
+            float on = step(number, share) * supplied * smoothstep(0.25, 0.75, dark);
+            float tone = hash21(vec2(number * 57.0, 3.0));
+            vec3 bulb = mix(mix(vec3(1.0, 0.62, 0.28), vec3(1.0, 0.80, 0.52), tone),
+                            vec3(0.92, 0.95, 1.0), step(0.5, grid.b) * step(0.4, tone));
+            lit = mix(lit, bulb * (0.55 + 0.75 * tone) + mirrorAdd, on);
+        }
+    } else if (material == 9) {                      // a street lamp's lens
+        lit = mix(lit, vec3(3.2, 2.3, 1.35), lampOn * supplied);
+    } else {
+        // Painted lamps are bulbs, not beacons, until it gets dark.
+        lit = mix(lit, albedo * mix(0.9, 1.9, dark), 1.0 - vColor.a);
+    }
 
+    // Distance fades to the sky behind it. Done before the tone curve so the
+    // two match exactly at the horizon.
     float dist = length(vWorldPos - uCameraPos);
     float fog  = 1.0 - exp(-dist * uFogDensity);
-    lit = mix(lit, uFogColor, clamp(fog, 0.0, 1.0));
+    lit = mix(lit, airAt(vec3(-v.x, 0.02, -v.z)), clamp(fog, 0.0, 1.0));
+    lit = toGamma(tonemap(lit * uExposure));
 
     FragColor = vec4(lit * uTint.rgb, uTint.a);
 }
@@ -401,6 +477,7 @@ void main() {
 
 inline constexpr const char* kWaterFS = R"GLSL(
 #version 330 core
+)GLSL" CITYSCAPE_SKY_GLSL R"GLSL(
 
 in vec4 vColor;
 in vec3 vWorldPos;
@@ -409,67 +486,124 @@ in vec3 vNormal;
 uniform vec3  uSunDirection;
 uniform vec3  uSunColor;
 uniform vec3  uSkyColor;
-uniform vec3  uFogColor;
 uniform float uFogDensity;
 uniform vec3  uCameraPos;
-
+uniform float uExposure;
 uniform float uTime;
+uniform sampler2D uLightMap;
+uniform vec2      uLightScale;
 
 out vec4 FragColor;
 
-float hash21(vec2 p) {
-    vec3 q = fract(vec3(p.xyx) * 0.1031);
-    q += dot(q, q.yzx + 33.33);
-    return fract((q.x + q.y) * q.z);
-}
-float vnoise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash21(i), hash21(i + vec2(1, 0)), f.x),
-               mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), f.x), f.y);
-}
 float ripple(vec2 p) {
-    return vnoise(p * 3.1 + vec2(uTime * 0.5, uTime * 0.2)) * 0.6 +
-           vnoise(p * 7.3 - vec2(uTime * 0.3, uTime * 0.6)) * 0.3;
+    float t = uTime;
+    return vnoise(p * vec2(1.1, 1.9) + vec2(t * 0.35, t * 0.22)) * 0.55 +
+           vnoise(p * vec2(3.4, 2.6) - vec2(t * 0.45, t * 0.3)) * 0.28 +
+           vnoise(p * vec2(8.1, 9.3) + vec2(-t * 0.7, t * 0.8)) * 0.12;
 }
 
 void main() {
-    vec3 n = normalize(vNormal);
     vec3 viewDir = normalize(uCameraPos - vWorldPos);
-
-    // Vertex alpha carries depth: shallow water is clearer and lighter.
-    float depth = vColor.a;
-
-    vec3 shallow = vec3(0.16, 0.34, 0.33);
-    vec3 deep    = vec3(0.03, 0.12, 0.19);
-    vec3 base    = mix(shallow, deep, depth);
-
-    // Ripples: two drifting noise fields, tilting the normal. The big waves
-    // are in the vertices; these are what catch the light.
+    float dist = length(vWorldPos - uCameraPos);
+    float depth = vColor.a;                          // 0 at the shore, 1 over 2.2 deep
     vec2 p = vWorldPos.xz;
+
+    // Ripples tilt the surface. They flatten with distance, where a pixel
+    // covers many of them, and a rougher patch drifts about as gusts do.
     float e = 0.05;
     float h0 = ripple(p), hx = ripple(p + vec2(e, 0.0)), hz = ripple(p + vec2(0.0, e));
-    float calm = 1.0 / (1.0 + length(vWorldPos - uCameraPos) * 0.035);
-    n = normalize(n + vec3(h0 - hx, 0.0, h0 - hz) * 1.5 * calm);
+    float calm = 1.0 / (1.0 + dist * 0.022);
+    float gust = 0.55 + 0.9 * fbm(p * 0.07 + uTime * 0.02);
+    vec3 n = normalize(normalize(vNormal) + vec3(h0 - hx, 0.0, h0 - hz) * 1.9 * calm * gust);
 
-    vec3 sunDir = normalize(uSunDirection);
-    vec3 lit = base * (0.55 + 0.6 * max(dot(n, sunDir), 0.0)) * dot(uSunColor, vec3(0.28));
+    // Light sinks in and is swallowed: red first, then green. The bed shows
+    // through at the edge, then green, then nearly black. No paint-box teal.
+    float metres = depth * 2.2;
+    vec3 bed   = vec3(0.170, 0.145, 0.095) * (0.75 + 0.5 * fbm(p * 2.3));
+    vec3 seep  = exp(-metres * vec3(2.4, 1.7, 2.3));
+    vec3 body  = mix(vec3(0.020, 0.034, 0.027), vec3(0.006, 0.017, 0.024), smoothstep(0.2, 1.0, depth));
+    body *= 0.85 + 0.35 * fbm(p * 0.09 + 5.0);
+    float light = 0.30 + 0.95 * max(uSunDirection.y, 0.0);
+    vec3 through = (bed * seep + body) * (uSunColor * light + uSkyColor * 0.9);
 
     vec3 r = reflect(-viewDir, n);
-    vec3 sky = mix(vec3(0.68, 0.76, 0.83), vec3(0.22, 0.38, 0.60), pow(clamp(r.y, 0.0, 1.0), 0.6));
-    float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(n, viewDir), 0.0), 4.0);
-    lit = mix(lit, sky * dot(uSunColor, vec3(0.28)), clamp(fresnel, 0.0, 0.9));
-    lit += uSunColor * pow(max(dot(r, sunDir), 0.0), 220.0) * 1.1;
+    r.y = abs(r.y);
+    float ndv = max(dot(n, viewDir), 0.0);
+    float fresnel = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
+    // Averaged over wavelets too small to see, distant water mirrors less
+    // than flat glass would.
+    fresnel = min(fresnel * mix(1.0, 0.72, smoothstep(20.0, 120.0, dist)) + 0.035, 0.85);
+    vec3 lit = mix(through, skyAt(normalize(r)), fresnel);
+    float spark = pow(max(dot(r, normalize(uSunDirection)), 0.0), 340.0);
+    lit += uSunColor * spark * 2.2;
 
-    float dist = length(vWorldPos - uCameraPos);
+    // Lamps on the bank, smeared across the surface.
+    if (uLightScale.x > 0.0) {
+        float lamp = texture(uLightMap, (p + n.xz * 1.6) * uLightScale).g;
+        lit += vec3(1.0, 0.62, 0.30) * lamp * 0.16 * smoothstep(0.35, 0.7, 1.0 - uDay);
+    }
+
+    // A broken line of foam that runs up the shore and back.
+    float lap  = 0.055 + 0.035 * sin(uTime * 0.9 + fbm(p * 0.4) * 9.0);
+    float foam = smoothstep(lap, lap * 0.25, depth) * smoothstep(0.42, 0.62, fbm(p * 5.0 + uTime * 0.12));
+    lit = mix(lit, vec3(0.75, 0.78, 0.78) * (uSunColor * light * 0.6 + uSkyColor), foam * 0.6);
+
     float fog  = 1.0 - exp(-dist * uFogDensity);
-    lit = mix(lit, uFogColor, clamp(fog, 0.0, 1.0));
+    lit = mix(lit, airAt(vec3(-viewDir.x, 0.02, -viewDir.z)), clamp(fog, 0.0, 1.0));
+    lit = toGamma(tonemap(lit * uExposure));
 
-    // Shallow edges fade out so the shoreline is a soft meeting rather than a
-    // hard polygon seam against the sand.
-    float alpha = mix(0.35, 0.94, smoothstep(0.0, 0.45, depth));
-    FragColor = vec4(lit, alpha);
+    // The bed is painted into the colour above, so the surface can be nearly
+    // solid; only the last few centimetres fade into the bank.
+    FragColor = vec4(lit, mix(0.0, 0.97, smoothstep(0.0, 0.10, depth)));
 }
+)GLSL";
+
+// Everything behind the world: one triangle over the whole screen.
+inline constexpr const char* kSkyVS = R"GLSL(
+#version 330 core
+uniform mat4 uInverse;
+out vec3 vNear;
+out vec3 vFar;
+void main() {
+    vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+    vec4 a = uInverse * vec4(p, -1.0, 1.0), b = uInverse * vec4(p, 1.0, 1.0);
+    vNear = a.xyz / a.w;
+    vFar  = b.xyz / b.w;
+    gl_Position = vec4(p, 0.0, 1.0);
+}
+)GLSL";
+
+inline constexpr const char* kSkyFS = R"GLSL(
+#version 330 core
+)GLSL" CITYSCAPE_SKY_GLSL R"GLSL(
+in vec3 vNear;
+in vec3 vFar;
+uniform float uExposure;
+out vec4 FragColor;
+void main() {
+    vec3 d = normalize(vFar - vNear);
+    vec3 c = skyAt(vec3(d.x, max(d.y, 0.02), d.z));
+    float clear = 1.0 - uOvercast * 0.9;
+    c += vec3(1.0, 0.85, 0.6) * smoothstep(0.9993, 0.9997, dot(d, uTrueSun)) * 6.0 * clear * uDay;
+    float moon = smoothstep(0.9990, 0.9993, dot(d, uMoon));
+    c += vec3(0.75, 0.80, 0.9) * moon * 1.2 * clear * (1.0 - uDay);
+    vec2 cell = floor(d.xz / (d.y + 0.4) * 160.0);
+    float star = step(0.9965, hash21(cell)) * smoothstep(0.02, 0.25, d.y) * (1.0 - moon);
+    c += vec3(0.8) * star * hash21(cell + 7.0) * pow(1.0 - uDay, 3.0) * clear;
+    FragColor = vec4(toGamma(tonemap(c * uExposure)), 1.0);
+}
+)GLSL";
+
+// Pools of light from headlamps, added on top of the road.
+inline constexpr const char* kBeamFS = R"GLSL(
+#version 330 core
+in vec3 vNormal;
+in vec4 vColor;
+in vec4 vSurface;
+in vec3 vWorldPos;
+uniform float uStrength;
+out vec4 FragColor;
+void main() { FragColor = vec4(vColor.rgb * vColor.a * vColor.a * uStrength, 1.0); }
 )GLSL";
 
 } // namespace cityscape::shaders

@@ -1,15 +1,13 @@
 #include "sim/city_simulation.h"
 #include "buildings/building_database.h"
 #include "farming/crop_def.h"
+#include "render/daylight.h"
 
 #include <algorithm>
 #include <cmath>
 
 namespace cityscape {
 namespace {
-
-// One game day is this many real seconds at speed 1, which is brisk enough to
-// watch a district fill in without the clock running away.
 
 // The heavy fields are rebuilt at most this often, in game days.
 constexpr float kSlowTickDays = 0.25f;
@@ -41,13 +39,12 @@ void CitySimulation::update(WorldGrid& grid, RoadNetwork& roads, BuildingRegistr
     accumulatedDays_ += double(days);
     sinceSlowTick_   += days;
 
-    // Calendar. A tidy thirty-day month beats a realistic one here: it keeps
-    // monthly figures comparable and nobody is checking the dates.
-    const int totalDays = int(city.elapsedDays);
-    city.day   = totalDays % 30 + 1;
-    city.month = (totalDays / 30) % 12 + 1;
-    city.year  = totalDays / 360 + 1;
-    city.season01 = float((city.elapsedDays / 360.0) - std::floor(city.elapsedDays / 360.0));
+    const double clock = city.elapsedDays + city.clockOffset;
+    city.hour  = float(std::fmod(clock, 24.0));
+    const int months = int(clock / 24.0);
+    city.month = (months + 2) % 12 + 1;
+    city.year  = (months + 2) / 12 + 1;
+    city.season01 = float(std::fmod(clock / 288.0, 1.0));
 
     roads.decayTraffic(realSeconds);
 
@@ -60,6 +57,14 @@ void CitySimulation::update(WorldGrid& grid, RoadNetwork& roads, BuildingRegistr
 void CitySimulation::tickDay(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& buildings,
                              CityState& city, float days) {
     roadTiles_ = roads.tileCount();
+    // Kettles and lights: use peaks in the evening and drops off overnight.
+    const Daylight sky = Daylight::at(city.hour, city.season01);
+    city.sunlight = sky.day * weatherLight_;
+    const float evening = Daylight::ease(16.0f, 19.0f, city.hour) * (1.0f - Daylight::ease(21.5f, 24.0f, city.hour));
+    const float asleep  = 1.0f - Daylight::ease(5.0f, 8.0f, city.hour);
+    utilities_.setConditions(city.sunlight, 0.9f + 0.2f * evening - 0.25f * asleep,
+                             float(roadTiles_) * 0.03f * (1.0f - sky.day));
+    city.solarNow = utilities_.solarNow();
     utilities_.recalculate(grid, roads, buildings);
     const Budget& plan = city.budget;
     fields_.funding = [&plan](ServiceKind k) {
@@ -178,7 +183,9 @@ void CitySimulation::updatePopulation(BuildingRegistry& buildings, CityState& ci
         if (b.def->residents > 0) {
             float habitability = 1.0f;
             if (!b.hasRoadAccess) habitability *= 0.1f;
-            if (b.def->powerDemand > 0.01f && !b.hasPower) habitability *= 0.35f;
+            // A power cut is put up with for an evening; a home with no supply is not.
+            b.darkFor = b.def->powerDemand > 0.01f && !b.hasPower ? b.darkFor + days : 0.0f;
+            if (b.darkFor > 10.0f) habitability *= 0.35f;
             if (b.def->waterDemand > 0.01f && !b.hasWater) habitability *= 0.35f;
             habitability *= clampf(b.condition, 0.1f, 1.0f);
 

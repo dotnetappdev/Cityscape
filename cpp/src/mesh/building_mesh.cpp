@@ -15,6 +15,12 @@ constexpr float kEmissive = 0.0f;
 
 Color lit(const Color& c) { return c.withAlpha(kEmissive); }
 
+// Glass carries a number instead: a pane is lit while its number is below the
+// share of windows with a light on. Zero means the shader divides the surface
+// into rooms itself, for walls that are glass from end to end.
+Color room(const Color& c, float number) { return c.withAlpha(0.1f + 0.85f * number); }
+Color shopWindow(const Color& c) { return c.withAlpha(0.06f); }   // on all evening
+
 template <size_t N>
 const Color& pick(Rng& rng, const Color (&options)[N]) {
     return options[size_t(rng.range(0, int(N)))];
@@ -75,7 +81,7 @@ void windowRow(MeshBuilder& mb, const Vec3& wallCentre, float wallWidth, float y
         // The pane itself is glass: smooth, strongly reflective at a glancing
         // angle. This is what stops a window reading as a blue sticker.
         mb.pushSurface(surfaces::Glass);
-        mb.addPanel({0.0f, 0.0f, 0.027f}, windowW, windowH, lit(pane));
+        mb.addPanel({0.0f, 0.0f, 0.027f}, windowW, windowH, room(pane, windowHash(r * 91.7f, y, facing)));
         mb.popSurface();
 
         // A sill, which catches the sun and throws a line of shadow under it.
@@ -447,7 +453,7 @@ void apartmentBlock(MeshBuilder& mb, const Vec3& foot, const BuildingDef& def, R
 
     // The way in.
     mb.pushSurface(surfaces::Glass);
-    mb.addBox({0.0f, 0.36f, face + 0.03f}, {0.62f, 0.72f, 0.03f}, lit(palette::GlassDay));
+    mb.addBox({0.0f, 0.36f, face + 0.03f}, {0.62f, 0.72f, 0.03f}, shopWindow(palette::GlassDay));
     mb.popSurface();
     mb.addBox({0.0f, 0.78f, face + 0.18f}, {0.86f, 0.05f, 0.4f}, palette::hex("4A4F55"));
     mb.pushMatrix();
@@ -557,8 +563,8 @@ void shop(MeshBuilder& mb, const Vec3& foot, const BuildingDef& def, Rng& rng) {
         mb.addBox({0.0f, 0.47f, 0.02f}, {uw * 0.94f, 0.94f, 0.05f}, paint);
         const float dx = uw * 0.3f * (u % 2 == 0 ? 1.0f : -1.0f), glassW = uw * 0.54f, gx = -dx * 0.55f;
         mb.pushSurface(surfaces::Glass);
-        mb.addPanel({gx, 0.48f, 0.05f}, glassW, 0.56f, lit(palette::GlassDay));
-        mb.addPanel({dx, 0.4f, 0.05f}, 0.24f, 0.66f, lit(palette::GlassDay));
+        mb.addPanel({gx, 0.48f, 0.05f}, glassW, 0.56f, shopWindow(palette::GlassDay));
+        mb.addPanel({dx, 0.4f, 0.05f}, 0.24f, 0.66f, shopWindow(palette::GlassDay));
         mb.popSurface();
         for (float m : {-1.0f / 6.0f, 1.0f / 6.0f}) mb.addBox({gx + glassW * m, 0.48f, 0.055f}, {0.025f, 0.56f, 0.02f}, paint);
         mb.addBox({0.0f, 1.0f, 0.05f}, {uw * 0.94f, 0.17f, 0.09f}, palette::shade(paint, 0.25f));
@@ -604,7 +610,7 @@ void bigBox(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     mb.pushMatrix();
     mb.translate({0.0f, 0.5f, foot.z * 0.47f + 0.015f});
     mb.pushSurface(surfaces::Glass);
-    mb.addPanel(Vec3{}, foot.x * 0.36f, 0.86f, lit(palette::GlassDay));
+    mb.addPanel(Vec3{}, foot.x * 0.36f, 0.86f, shopWindow(palette::GlassDay));
     mb.popSurface();
     mb.popMatrix();
 
@@ -953,6 +959,44 @@ void powerPlant(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
                       {foot.x * 0.7f, 0.3f, foot.z * 0.2f}, palette::hex("2E2A28"));
 }
 
+// Clean and compact: two turbine houses with tall intakes, a steel stack each,
+// a gas holder, and the yard of transformers that every power station has.
+void gasPlant(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
+    const Color clad = palette::jitter(palette::hex("C7CDD1"), rng, 0.03f), blue = palette::hex("3E6E96");
+    for (int i = 0; i < 2; ++i) {
+        const float x = foot.x * (i == 0 ? -0.27f : 0.09f);
+        mb.pushSurface(surfaces::Metal);
+        mb.addGroundedBox({x, 0.0f, -foot.z * 0.08f}, {foot.x * 0.28f, 1.15f, foot.z * 0.66f}, clad);
+        mb.popSurface();
+        mb.addBox({x, 0.95f, -foot.z * 0.08f}, {foot.x * 0.285f, 0.13f, foot.z * 0.665f}, blue);
+        // Air intake, stepped up over the roof.
+        mb.addGroundedBox({x, 1.15f, foot.z * 0.1f}, {foot.x * 0.24f, 0.62f, foot.z * 0.22f}, palette::tint(clad, 0.2f));
+        for (int k = 0; k < 4; ++k)
+            mb.addBox({x, 1.27f + 0.13f * float(k), foot.z * 0.21f + 0.012f}, {foot.x * 0.2f, 0.05f, 0.02f}, palette::hex("4C545B"));
+        mb.pushSurface(surfaces::Metal);
+        mb.addCylinder({x, 0.0f, -foot.z * 0.42f}, 0.17f, 0.15f, 3.1f, 16, palette::MetalSteel, false);
+        mb.addCylinder({x, 3.0f, -foot.z * 0.42f}, 0.19f, 0.19f, 0.12f, 16, blue, true);
+        mb.addBox({x, 0.7f, -foot.z * 0.41f}, {0.24f, 0.34f, 0.3f}, clad);
+        mb.popSurface();
+    }
+    // Gas holder and its pipework.
+    const Vec3 tank{foot.x * 0.37f, 0.0f, -foot.z * 0.28f};
+    mb.pushSurface(surfaces::Metal);
+    mb.addCylinder(tank, 0.34f, 0.34f, 0.95f, 16, palette::hex("DDE1E3"), false);
+    mb.addCone(tank + Vec3{0.0f, 0.95f, 0.0f}, 0.35f, 0.14f, 16, palette::hex("DDE1E3"));
+    mb.popSurface();
+    mb.addBox({foot.x * 0.22f, 0.3f, tank.z}, {foot.x * 0.2f, 0.07f, 0.07f}, palette::hex("D8B23A"));
+    // Transformers behind a fence line.
+    for (int k = 0; k < 3; ++k) {
+        const Vec3 p{foot.x * 0.36f, 0.0f, foot.z * (0.0f + 0.15f * float(k))};
+        mb.addGroundedBox(p, {0.36f, 0.32f, 0.24f}, palette::hex("7C8A86"));
+        for (float e : {-0.1f, 0.0f, 0.1f})
+            mb.addCylinder(p + Vec3{e, 0.32f, 0.0f}, 0.022f, 0.016f, 0.2f, 6, palette::hex("6B4436"), true);
+    }
+    mb.addGroundedBox({-foot.x * 0.2f, 0.0f, foot.z * 0.38f}, {foot.x * 0.4f, 0.6f, 0.42f}, palette::hex("B9A58A"));
+    windowRow(mb, {-foot.x * 0.2f, 0.0f, foot.z * 0.38f + 0.21f}, foot.x * 0.38f, 0.34f, 4, 0.2f, 0.24f, palette::GlassDay, 0.0f);
+}
+
 // Waist-in profile of a cooling tower, narrowest around 60% of the way up.
 float hyperbolicRadius(float t) {
     return lerpf(1.0f, 0.72f, std::sin(saturate(t) * kPi * 0.62f)) + t * t * 0.22f;
@@ -1070,6 +1114,76 @@ void hydroDam(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
 
 
 // --- civic ----------------------------------------------------------------
+
+// The seat of the city: a stone hall of two storeys with corner pavilions, a
+// colonnade over the steps, and a clock tower with a lit face on every side.
+void townHall(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
+    const Color stone = palette::jitter(palette::hex("D9CFB6"), rng, 0.03f);
+    const Color trim = palette::tint(stone, 0.25f), slate = palette::hex("4F6B62");
+    const float h = 2.0f * kFloor + 0.2f, front = foot.z * 0.32f;
+    const Vec3 body{foot.x * 0.9f, h, foot.z * 0.62f};
+    const Vec3 at{0.0f, 0.0f, front - body.z * 0.5f - 0.12f};
+
+    auto range = [&](const Vec3& where, const Vec3& size, float roof) {
+        windowedBlock(mb, where, size, 2, stone, 1.25f, true);
+        mb.pushSurface(surfaces::Tile);
+        mb.addHipRoof({where.x, where.y + size.y + 0.1f, where.z}, {size.x, 0.0f, size.z}, roof, slate, 0.5f, 0.05f);
+        mb.popSurface();
+    };
+    range(at, body, 0.55f);
+    for (float e : {-1.0f, 1.0f})
+        range({e * (body.x * 0.5f - 0.4f), 0.0f, at.z}, {0.9f, h + 0.35f, body.z + 0.3f}, 0.7f);
+
+    // Steps, columns, pediment.
+    mb.pushSurface(surfaces::Stone);
+    const float face = at.z + body.z * 0.5f;
+    for (int i = 0; i < 4; ++i)
+        mb.addGroundedBox({0.0f, 0.0f, face + 0.31f}, {foot.x * 0.42f + 0.1f * float(4 - i), 0.05f * float(i + 1), 0.62f + 0.12f * float(3 - i)}, trim);
+    const float width = foot.x * 0.4f;
+    for (int i = 0; i < 6; ++i) {
+        const float x = -width * 0.5f + width * float(i) / 5.0f;
+        mb.addCylinder({x, 0.2f, face + 0.46f}, 0.068f, 0.055f, 1.56f, 12, trim, true);
+        mb.addBox({x, 1.78f, face + 0.46f}, {0.16f, 0.06f, 0.16f}, trim);
+    }
+    mb.addBox({0.0f, 1.89f, face + 0.28f}, {width + 0.24f, 0.18f, 0.58f}, trim);
+    mb.popSurface();
+    mb.addGableRoof({0.0f, 1.98f, face + 0.28f}, {width + 0.2f, 0.0f, 0.56f}, 0.42f, slate, true, 0.05f, stone, surfaces::Stone);
+    mb.pushSurface(surfaces::Glass);
+    mb.addBox({0.0f, 0.62f, face + 0.03f}, {0.5f, 0.86f, 0.05f}, shopWindow(palette::GlassDay));
+    mb.popSurface();
+
+    // The tower.
+    const float base = h + 0.45f, tw = 0.86f, shaft = 1.9f;
+    mb.pushSurface(surfaces::Stone);
+    mb.addGroundedBox({0.0f, base - 0.5f, at.z}, {tw + 0.16f, 0.5f, tw + 0.16f}, trim);
+    mb.addGroundedBox({0.0f, base, at.z}, {tw, shaft, tw}, stone);
+    mb.addBox({0.0f, base + shaft * 0.5f, at.z}, {tw + 0.1f, 0.07f, tw + 0.1f}, trim);
+    mb.addBox({0.0f, base + shaft + 0.04f, at.z}, {tw + 0.2f, 0.12f, tw + 0.2f}, trim);
+    mb.popSurface();
+    for (int s = 0; s < 4; ++s) {
+        mb.pushMatrix();
+        mb.translate({0.0f, base + shaft * 0.76f, at.z});
+        mb.rotateY(float(s) * 90.0f);
+        mb.translate({0.0f, 0.0f, tw * 0.5f});
+        mb.addBox({0.0f, 0.0f, 0.01f}, {0.64f, 0.64f, 0.03f}, trim);
+        mb.addPanel({0.0f, 0.0f, 0.03f}, 0.52f, 0.52f, palette::hex("F1EAD2").withAlpha(0.35f));
+        const Color hand = palette::hex("22262B");
+        mb.addBox({0.0f, 0.09f, 0.036f}, {0.03f, 0.2f, 0.01f}, hand);
+        mb.addBox({0.06f, -0.03f, 0.036f}, {0.14f, 0.03f, 0.01f}, hand);
+        for (int k = 0; k < 12; ++k) {
+            const float a = float(k) * kPi / 6.0f;
+            mb.addBox({std::sin(a) * 0.22f, std::cos(a) * 0.22f, 0.034f}, {0.026f, 0.026f, 0.008f}, hand);
+        }
+        // Belfry louvres below.
+        mb.addPanel({0.0f, -0.92f, 0.006f}, 0.26f, 0.5f, palette::hex("3A3D40"));
+        mb.popMatrix();
+    }
+    mb.pushSurface(surfaces::Tile);
+    mb.addHipRoof({0.0f, base + shaft + 0.1f, at.z}, {tw + 0.12f, 0.0f, tw + 0.12f}, 1.25f, slate, 0.02f, 0.05f);
+    mb.popSurface();
+    mb.addCylinder({0.0f, base + shaft + 1.3f, at.z}, 0.02f, 0.015f, 0.6f, 6, palette::hex("C9A74A"), true);
+    mb.addBox({0.17f, base + shaft + 1.78f, at.z}, {0.32f, 0.18f, 0.012f}, palette::hex("B3382E"));
+}
 
 void civicHall(MeshBuilder& mb, const Vec3& foot, const BuildingDef& def, Rng& rng) {
     const float h = std::max(1.4f, float(def.floors) * kFloor);
@@ -1734,12 +1848,16 @@ void build(MeshBuilder& mb, const BuildingDef& def, int32_t seed) {
         case BuildingArchetype::WaterTower:     waterTower(mb, foot, rng); break;
         case BuildingArchetype::PumpHouse:      pumpHouse(mb, foot, rng); break;
         case BuildingArchetype::TreatmentWorks: treatmentWorks(mb, foot, rng); break;
-        case BuildingArchetype::PowerPlant:     powerPlant(mb, foot, rng); break;
+        case BuildingArchetype::PowerPlant:     if (def.id == "power_gas") gasPlant(mb, foot, rng);
+                                                else powerPlant(mb, foot, rng);
+                                                break;
         case BuildingArchetype::CoolingTower:   coolingTower(mb, foot, rng); break;
         case BuildingArchetype::SolarArray:     solarArray(mb, foot, rng); break;
         case BuildingArchetype::WindTurbine:    windTurbine(mb, foot, rng); break;
         case BuildingArchetype::HydroDam:       hydroDam(mb, foot, rng); break;
-        case BuildingArchetype::CivicHall:      civicHall(mb, foot, def, rng); break;
+        case BuildingArchetype::CivicHall:      if (def.id == "town_hall") townHall(mb, foot, rng);
+                                                else civicHall(mb, foot, def, rng);
+                                                break;
         case BuildingArchetype::Church:         church(mb, foot, rng); break;
         case BuildingArchetype::SchoolBlock:    schoolBlock(mb, foot, def, rng); break;
         case BuildingArchetype::Hospital:       hospital(mb, foot, def, rng); break;

@@ -238,6 +238,8 @@ void AgentManager::setPopulation(int vehicles, int pedestrians) {
 void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float dt) {
     stranded_ = 0;
     vertices_.clear();
+    beamVertices_.clear();
+    beamIndices_.clear();
     indices_.clear();
     clock_ += dt;
 
@@ -344,11 +346,39 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
         }
 
         appendTransformed(templates_[size_t(agent.templateIndex)], transform);
+        if (!agent.onFoot) addBeam(roads, agent);
         if (agent.bag > 0.0f) appendTransformed(bagTemplate_, transform);
     }
 
     mesh_.upload(vertices_, indices_, true);
+    beams_.upload(beamVertices_, beamIndices_, true);
     refreshTimer_ += dt;
+}
+
+void AgentManager::addBeam(const RoadNetwork& roads, const Agent& agent) {
+    const float a = agent.heading * kDeg2Rad;
+    const Vec3 ahead{std::sin(a), 0.0f, std::cos(a)}, side{ahead.z, 0.0f, -ahead.x};
+    const float nose = vehiclemesh::length(VehicleKind(agent.templateIndex / 3)) * 0.5f;
+    const uint32_t base = uint32_t(beamVertices_.size());
+    // Three rows of three: bright down the middle, nothing at the edges.
+    for (int r = 0; r < 3; ++r)
+        for (int c = -1; c <= 1; ++c) {
+            const float along = nose + (r == 0 ? 0.02f : r == 1 ? 0.45f : 1.5f);
+            const float wide = r == 0 ? 0.16f : r == 1 ? 0.3f : 0.5f;
+            Vec3 p = agent.position + ahead * along + side * (wide * float(c));
+            p.y = roads.surfaceYAt(p.x, p.z) + 0.02f;
+            Vertex v;
+            v.position = p;
+            v.normal = {0.0f, 1.0f, 0.0f};
+            const float strength = c != 0 || r == 2 ? 0.0f : r == 0 ? 0.55f : 0.8f;
+            v.color = palette::hex("FFE9BE").withAlpha(strength).packed();
+            beamVertices_.push_back(v);
+        }
+    for (uint32_t r = 0; r < 2; ++r)
+        for (uint32_t c = 0; c < 2; ++c) {
+            const uint32_t i = base + r * 3 + c;
+            for (uint32_t k : {0u, 3u, 4u, 0u, 4u, 1u}) beamIndices_.push_back(i + k);
+        }
 }
 
 bool AgentManager::mustWait(const RoadNetwork& roads, const Agent& agent, Coord current,

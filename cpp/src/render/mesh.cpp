@@ -414,6 +414,15 @@ void MeshBuilder::addFacetedSphere(const Vec3& centre, const Vec3& radii, int ri
             const Vec3& b = ringPoints[size_t(r)][size_t(s + 1)];
             const Vec3& cc = ringPoints[size_t(r + 1)][size_t(s + 1)];
             const Vec3& d = ringPoints[size_t(r + 1)][size_t(s)];
+            if (surface_.material == surfaces::LeafTex) {
+                // A canopy is a soft mass, not a cut stone.
+                const Vec3 o = transformPoint(centre);
+                auto out = [&](const Vec3& p) { return (transformPoint(p) - o).normalised(); };
+                const Vec3 na = out(a), nb = out(b), nc = out(cc), nd = out(d);
+                if (r > 0)         addSmoothTriangle({a, b, cc}, {na, nb, nc}, {c, c, c});
+                if (r < rings - 1) addSmoothTriangle({a, cc, d}, {na, nc, nd}, {c, c, c});
+                continue;
+            }
             if (r == 0)              addTriangle(a, cc, d, c);        // top fan
             else if (r == rings - 1) addTriangle(a, b, cc, c);        // bottom fan
             else                     addQuad(a, b, cc, d, c);

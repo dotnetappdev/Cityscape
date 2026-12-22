@@ -22,7 +22,9 @@ void buildOak(MeshBuilder& mb, Rng& rng, float season01) {
         // Blobs overlap rather than sitting apart, so the crown reads as one
         // lumpy mass instead of a stack of separate balls.
         const float r = rng.range(0.80f, 1.12f) * (1.0f - float(i) * 0.09f);
-        mb.addFacetedSphere(offset, {r, r * rng.range(0.78f, 1.0f), r}, 3, 7, leaf, 0.05f, &rng);
+        mb.pushSurface(surfaces::Leaves);
+    mb.addFacetedSphere(offset, {r, r * rng.range(0.78f, 1.0f), r}, 4, 8, leaf, 0.05f, &rng);
+    mb.popSurface();
     }
 }
 
@@ -44,8 +46,10 @@ void buildPine(MeshBuilder& mb, Rng& rng) {
         const float y = height * lerpf(0.18f, 0.74f, t);
         const float radius = lerpf(1.05f, 0.26f, t) * rng.range(0.92f, 1.08f);
         const float coneHeight = lerpf(1.3f, 1.05f, t);
-        mb.addCone({0.0f, y, 0.0f}, radius, coneHeight, 7,
+        mb.pushSurface(surfaces::Leaves);
+    mb.addCone({0.0f, y, 0.0f}, radius, coneHeight, 7,
                    i % 2 == 0 ? needle : palette::shade(needle, 0.08f));
+    mb.popSurface();
     }
 }
 
@@ -66,8 +70,10 @@ void buildBirch(MeshBuilder& mb, Rng& rng, float season01) {
         mb.popMatrix();
     }
 
+    mb.pushSurface(surfaces::Leaves);
     mb.addFacetedSphere({0.0f, height * 0.78f, 0.0f}, {0.86f, 1.12f, 0.86f},
-                        3, 7, leaf, 0.06f, &rng);
+                        4, 8, leaf, 0.06f, &rng);
+    mb.popSurface();
 }
 
 void buildWillow(MeshBuilder& mb, Rng& rng, float season01) {
@@ -78,8 +84,10 @@ void buildWillow(MeshBuilder& mb, Rng& rng, float season01) {
     mb.addCylinder(Vec3{}, 0.2f, 0.14f, height * 0.45f, 6, bark, false);
     // A domed crown, not a flat disc: flattened too far it reads as a
     // tabletop and the fronds below it read as legs.
+    mb.pushSurface(surfaces::Leaves);
     mb.addFacetedSphere({0.0f, height * 0.66f, 0.0f}, {1.25f, 0.92f, 1.25f},
                         3, 8, leaf, 0.07f, &rng);
+    mb.popSurface();
 
     // Fronds sweep outward as they fall, overlapping into a skirt rather than
     // hanging as separate sticks.
@@ -105,8 +113,10 @@ void buildPoplar(MeshBuilder& mb, Rng& rng, float season01) {
 
     mb.addCylinder(Vec3{}, 0.12f, 0.08f, height * 0.3f, 5, bark, false);
     // Tall narrow column of foliage.
+    mb.pushSurface(surfaces::Leaves);
     mb.addFacetedSphere({0.0f, height * 0.62f, 0.0f}, {0.52f, height * 0.42f, 0.52f},
-                        4, 6, leaf, 0.07f, &rng);
+                        4, 8, leaf, 0.07f, &rng);
+    mb.popSurface();
 }
 
 void buildPalm(MeshBuilder& mb, Rng& rng) {
@@ -170,8 +180,10 @@ void buildAppleTree(MeshBuilder& mb, Rng& rng, float season01) {
     const Color leaf = seasonalLeaf(season01, rng);
 
     mb.addCylinder(Vec3{}, 0.11f, 0.09f, height * 0.45f, 6, bark, false);
+    mb.pushSurface(surfaces::Leaves);
     mb.addFacetedSphere({0.0f, height * 0.78f, 0.0f}, {0.78f, 0.68f, 0.78f},
                         3, 6, leaf, 0.05f, &rng);
+    mb.popSurface();
 
     // Fruit appears only in the back half of the year.
     if (season01 > 0.5f && season01 < 0.9f) {

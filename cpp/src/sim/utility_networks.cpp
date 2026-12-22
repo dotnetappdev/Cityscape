@@ -49,10 +49,11 @@ void UtilityNetworks::recalculate(const WorldGrid& grid, const RoadNetwork& road
         if (!b.def || !b.isComplete()) continue;
         const BuildingDef& def = *b.def;
 
-        powerSupply_    += def.powerProduced;
+        const bool solar = def.archetype == BuildingArchetype::SolarArray;
+        powerSupply_    += def.powerProduced * (solar ? solarNow() : 1.0f);
         waterSupply_    += def.waterProduced;
         sewageCapacity_ += def.sewageCapacity;
-        powerDemand_    += def.powerDemand;
+        powerDemand_    += def.powerDemand * use_;
         waterDemand_    += def.waterDemand;
         sewageOutput_   += def.sewageOutput;
 
@@ -65,6 +66,8 @@ void UtilityNetworks::recalculate(const WorldGrid& grid, const RoadNetwork& road
         if (def.sewageCapacity > 0.01f)
             spread(grid, roads, b, def.utilityRadius, sewered_);
     }
+
+    powerDemand_ += lampLoad_;
 
     // Pass two: hand the result to each building and apply any shortfall.
     const float powerRatio  = saturate(brownoutRatio * powerBalance());
@@ -103,6 +106,10 @@ void UtilityNetworks::recalculate(const WorldGrid& grid, const RoadNetwork& road
     powerServed_  = needPower  > 0 ? float(havePower)  / float(needPower)  : 1.0f;
     waterServed_  = needWater  > 0 ? float(haveWater)  / float(needWater)  : 1.0f;
     sewageServed_ = needSewage > 0 ? float(haveSewage) / float(needSewage) : 1.0f;
+}
+
+bool UtilityNetworks::streetLit(Coord c, float share) const {
+    return isPowered(c) && ration((c.x / 8) * 131 + (c.z / 8) * 7 + 1, share);
 }
 
 // Breadth-first spread from a producer out along road tiles, limited by

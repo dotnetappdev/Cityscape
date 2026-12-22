@@ -42,6 +42,17 @@ public:
     float waterBalance()  const { return ratio(waterSupply_, waterDemand_); }
     float sewageBalance() const { return ratio(sewageCapacity_, sewageOutput_); }
 
+    // Conditions that move supply and demand through the day. `sunlight` is
+    // what the panels see; `useOfPower` rises in the evening.
+    void setConditions(float sunlight, float useOfPower, float lampLoad) {
+        sunlight_ = sunlight; use_ = useOfPower; lampLoad_ = lampLoad;
+    }
+    // Panels charge batteries, which give this much back after dark.
+    static float solarOutput(float sunlight) { return 0.3f + 0.7f * sunlight; }
+    float solarNow() const { return solarOutput(sunlight_); }
+    // Whether the lamps on this road tile are on, given a share of the demand
+    // being met. Blocks go out together, the way a feeder trips.
+    bool streetLit(Coord c, float share) const;
     bool isPowered(Coord c) const { return sample(powered_, c); }
     bool isWatered(Coord c) const { return sample(watered_, c); }
     bool isSewered(Coord c) const { return sample(sewered_, c); }
@@ -76,6 +87,7 @@ private:
     std::vector<Coord>    frontier_;
     uint32_t stamp_ = 0;
 
+    float sunlight_ = 1.0f, use_ = 1.0f, lampLoad_ = 0.0f;
     float powerSupply_ = 0.0f, powerDemand_ = 0.0f;
     float waterSupply_ = 0.0f, waterDemand_ = 0.0f;
     float sewageCapacity_ = 0.0f, sewageOutput_ = 0.0f;

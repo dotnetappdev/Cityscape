@@ -37,6 +37,8 @@ public:
     int  shoppersInside() const { return inside_; }
     int  purchases() const { return purchases_; }
     void draw() const;
+    // Light thrown on the road ahead of each vehicle. Additive, after dark.
+    void drawBeams() const { beams_.draw(); }
 
     int vehicleCount()   const { return vehicleCount_; }
     int pedestrianCount() const { return pedestrianCount_; }
@@ -98,6 +100,10 @@ private:
     std::vector<Vertex>   vertices_;
     std::vector<uint32_t> indices_;
     Mesh                  mesh_;
+    std::vector<Vertex>   beamVertices_;
+    std::vector<uint32_t> beamIndices_;
+    Mesh                  beams_;
+    void  addBeam(const RoadNetwork& roads, const Agent& agent);
 
     int vehicleCount_ = 0;
     int pedestrianCount_ = 0;
