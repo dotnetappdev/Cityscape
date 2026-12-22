@@ -18,6 +18,7 @@ void CitySimulation::initialise(const WorldGrid& grid, const RoadNetwork& roads,
     utilities_.initialise(grid, roads);
     fields_.initialise(grid);
     zones_.initialise(grid, seed);
+    emergencies_.initialise(grid, seed ^ 0x5E05);
     farms_.initialise(grid, seed ^ 0x3A17);
     farms_.irrigationCheck = [this](Coord c) { return utilities_.hasIrrigation(c); };
     demand_.fill(0.5f);
@@ -47,6 +48,13 @@ void CitySimulation::update(WorldGrid& grid, RoadNetwork& roads, BuildingRegistr
     city.season01 = float(std::fmod(clock / 288.0, 1.0));
 
     roads.decayTraffic(realSeconds);
+
+    emergencies_.announce = [this, &city](const std::string& title, const std::string& detail, const Vec3& at, int severity) {
+        post(city, title, detail, severity);
+        alerts_.back().hasPlace = true;
+        alerts_.back().place = at;
+    };
+    emergencies_.update(grid, roads, buildings, fields_, city, days);
 
     if (sinceSlowTick_ >= kSlowTickDays) {
         tickDay(grid, roads, buildings, city, sinceSlowTick_);
@@ -99,7 +107,7 @@ void CitySimulation::tickDay(WorldGrid& grid, RoadNetwork& roads, BuildingRegist
     updateShopping(buildings, city, days);
     updateEconomy(buildings, city, days);
     updateDemand(city);
-    updateHappiness(grid, city);
+    updateHappiness(buildings, city);
 
     city.powerSupplied  = utilities_.powerSupply();
     city.powerDemanded  = utilities_.powerDemand();
@@ -208,18 +216,30 @@ void CitySimulation::updatePopulation(BuildingRegistry& buildings, CityState& ci
     const int workforce = int(float(population) * 0.62f);
     // Everyone runs equally short-handed. Filling them in list order gave the
     // first few buildings everybody and left every shop without a till.
-    int wantedStaff = 0;
-    for (const BuildingInstance& b : buildings.buildings())
-        if (b.def && b.def->jobs > 0 && b.isComplete()) wantedStaff += b.staffedJobs;
-    const float share = wantedStaff > workforce ? float(workforce) / float(wantedStaff) : 1.0f;
-    float owed = 0.0f;
-    for (BuildingInstance& b : buildings.mutableBuildings()) {
-        if (!b.def || b.def->jobs <= 0) continue;
-        owed += float(b.staffedJobs) * share;
-        const int take = std::min(b.staffedJobs, int(owed + 0.001f));
-        owed -= float(take);
-        b.staffedJobs = take;
-        staffed += take;
+    // Police, fire, health and schools hire first: a city runs those before
+    // anyone opens a second department store.
+    auto essential = [](const BuildingInstance& b) {
+        const ServiceKind k = b.def->service;
+        return k == ServiceKind::Police || k == ServiceKind::Fire || k == ServiceKind::Health || k == ServiceKind::Education;
+    };
+    int left = workforce;
+    for (int pass = 0; pass < 2; ++pass) {
+        int wantedStaff = 0;
+        for (const BuildingInstance& b : buildings.buildings())
+            if (b.def && b.def->jobs > 0 && b.isComplete() && essential(b) == (pass == 0)) wantedStaff += b.staffedJobs;
+        const float share = wantedStaff > left ? float(left) / float(wantedStaff) : 1.0f;
+        float owed = 0.0f;
+        int taken = 0;
+        for (BuildingInstance& b : buildings.mutableBuildings()) {
+            if (!b.def || b.def->jobs <= 0 || essential(b) != (pass == 0)) continue;
+            owed += float(b.staffedJobs) * share;
+            const int take = std::min(b.staffedJobs, int(owed + 0.001f));
+            owed -= float(take);
+            b.staffedJobs = take;
+            taken += take;
+        }
+        staffed += taken;
+        left = std::max(0, left - taken);
     }
 
     city.population = population;
@@ -316,7 +336,7 @@ void CitySimulation::updateEconomy(const BuildingRegistry& buildings, CityState&
     // people employed should run a modest surplus at the usual tax rate.
     const float prosperity = 0.7f + city.happiness * 0.7f;
     auto rate = [](int tax) { return float(tax) / float(Budget::kNeutralTax); };
-    book.inResidential = int(float(city.population) * 1.2f * prosperity * rate(book.taxResidential));
+    book.inResidential = int(float(city.population) * 1.5f * prosperity * rate(book.taxResidential));
     book.inCommercial  = int(commercialStaff * 1.2f * prosperity * rate(book.taxCommercial));
     book.inIndustrial  = int(industrialStaff * 1.8f * prosperity * rate(book.taxIndustrial));
     book.inSales       = int(float(city.shoppingDone) * float(book.taxCommercial) / 100.0f);
@@ -394,27 +414,12 @@ void CitySimulation::updateDemand(CityState& city) {
     demand_[size_t(ZoneType::Park)]              = 0.0f;
 }
 
-void CitySimulation::updateHappiness(const WorldGrid& grid, CityState& city) {
-    float score = 0.5f;
-
-    score += city.powerServed  * 0.12f;
-    score += city.waterServed  * 0.12f;
-    score += city.sewageServed * 0.08f;
-    score += fields_.averageLandValue(grid) * 0.22f;
-    score -= fields_.averagePollution(grid) * 0.25f;
-    score -= city.unemployment() * 0.3f;
-    if (city.funds < 0) score -= 0.1f;
-    // Shops within reach, and what people make of the tax bill and services.
-    if (city.shoppingWanted > 0)
-        score += 0.06f * float(city.shoppingDone) / float(city.shoppingWanted);
-    const Budget& book = city.budget;
-    score -= float(book.taxResidential - Budget::kNeutralTax) * 0.022f;
-    float funding = 0.0f;
-    for (int f : book.funding) funding += float(f - 100) / 100.0f;
-    score += funding / float(int(Department::Count)) * 0.18f;
-
-    // Eased rather than snapped, so one bad day does not swing the whole mood.
-    city.happiness = lerpf(city.happiness, saturate(score), 0.25f);
+void CitySimulation::updateHappiness(const BuildingRegistry& buildings, CityState& city) {
+    opinion_ = opinions::ofCity(buildings, fields_, utilities_, city);
+    if (city.population <= 0) return;
+    const float score = opinion_.overall - (city.funds < 0 ? 0.08f : 0.0f);
+    // Eased rather than snapped, so one bad hour does not swing the whole mood.
+    city.happiness = lerpf(city.happiness, saturate(score), 0.12f);
 }
 
 void CitySimulation::post(const CityState& city, const std::string& title,
@@ -427,7 +432,7 @@ void CitySimulation::post(const CityState& city, const std::string& title,
     alerts_.push_back(std::move(alert));
     // The feed only shows the most recent few, so there is no point keeping
     // an unbounded history in memory.
-    if (alerts_.size() > 24) alerts_.erase(alerts_.begin());
+    if (alerts_.size() > 40) alerts_.erase(alerts_.begin());
 }
 
 } // namespace cityscape

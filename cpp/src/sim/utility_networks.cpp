@@ -90,7 +90,11 @@ void UtilityNetworks::recalculate(const WorldGrid& grid, const RoadNetwork& road
         if (b.def->waterProduced  > 0.01f) wateredByNetwork = true;
         if (b.def->sewageCapacity > 0.01f) seweredByNetwork = true;
 
-        b.hasPower  = poweredByNetwork && (b.def->powerDemand  <= 0.01f || ration(b.id, powerRatio));
+        // Stations and hospitals are the last to be switched off.
+        const bool vital = b.def->service == ServiceKind::Police || b.def->service == ServiceKind::Fire ||
+                           b.def->service == ServiceKind::Health;
+        b.hasPower  = poweredByNetwork && (b.def->powerDemand  <= 0.01f || (vital && powerRatio > 0.2f) ||
+                                           ration(b.id, powerRatio));
         b.hasWater  = wateredByNetwork && (b.def->waterDemand  <= 0.01f || ration(b.id, waterRatio));
         b.hasSewage = seweredByNetwork && (b.def->sewageOutput <= 0.01f || ration(b.id, sewageRatio));
 

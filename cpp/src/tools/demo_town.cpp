@@ -235,6 +235,19 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
         }
     }
 
+    // One of each only serves the middle. More of the ones people notice,
+    // each in its own quarter of the town.
+    for (const char* id : {"police_post", "fire_post", "school_primary", "clinic"}) {
+        const BuildingDef* def = buildingdb::get(id);
+        for (int n = 0; def && n < 3; ++n)
+            for (int attempt = 0; attempt < 400; ++attempt) {
+                const float a = (float(n) + rng.range(0.0f, 1.0f)) * kTwoPi / 3.0f;
+                const float d = rng.range(float(radius) * 0.4f, float(radius) * 0.75f);
+                const Coord origin{centre.x + int(std::cos(a) * d), centre.z + int(std::sin(a) * d)};
+                if (tryPlace(grid, registry, *def, origin, rng, report.buildings, report.rejected)) break;
+            }
+    }
+
     // Then fill the blocks. Plots are offered beside existing road tiles
     // rather than at random coordinates: buildings need frontage, so random
     // placement spends almost all its attempts on plots with no road at all.

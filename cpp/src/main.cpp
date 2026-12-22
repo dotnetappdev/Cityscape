@@ -25,6 +25,8 @@
 #include "buildings/placement.h"
 #include "render/daylight.h"
 #include "render/light_map.h"
+#include "render/particles.h"
+#include "render/scene_copy.h"
 #include "buildings/building_database.h"
 
 #include <cstdio>
@@ -129,10 +131,12 @@ int main(int argc, char** argv) {
     int inspectX = -1, inspectZ = -1, inspectR = 6;
     int forcedMouseX = -1, forcedMouseY = -1;
     bool demoTown = false;
+    float settleSeconds = 0.0f;      // let the streets run this long before the first frame
     float forcedHour = -1.0f;        // show the city at this time of day
     bool roadMap = false;
     int  superSample = 1;
     std::string forcedWeather;
+    std::vector<Trouble> forcedTrouble;     // start one of these near the camera
     std::string forcedUi;            // open a panel for a render test
     int  forcedText = 0;
     bool forcedContrast = false, forcedColours = false;
@@ -160,7 +164,12 @@ int main(int argc, char** argv) {
         }
         else if (!std::strcmp(a, "--showcase") && i + 1 < argc) showcaseName = argv[++i];
         else if (!std::strcmp(a, "--town")) demoTown = true;
+        else if (!std::strcmp(a, "--settle") && i + 1 < argc) settleSeconds = float(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--time") && i + 1 < argc) forcedHour = float(std::atof(argv[++i]));
+        else if (!std::strcmp(a, "--incident") && i + 1 < argc) {
+            const std::string k = argv[++i];
+            forcedTrouble.push_back(k == "fire" ? Trouble::Fire : k == "crime" ? Trouble::Crime : Trouble::Medical);
+        }
         else if (!std::strcmp(a, "--roadmap")) roadMap = true;
         else if (!std::strcmp(a, "--ui") && i + 1 < argc) forcedUi = argv[++i];
         else if (!std::strcmp(a, "--text-size") && i + 1 < argc) forcedText = std::atoi(argv[++i]);
@@ -205,7 +214,7 @@ int main(int argc, char** argv) {
     std::printf("GL       : %s\n", reinterpret_cast<const char*>(gl::GetString(gl::VERSION)));
 
     Shader groundShader, waterShader;
-    Shader depthShader, skyShader, beamShader;
+    Shader depthShader, skyShader, beamShader, particleShader;
     ShadowMap shadows;
     ShadowMap topDown;      // looking straight down, for sky occlusion
     WeatherSystem weather(uint32_t(terrainSettings.seed) ^ 0x5A17u);
@@ -222,12 +231,15 @@ int main(int argc, char** argv) {
     }
     Precipitation precipitation;
     LightMap gridLight;
+    Particles particles;
+    SceneCopy sceneCopy;
     if (!groundShader.build("vertex-color-lit", shaders::kVertexColorLitVS,
                             shaders::kVertexColorLitFS, error) ||
         !depthShader.build("shadow-depth", shaders::kShadowDepthVS,
                            shaders::kShadowDepthFS, error) ||
         !waterShader.build("water", shaders::kWaterVS, shaders::kWaterFS, error) ||
         !skyShader.build("sky", shaders::kSkyVS, shaders::kSkyFS, error) ||
+        !particleShader.build("particles", shaders::kParticleVS, shaders::kParticleFS, error) ||
         !beamShader.build("beams", shaders::kVertexColorLitVS, shaders::kBeamFS, error)) {
         std::fprintf(stderr, "shader build failed:\n%s\n", error.c_str());
         return 2;
@@ -530,6 +542,15 @@ int main(int argc, char** argv) {
                     "alerts raised: %zu\n", city.shoppingWanted, city.shoppingDone,
                     city.budget.inResidential, city.budget.inCommercial, city.budget.inIndustrial,
                     city.budget.inSales, city.upkeepPerDay, sim.alerts().size());
+        const CityOpinion& mood = sim.opinion();
+        std::printf("rating  : %.2f of 5 |", double(mood.stars()));
+        for (int t = 0; t < kTopics; ++t)
+            std::printf(" %s %.0f%%", opinions::name(Topic(t)), double(mood.score[t] * 100.0f));
+        const char* kinds[] = {"crimes", "fires", "ill"};
+        std::printf("\ncalls   :");
+        for (int k = 0; k < 3; ++k)
+            std::printf(" %s %d answered, %d missed.", kinds[k], sim.emergencies().answered(Trouble(k)), sim.emergencies().missed(Trouble(k)));
+        std::printf("\n");
         for (const CityAlert& a : sim.alerts())
             std::printf("  day %6.1f  [%d] %s - %s\n", a.atDay, a.severity,
                         a.title.c_str(), a.detail.c_str());
@@ -579,6 +600,32 @@ int main(int argc, char** argv) {
             break;
         }
     };
+
+    agents.setEmergencies(&sim.emergencies());
+    for (const Trouble kind : forcedTrouble) {
+        // The nearest building to the camera that something can happen to.
+        const BuildingInstance* best = nullptr;
+        float nearest = 1.0e9f;
+        for (const BuildingInstance& b : registry.buildings()) {
+            if (!b.def || b.occupants + b.staffedJobs <= 0 || b.onFire) continue;
+            bool busy = false;
+            for (const Incident& i : sim.emergencies().incidents()) busy = busy || i.building == b.id;
+            const float d = (b.worldCentre - camera.focus()).length();
+            if (!busy && d < nearest) { nearest = d; best = &b; }
+        }
+        if (best && sim.emergencies().begin(kind, registry, best->id))
+            std::printf("incident : %s at %d %d\n", best->def->id.c_str(), int(best->worldCentre.x), int(best->worldCentre.z));
+    }
+
+    if (settleSeconds > 0.0f) {
+        agents.setShops(registry);
+        agents.setHomes(registry);
+        for (float t = 0.0f; t < settleSeconds; t += 0.05f) {
+            sim.update(*grid, roads, registry, city, 0.05f, 1.0f);
+            agents.update(*grid, roads, 0.05f);
+        }
+        registry.refresh(*grid);
+    }
 
     InputState input;
     double previous = platform->now();
@@ -649,7 +696,7 @@ int main(int argc, char** argv) {
 
         if (layers & 0x20) {
             static double shopsAt = -1.0;
-            if (city.elapsedDays - shopsAt > 1.0) { shopsAt = city.elapsedDays; agents.setShops(registry); }
+            if (city.elapsedDays - shopsAt > 1.0) { shopsAt = city.elapsedDays; agents.setShops(registry); agents.setHomes(registry); }
             agents.update(*grid, roads, std::min(dt, 0.1f) * std::min(gameSpeed, 3.0f));
         }
 
@@ -685,7 +732,7 @@ int main(int argc, char** argv) {
         // Night is kept bright enough to build by.
         lit.skyColor    = lerp(palette::hex("5E79B0") * 0.115f, daySky, now.day);
         lit.groundColor = lerp(palette::hex("2A3040") * 0.06f, light.groundColor, now.day);
-        lit.exposure    = lerpf(1.25f, light.exposure, now.day);
+        lit.exposure    = lerpf(1.25f, light.exposure, now.day) + 0.45f * now.glow * now.day;
         lit.fogDensity  = light.fogDensity * 0.22f + weather.fogBoost() * 0.5f;
 
         // The grid's own light is redrawn a couple of times a second at most.
@@ -734,29 +781,37 @@ int main(int argc, char** argv) {
         gl::ClearColor(lit.fogColor.r, lit.fogColor.g, lit.fogColor.b, 1.0f);
         gl::Clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
 
-        // The sky, behind everything.
-        gl::Disable(gl::DEPTH_TEST);
-        gl::Disable(gl::BLEND);
-        gl::Disable(gl::CULL_FACE);
-        skyShader.bind();
-        applyLighting(skyShader, lit, camera);
-        skyShader.set("uInverse", camera.viewProjection().inverted());
-        gl::BindVertexArray(skyVao);
-        gl::DrawArrays(gl::TRIANGLES, 0, 3);
-        gl::BindVertexArray(0);
-        gl::Enable(gl::CULL_FACE);
-        gl::Enable(gl::DEPTH_TEST);
+        auto drawSkyAndWorld = [&] {
+            // The sky, behind everything.
+            gl::Disable(gl::DEPTH_TEST);
+            gl::Disable(gl::BLEND);
+            gl::Disable(gl::CULL_FACE);
+            skyShader.bind();
+            applyLighting(skyShader, lit, camera);
+            skyShader.set("uInverse", camera.viewProjection().inverted());
+            gl::BindVertexArray(skyVao);
+            gl::DrawArrays(gl::TRIANGLES, 0, 3);
+            gl::BindVertexArray(0);
+            gl::Enable(gl::CULL_FACE);
+            gl::Enable(gl::DEPTH_TEST);
 
-        // Opaque ground first, so the blended water has something to sit on.
-        gl::Disable(gl::BLEND);
-        gl::DepthMask(gl::TRUE_);
-        groundShader.bind();
-        applyLighting(groundShader, lit, camera);
-        // Heavy cloud means no hard shadows, because there is no hard sun.
-        applyShadows(groundShader, shadows, 1.0f * weather.sunFactor());
-        applySkyOcclusion(groundShader, topDown);
-        gridLight.apply(groundShader, now.homes, now.work);
-        drawSolidWorld();
+            // Opaque ground first, so the blended water has something to sit on.
+            gl::Disable(gl::BLEND);
+            gl::DepthMask(gl::TRUE_);
+            groundShader.bind();
+            applyLighting(groundShader, lit, camera);
+            // Heavy cloud means no hard shadows, because there is no hard sun.
+            applyShadows(groundShader, shadows, 1.0f * weather.sunFactor());
+            applySkyOcclusion(groundShader, topDown);
+            gridLight.apply(groundShader, now.homes, now.work);
+            drawSolidWorld();
+        };
+        const bool water = (layers & 0x10) && terrainView.hasWater();
+        if (water && sceneCopy.begin(w, h)) {
+            drawSkyAndWorld();
+            sceneCopy.end(w, h);
+        }
+        drawSkyAndWorld();
 
         // Headlamps on the road.
         if ((layers & 0x20) && now.day < 0.6f) {
@@ -772,7 +827,7 @@ int main(int argc, char** argv) {
             gl::Disable(gl::BLEND);
         }
 
-        if ((layers & 0x10) && terrainView.hasWater()) {
+        if (water) {
             gl::Enable(gl::BLEND);
             gl::BlendFunc(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
             // Water still tests depth but does not write it, so overlapping
@@ -783,6 +838,9 @@ int main(int argc, char** argv) {
             applyShadows(waterShader, shadows, 1.0f * weather.sunFactor());
             gridLight.apply(waterShader, now.homes, now.work);
             waterShader.set("uTime", float(current));
+            waterShader.set("uFar", camera.farPlane());
+            waterShader.set("uWind", Vec2{sky.wind.x, sky.wind.z});
+            sceneCopy.apply(waterShader);
             terrainView.drawWater();
             gl::DepthMask(gl::TRUE_);
             gl::Disable(gl::BLEND);
@@ -800,6 +858,60 @@ int main(int argc, char** argv) {
                 applyShadows(groundShader, shadows, 0.0f);
                 groundShader.set("uTint", Vec4{1.0f, 1.0f, 1.0f, precipitation.opacity()});
                 precipitation.draw();
+                gl::DepthMask(gl::TRUE_);
+                gl::Disable(gl::BLEND);
+            }
+        }
+
+        // --- fire, smoke and flashing lights ---
+        if (layers & 0x20) {
+            const float t = float(city.elapsedDays * double(CitySimulation::kSecondsPerDay));
+            particles.begin(camera, t);
+            const Vec3 look = camera.focus();
+            for (const BuildingInstance& b : registry.buildings()) {
+                if (!b.def || !b.isComplete()) continue;
+                const float a = float(b.rotation) * 90.0f * kDeg2Rad;
+                const Vec3 fx{std::cos(a), 0.0f, -std::sin(a)}, fz{std::sin(a), 0.0f, std::cos(a)};
+                if (b.onFire) {
+                    const float h = float(std::max(1, b.def->floors)) * 1.05f + 0.35f;
+                    particles.fire(b.worldCentre, float(b.sizeX()) * 0.92f, float(b.sizeZ()) * 0.92f, h, b.fireIntensity, b.id);
+                    particles.smoke(b.worldCentre + Vec3{0.0f, h, 0.0f}, 0.4f + b.fireIntensity, 5.0f, 1.0f, b.id);
+                }
+                // Coal stations smoke while they are running.
+                if (b.def->id == "power_coal" && b.staffedJobs > 0 && (b.worldCentre - look).length() < 120.0f)
+                    for (float side : {-0.3f, 0.3f})
+                        particles.smoke(b.worldCentre + fx * (side * float(b.def->sizeX)) + fz * (-0.34f * float(b.def->sizeZ)) +
+                                        Vec3{0.0f, 4.3f, 0.0f}, 0.25f, 3.6f, 0.35f, b.id + int(side * 10.0f));
+            }
+            for (const Responder& r : sim.emergencies().responders()) {
+                if (r.state == Responder::State::Returning) continue;
+                // Blue lights, one side then the other.
+                const bool left = std::fmod(t * 2.6f + float(r.incident), 1.0f) < 0.5f;
+                const float h = r.heading * kDeg2Rad;
+                const Vec3 side = Vec3{std::cos(h), 0.0f, -std::sin(h)} * (left ? -0.1f : 0.1f);
+                const float roof = r.kind == Trouble::Crime ? 0.42f : 0.62f;
+                particles.sprite(r.position + side + Vec3{0.0f, roof, 0.0f}, 0.16f, Color{0.35f, 0.55f, 1.0f, 1.0f}, 1.0f, -1.0f);
+                particles.sprite(r.position + side + Vec3{0.0f, roof, 0.0f}, 0.75f, Color{0.15f, 0.32f, 1.0f, 0.35f + 0.3f * (1.0f - lit.sky.day)}, 1.0f, -1.0f);
+                if (r.kind != Trouble::Fire || r.state != Responder::State::Working) continue;
+                for (const Incident& i : sim.emergencies().incidents()) {
+                    if (i.id != r.incident) continue;
+                    const BuildingInstance& b = registry.buildings()[size_t(i.building)];
+                    if (!b.def) continue;
+                    const Vec3 road{float(i.road.x) + 0.5f, i.door.y, float(i.road.z) + 0.5f};
+                    Vec3 in{i.door.x - road.x, 0.0f, i.door.z - road.z};
+                    particles.spray(road + in.normalised() * 0.42f + Vec3{-in.z * 0.2f, 0.24f, in.x * 0.2f},
+                                    b.worldCentre + Vec3{0.0f, float(std::max(1, b.def->floors)) * 0.8f, 0.0f}, r.station);
+                }
+            }
+            if (!particles.empty()) {
+                gl::Enable(gl::BLEND);
+                gl::BlendFunc(gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
+                gl::DepthMask(gl::FALSE_);
+                gl::Disable(gl::CULL_FACE);
+                particleShader.bind();
+                applyLighting(particleShader, lit, camera);
+                particles.draw();
+                gl::Enable(gl::CULL_FACE);
                 gl::DepthMask(gl::TRUE_);
                 gl::Disable(gl::BLEND);
             }
@@ -828,9 +940,45 @@ int main(int argc, char** argv) {
                 if (input.pressed(Key::LeftBracket))  pickFrom(hud.category(), -1);
                 if (input.pressed(Key::RightBracket)) pickFrom(hud.category(), 1);
             }
+            auto meet = [&](int index) {
+                const AgentManager::Person p = agents.person(index);
+                if (!p.valid) return;
+                Hud::Citizen c;
+                c.name = opinions::personName(p.seed);
+                c.job = p.job;
+                c.home = p.home;
+                const auto& all = registry.buildings();
+                if (p.home >= 0 && size_t(p.home) < all.size() && all[size_t(p.home)].def) {
+                    const Opinion o = sim.opinionOf(all[size_t(p.home)], city);
+                    // Neighbours do not all care about the same thing.
+                    Topic about = o.worst;
+                    const int other = int(p.seed % uint32_t(kTopics));
+                    if (o.score[other] < opinions::kComplainAt) about = Topic(other);
+                    c.stars = o.stars();
+                    c.worst = about;
+                    c.says = o.score[int(about)] < opinions::kComplainAt ? opinions::complaint(about, p.seed) : opinions::praise(p.seed);
+                    c.job += ", lives in a " + all[size_t(p.home)].def->displayName;
+                } else { c.stars = 1.0f; c.says = "I haven't got anywhere to live."; }
+                hud.meet(std::move(c));
+            };
             // With nothing in hand, a click asks about whatever is there.
             if (!placement.tool() && input.pressed(MouseButton::Left) && !hud.pointerOverUi()) {
-                const picking::Hit hit = picking::pickTerrain(camera, *grid, input.mouseX, input.mouseY, w, h);
+                // People first: they are small, so give them some room.
+                int who = -1;
+                float closest = 16.0f * float(h) / 900.0f;
+                const Mat4 vp = camera.viewProjection();
+                for (int i = 0; i < agents.personCount() && camera.distance() < 60.0f; ++i) {
+                    const AgentManager::Person p = agents.person(i);
+                    if (!p.valid) continue;
+                    const Vec4 c = vp * Vec4{p.at + Vec3{0.0f, 0.17f, 0.0f}, 1.0f};
+                    if (c.w <= 0.1f) continue;
+                    const float dx = (c.x / c.w * 0.5f + 0.5f) * float(w) - float(input.mouseX);
+                    const float dy = (0.5f - c.y / c.w * 0.5f) * float(h) - float(input.mouseY);
+                    const float d = std::sqrt(dx * dx + dy * dy);
+                    if (d < closest) { closest = d; who = i; }
+                }
+                if (who >= 0) meet(who);
+                const picking::Hit hit = who >= 0 ? picking::Hit{} : picking::pickTerrain(camera, *grid, input.mouseX, input.mouseY, w, h);
                 const BuildingInstance* b = hit.valid ? registry.at(hit.tile) : nullptr;
                 if (b) hud.inspect(b->id);
                 else if (hud.window() == Hud::Window::Building) hud.openWindow(Hud::Window::None);
@@ -867,6 +1015,10 @@ int main(int argc, char** argv) {
 
             if (!forcedUi.empty()) {
                 if (forcedUi == "budget")   hud.openWindow(Hud::Window::Budget);
+                if (forcedUi == "people")   hud.openWindow(Hud::Window::People);
+                if (forcedUi == "home")
+                    for (const BuildingInstance& b : registry.buildings())
+                        if (b.def && b.occupants > 0) { hud.inspect(b.id); break; }
                 if (forcedUi == "settings") hud.openWindow(Hud::Window::Settings);
                 if (forcedUi == "shop")
                     for (const BuildingInstance& b : registry.buildings())
@@ -875,17 +1027,28 @@ int main(int argc, char** argv) {
                     if (forcedUi == Hud::shortcutFor(i)) hud.openCategory(Hud::categoryAt(i));
                 forcedUi.clear();
             }
-            // Mark whatever has no electricity, nearest the camera's focus first.
+            // Pins: emergencies first, then homes with something to say, then
+            // anything without electricity.
             {
                 std::vector<Hud::Pin> pins;
                 const Mat4 vp = camera.viewProjection();
-                for (const BuildingInstance& b : registry.buildings()) {
-                    if (!b.def || b.hasPower || b.def->powerDemand <= 0.01f || !b.isComplete()) continue;
-                    const Vec4 c = vp * Vec4{b.worldCentre + Vec3{0.0f, float(b.def->floors) * 1.05f + 1.2f, 0.0f}, 1.0f};
-                    if (c.w <= 0.1f || pins.size() >= 80) continue;
-                    pins.push_back({(c.x / c.w * 0.5f + 0.5f) * float(w), (0.5f - c.y / c.w * 0.5f) * float(h),
-                                    BuildCategory::Power, "FFC53D"});
-                }
+                auto pin = [&](const BuildingInstance& b, Hud::PinKind kind) {
+                    const float top = float(std::max(1, b.def->floors)) * 1.05f + 1.0f;
+                    const Vec4 c = vp * Vec4{b.worldCentre + Vec3{0.0f, top, 0.0f}, 1.0f};
+                    if (c.w <= 0.1f || pins.size() >= 90) return;
+                    pins.push_back({(c.x / c.w * 0.5f + 0.5f) * float(w), (0.5f - c.y / c.w * 0.5f) * float(h), kind});
+                };
+                const auto& all = registry.buildings();
+                for (const BuildingInstance& b : all)
+                    if (b.def && !b.hasPower && b.def->powerDemand > 0.01f && b.isComplete()) pin(b, Hud::PinKind::Power);
+                const CityOpinion& mood = sim.opinion();
+                for (int t = 1; t < kTopics; ++t)
+                    if (mood.unhappy[t] > 0.05f && mood.home[t] >= 0 && all[size_t(mood.home[t])].def)
+                        pin(all[size_t(mood.home[t])], Hud::PinKind::Complaint);
+                for (const Incident& i : sim.emergencies().incidents())
+                    if (all[size_t(i.building)].def)
+                        pin(all[size_t(i.building)], i.kind == Trouble::Fire ? Hud::PinKind::Fire
+                            : i.kind == Trouble::Crime ? Hud::PinKind::Crime : Hud::PinKind::Medical);
                 hud.setPins(std::move(pins));
             }
             hud.setStatusLine(placement.statusLine());
@@ -898,6 +1061,7 @@ int main(int argc, char** argv) {
             if (act.speed >= 0.0f) gameSpeed = act.speed;
             if (act.settingsChanged) hud.settings().save(kSettingsFile);
             if (act.quit) break;
+            if (act.goTo) { camera.setFocus(act.place); if (camera.distance() > 26.0f) camera.setDistance(26.0f); }
             ui.end();
         }
 

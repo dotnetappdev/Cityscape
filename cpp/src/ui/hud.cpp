@@ -140,6 +140,27 @@ struct Hud::Frame {
         if (const Thumbnails::Rect* r = thumbs.find(id))
             ui.image(x * S, y * S, w * S, h * S, r->u0, r->v0, r->u1, r->v1, Color{1, 1, 1, alpha});
     }
+    // Five stars, filled to the nearest half.
+    void stars(float x, float cy, float r, float value) {
+        const Color gold = hud.settings_.highContrast ? palette::hex("FFD400") : palette::hex("D98E04");
+        auto star = [&](float cx, const Color& c, bool halfOnly) {
+            for (int k = 0; k < 5; ++k) {
+                const float a = -kPi * 0.5f + float(k) * kTwoPi / 5.0f, in = r * 0.45f;
+                const Vec2 tip{cx + std::cos(a) * r, cy + std::sin(a) * r};
+                const Vec2 l{cx + std::cos(a - kPi / 5) * in, cy + std::sin(a - kPi / 5) * in};
+                const Vec2 m{cx + std::cos(a + kPi / 5) * in, cy + std::sin(a + kPi / 5) * in};
+                if (halfOnly && (k == 1 || k == 2)) continue;
+                if (halfOnly && k == 0) { ui.triangle(tip.x * S, tip.y * S, l.x * S, l.y * S, cx * S, cy * S, c); continue; }
+                ui.triangle(tip.x * S, tip.y * S, l.x * S, l.y * S, m.x * S, m.y * S, c);
+                ui.triangle(cx * S, cy * S, l.x * S, l.y * S, m.x * S, m.y * S, c);
+            }
+        };
+        for (int i = 0; i < 5; ++i) {
+            const float cx = x + r + float(i) * r * 2.25f, part = value - float(i);
+            star(cx, t.track, false);
+            if (part >= 0.75f) star(cx, gold, false); else if (part >= 0.25f) star(cx, gold, true);
+        }
+    }
     void icon(BuildCategory c, float cx, float cy, float u, const Color& k);
 };
 
@@ -217,14 +238,20 @@ void Hud::drawBar(Frame& f) {
     f.text(mx + 12, y + 45, 13, net < 0 ? t.bad : t.good, (net < 0 ? "Down " : "Up ") + money(std::abs(net)) + " an hour");
     f.text(mx + 150, y + 23, 18, t.ink, number(f.city.population));
     f.text(mx + 150, y + 45, 13, t.dim, "people");
-    // A face, with the figure beside it, so mood never relies on colour.
+    // A face, with the rating beside it, so mood never relies on colour. It
+    // opens what people think.
+    bool faceHot = false;
+    if (f.control(mx + 216, y + 6, 78, bh - 12, 8, true, faceHot))
+        window_ = window_ == Window::People ? Window::None : Window::People;
+    if (faceHot || window_ == Window::People) f.box(mx + 216, y + 6, 78, bh - 12, 8, t.edge);
     const float hx = mx + 236, hy = y + 33, mood = f.city.happiness;
     f.box(hx - 14, hy - 14, 28, 28, 14, mood > 0.6f ? t.good : mood > 0.4f ? palette::hex("C98A12") : t.bad);
     for (float e : {-5.0f, 5.0f}) f.box(hx + e - 1.8f, hy - 6, 3.6f, 3.6f, 1.8f, t.panel);
     const float bend = (mood - 0.45f) * 14.0f;
     f.line(hx - 6, hy + 5 - bend * 0.35f, hx, hy + 5 + bend * 0.35f, 2, t.panel);
     f.line(hx, hy + 5 + bend * 0.35f, hx + 6, hy + 5 - bend * 0.35f, 2, t.panel);
-    f.text(hx + 19, hy, 14, t.ink, percent(mood));
+    { char s[8]; std::snprintf(s, sizeof s, "%.1f", double(1.0f + 4.0f * mood));
+      f.text(hx + 19, hy - 7, 15, t.ink, s); f.text(hx + 19, hy + 10, 10.5f, t.dim, "of 5"); }
     if (f.button(W - 36, y + 17, 30, 32, "", window_ == Window::Settings))
         window_ = window_ == Window::Settings ? Window::None : Window::Settings;
     for (float d : {-6.0f, 0.0f, 6.0f}) f.box(W - 28, y + 32 + d, 14, 2.4f, 1.2f, window_ == Window::Settings ? t.onAccent : t.ink);
@@ -440,7 +467,8 @@ void Hud::drawBuilding(Frame& f) {
     if (!b) { window_ = Window::None; return; }
     const Theme& t = f.t;
     const int needs = 1 + (b->def->powerDemand > 0.01f) + (b->def->waterDemand > 0.01f) + (b->def->sewageOutput > 0.01f);
-    const float w = 320, h = 164.0f + float(needs) * 25.0f + (b->isShop() ? 74.0f : 0.0f) + 6.0f;
+    const bool lived = b->occupants > 0;
+    const float w = 320, h = 164.0f + (lived ? 76.0f : 0.0f) + float(needs) * 25.0f + (b->isShop() ? 74.0f : 0.0f) + 6.0f;
     const float x = f.W() - w - 14, y = 14;
     f.surface(x, y, w, h, 14);
     f.text(x + 16, y + 28, 18, t.ink, b->def->displayName);
@@ -456,6 +484,16 @@ void Hud::drawBuilding(Frame& f) {
     side("Condition", percent(b->condition));
     side("Running cost", money(b->def->upkeepPerDay));
     cy = y + 168;
+    if (lived) {
+        const Opinion o = f.sim.opinionOf(*b, f.city);
+        f.text(x + 16, cy, 15, t.accent, "Residents say");
+        f.stars(x + 200, cy, 9, o.stars());
+        const uint32_t who = uint32_t(b->id) * 131u;
+        f.text(x + 16, cy + 24, 13.5f, t.ink, "\"" + (o.score[int(o.worst)] < opinions::kComplainAt
+            ? opinions::complaint(o.worst, who) : opinions::praise(who)) + "\"");
+        f.text(x + 16, cy + 45, 12.5f, t.dim, opinions::personName(who));
+        cy += 76;
+    }
     if (b->isShop()) {
         f.text(x + 16, cy, 15, t.accent, "Trade"); cy += 24;
         auto trade = [&](const char* a, int people, int cash) {
@@ -471,6 +509,7 @@ void Hud::drawBuilding(Frame& f) {
         f.text(x + 16, cy, 14, t.dim, name);
         f.text(x + w - 16, cy, 14, has ? t.good : t.bad, has ? "Connected" : "Missing", TextAlign::Right); cy += 25;
     };
+    if (b->onFire) { f.text(x + w * 0.5f, y + 154, 14, t.bad, "On fire!", TextAlign::Centre); }
     service("Road", true, b->hasRoadAccess);
     service("Power", b->def->powerDemand > 0.01f, b->hasPower);
     service("Water", b->def->waterDemand > 0.01f, b->hasWater);
@@ -509,7 +548,7 @@ void Hud::drawAlerts(Frame& f) {
     const auto& all = f.sim.alerts();
     for (auto it = all.rbegin(); it != all.rend() && shown < 3; ++it) {
         if (f.city.elapsedDays - it->atDay > 5.0 || it->atDay <= dismissedBefore_) break;
-        const float w = std::min(330.0f, f.W() - 28), x = f.W() - w - 14;
+        const float w = std::min(std::max(330.0f, f.width(it->detail, 12.5f) + (it->hasPlace ? 150.0f : 96.0f)), f.W() - 28), x = f.W() - w - 14;
         f.surface(x, y, w, 56, 10);
         const bool bad = it->severity >= 2;
         f.box(x + 12, y + 15, 26, 26, 13, bad ? t.bad : t.good);
@@ -518,21 +557,109 @@ void Hud::drawAlerts(Frame& f) {
         for (size_t i = 1; i < title.size(); ++i) title[i] = char(std::tolower(title[i]));
         f.text(x + 50, y + 19, 14, t.ink, title);
         f.text(x + 50, y + 39, 12.5f, t.dim, it->detail);
+        if (it->hasPlace && f.button(x + w - 88, y + 13, 48, 28, "Go", false, true, 13)) { f.out.goTo = true; f.out.place = it->place; }
         if (f.button(x + w - 36, y + 13, 28, 28, "X", false, true, 12)) dismissedBefore_ = f.city.elapsedDays;
         y += 62; ++shown;
     }
 }
 
-// A pin over every building that has lost its supply.
+// Pins over whatever needs the mayor's attention. Shape as well as colour says
+// which kind of trouble it is.
 void Hud::drawPins(Frame& f) {
     for (const Pin& p : pins_) {
         const float x = p.x / f.S, y = p.y / f.S;
-        if (x < 0 || x > f.W() || y < 0 || y > f.barTop - 8) continue;
-        const Color c = palette::hex(p.colour);
-        f.line(x, y + 8, x, y + 22, 2.0f, c);
-        f.box(x - 13, y - 14, 26, 26, 13, c);
-        f.box(x - 11.5f, y - 12.5f, 23, 23, 11.5f, palette::hex("1B1F24"));
-        f.icon(p.icon, x, y - 1, 0.85f, c);
+        if (x < 0 || x > f.W() || y < 20 || y > f.H() - 90) continue;
+        static const char* colours[] = {"FFC53D", "FF6A3D", "6FA8FF", "FF8FA0", "FFFFFF"};
+        const Color c = palette::hex(colours[int(p.kind)]), back = palette::hex("1B1F24");
+        const bool urgent = p.kind != PinKind::Power && p.kind != PinKind::Complaint;
+        const float r = urgent ? 17.0f : 13.0f, cy = y - r + 11;
+        f.line(x, cy + r - 2, x, y + 24, 2.0f, c);
+        f.box(x - r, cy - r, r * 2, r * 2, r, c);
+        f.box(x - r + 1.8f, cy - r + 1.8f, r * 2 - 3.6f, r * 2 - 3.6f, r - 1.8f, back);
+        auto T = [&](float a, float b, float d, float e, float g, float h, const Color& k) {
+            f.ui.triangle((x + a) * f.S, (cy + b) * f.S, (x + d) * f.S, (cy + e) * f.S, (x + g) * f.S, (cy + h) * f.S, k); };
+        switch (p.kind) {
+            case PinKind::Power:   f.icon(BuildCategory::Power, x, cy, 0.95f, c); break;
+            case PinKind::Fire:    f.box(x - 6, cy - 3, 12, 12, 6, c); T(-6, 2, 1, -11, 6, 2, c); f.box(x - 2.5f, cy + 2, 5, 6, 2.5f, back); break;
+            case PinKind::Crime:   f.box(x - 6.5f, cy - 8, 13, 9, 1.5f, c); T(-6.5f, 0, 6.5f, 0, 0, 9, c); break;
+            case PinKind::Medical: f.box(x - 2.5f, cy - 8, 5, 16, 1, c); f.box(x - 8, cy - 2.5f, 16, 5, 1, c); break;
+            case PinKind::Complaint: f.text(x, cy + 0.5f, 17, c, "!", TextAlign::Centre); break;
+        }
+    }
+}
+
+void Hud::drawPeople(Frame& f) {
+    const Theme& t = f.t;
+    const CityOpinion& o = f.sim.opinion();
+    const float avail = f.barTop - 16, w = std::min(f.W() - 16, 620.0f), h = std::min(avail, 560.0f);
+    const float x = (f.W() - w) * 0.5f, y = std::max(8.0f, (avail - h) * 0.5f + 4);
+    f.surface(x, y, w, h, 14);
+    f.text(x + 22, y + 30, 21, t.ink, "What people think");
+    f.close(x + w - 46, y + 14);
+    char s[64];
+    f.stars(x + 22, y + 66, 11, o.stars());
+    std::snprintf(s, sizeof s, "%.1f of 5 from %s people", double(o.stars()), number(f.city.population).c_str());
+    f.text(x + 156, y + 66, 15, t.ink, s);
+
+    // Worst first: that is the list a mayor works down.
+    int order[kTopics];
+    for (int i = 0; i < kTopics; ++i) order[i] = i;
+    std::sort(order, order + kTopics, [&](int a, int b) {
+        return o.unhappy[a] != o.unhappy[b] ? o.unhappy[a] > o.unhappy[b] : o.score[a] < o.score[b]; });
+
+    // The three loudest complaints, in somebody's words, with a way to go there.
+    float cy = y + 92;
+    int said = 0;
+    for (int i = 0; i < kTopics && said < 3; ++i) {
+        const int k = order[i];
+        if (o.unhappy[k] < 0.01f || o.home[k] < 0) continue;
+        const uint32_t who = uint32_t(o.home[k]) * 31u + uint32_t(k);
+        f.box(x + 18, cy, w - 36, 48, 8, t.raised);
+        f.text(x + 30, cy + 16, 14.5f, t.ink, "\"" + opinions::complaint(Topic(k), who) + "\"");
+        f.text(x + 30, cy + 35, 12.5f, t.dim, opinions::personName(who) + ", with " + percent(o.unhappy[k]) + " of the city");
+        if (f.button(x + w - 100, cy + 8, 70, 32, "Show", false, true, 13)) {
+            const auto& all = f.registry.buildings();
+            if (size_t(o.home[k]) < all.size() && all[size_t(o.home[k])].def) {
+                f.out.goTo = true; f.out.place = all[size_t(o.home[k])].worldCentre;
+                inspect(o.home[k]);
+            }
+        }
+        cy += 54; ++said;
+    }
+    if (said == 0) { f.text(x + 22, cy + 14, 15, t.good, "Nobody is complaining. Well done, mayor."); cy += 34; }
+
+    // Everything, two columns.
+    const float left = y + h - cy - 14, step = std::min(40.0f, left / 6.0f), cw = (w - 56) * 0.5f;
+    for (int i = 0; i < kTopics; ++i) {
+        const int k = order[i];
+        const float ix = x + 22 + float(i / 6) * (cw + 14), iy = cy + 6 + float(i % 6) * step;
+        const float v = o.score[k];
+        const Color c = v > 0.65f ? t.good : v > opinions::kComplainAt ? palette::hex("C98A12") : t.bad;
+        f.text(ix, iy + 8, 13.5f, t.ink, opinions::name(Topic(k)));
+        f.text(ix + cw, iy + 8, 13.5f, v > opinions::kComplainAt ? t.ink : t.bad, percent(v), TextAlign::Right);
+        f.box(ix, iy + 19, cw, 6, 3, t.track);
+        f.box(ix, iy + 19, std::max(6.0f, cw * saturate(v)), 6, 3, c);
+    }
+}
+
+void Hud::drawPerson(Frame& f) {
+    const Theme& t = f.t;
+    const float w = 340, h = 206, x = f.W() - w - 14, y = 14;
+    f.surface(x, y, w, h, 14);
+    f.text(x + 16, y + 28, 18, t.ink, citizen_.name);
+    f.close(x + w - 44, y + 12);
+    f.text(x + 16, y + 52, 13.5f, t.dim, citizen_.job);
+    f.stars(x + 16, y + 80, 9, citizen_.stars);
+    char s[32]; std::snprintf(s, sizeof s, "%.1f of 5", double(citizen_.stars));
+    f.text(x + 128, y + 80, 14, t.ink, s);
+    f.box(x + 14, y + 100, w - 28, 44, 8, t.raised);
+    f.text(x + 26, y + 122, 14, t.ink, "\"" + citizen_.says + "\"");
+    if (f.button(x + 14, y + 156, w - 28, 36, "Show where they live", false, citizen_.home >= 0)) {
+        const auto& all = f.registry.buildings();
+        if (size_t(citizen_.home) < all.size() && all[size_t(citizen_.home)].def) {
+            f.out.goTo = true; f.out.place = all[size_t(citizen_.home)].worldCentre;
+            inspect(citizen_.home);
+        }
     }
 }
 
@@ -568,6 +695,8 @@ HudActions Hud::draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
     drawPins(f);
     drawBar(f);
     drawToolbox(f);
+    if (window_ == Window::People) drawPeople(f);
+    if (window_ == Window::Person) drawPerson(f);
     drawAlerts(f);
     if      (window_ == Window::Budget)   drawBudget(f);
     else if (window_ == Window::Settings) drawSettings(f);

@@ -66,7 +66,7 @@ void Precipitation::update(const Camera& camera, const WeatherState& weather, fl
     // Scaled with the box, so a drop keeps the same apparent size on screen
     // whether the camera is overhead or down in the street.
     const float scale      = radius_ / 18.0f;
-    const float halfWidth  = (snowing ? 0.05f  : 0.022f) * scale;
+    const float halfWidth  = (snowing ? 0.05f  : 0.0075f) * scale;
     const float halfLength = (snowing ? 0.05f  : 0.52f)  * scale;
 
     const Vec3 toCamera = (camera.eye() - centre).normalised();

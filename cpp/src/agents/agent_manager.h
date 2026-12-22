@@ -34,6 +34,13 @@ public:
     std::function<void(int32_t buildingId, const Vec3& at)> onPurchase;
     // Where people can go in and buy something. Refreshed as shops come and go.
     void setShops(const BuildingRegistry& registry);
+    // Where the people on the street live, so each speaks for a real home.
+    void setHomes(const BuildingRegistry& registry);
+    // Crews and their vehicles are drawn with the rest of the traffic.
+    void setEmergencies(const class Emergencies* e) { emergencies_ = e; }
+    struct Person { int32_t home = -1; uint32_t seed = 0; Vec3 at{}; const char* job = ""; bool valid = false; };
+    int  personCount() const { return int(agents_.size()); }
+    Person person(int index) const;
     int  shoppersInside() const { return inside_; }
     int  purchases() const { return purchases_; }
     void draw() const;
@@ -53,6 +60,7 @@ private:
     struct Agent {
         int   templateIndex = 0;
         bool  onFoot        = false;
+        int32_t homeId      = -1;
         Vec3  position{};
         float heading   = 0.0f;   // degrees, 0 faces +Z
         float speed     = 3.0f;
@@ -76,6 +84,9 @@ private:
     bool goShopping(const RoadNetwork& roads, Agent& agent);
     bool runErrand(const RoadNetwork& roads, Agent& agent, float dt);
     std::vector<Shop> shops_;
+    std::vector<int32_t> homes_;
+    const class Emergencies* emergencies_ = nullptr;
+    void addCrews(const RoadNetwork& roads);
     Template bagTemplate_;
     int inside_ = 0, purchases_ = 0;
     bool chooseRoute(const RoadNetwork& roads, Agent& agent, Rng& rng);

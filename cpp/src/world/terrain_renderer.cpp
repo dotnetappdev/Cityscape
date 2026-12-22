@@ -74,8 +74,8 @@ Color TerrainRenderer::terrainColor(TerrainType type, float variation) {
     Color base;
     float spread = 0.05f;
     switch (type) {
-        case TerrainType::DeepWater:    base = palette::hex("1C3B55"); spread = 0.03f; break;
-        case TerrainType::ShallowWater: base = palette::hex("2E6E7E"); spread = 0.03f; break;
+        case TerrainType::DeepWater:    base = palette::hex("4A4638"); spread = 0.05f; break;
+        case TerrainType::ShallowWater: base = palette::hex("6B6149"); spread = 0.05f; break;
         case TerrainType::Beach:        base = palette::hex("D8C89A"); spread = 0.04f; break;
         case TerrainType::Grass:        base = palette::hex("6E9B52"); spread = 0.07f; break;
         case TerrainType::Meadow:       base = palette::hex("87A94F"); spread = 0.07f; break;
@@ -191,7 +191,14 @@ void TerrainRenderer::buildChunk(const WorldGrid& grid, int cx, int cz, Chunk& c
                 if (grid.inBounds(x + dx, z + dz) && grid.at(x + dx, z + dz).isWater()) {
                     sum += grid.getWaterLevel(x + dx, z + dz); ++n;
                 }
-        return n > 0 ? sum / float(n) : 0.0f;
+        if (n > 0) return sum / float(n);
+        // Past the bank: the level of the nearest water there is.
+        for (int dz = -2; dz <= 1; ++dz)
+            for (int dx = -2; dx <= 1; ++dx)
+                if (grid.inBounds(x + dx, z + dz) && grid.at(x + dx, z + dz).isWater()) {
+                    sum += grid.getWaterLevel(x + dx, z + dz); ++n;
+                }
+        return n > 0 ? sum / float(n) : WorldGrid::kSeaLevel;
     };
     auto cornerDepth = [&](int x, int z) {
         return saturate((cornerWater(x, z) - grid.getCorner(x, z)) / 2.2f);
@@ -251,8 +258,13 @@ void TerrainRenderer::buildChunk(const WorldGrid& grid, int cx, int cz, Chunk& c
 
             scatterScenery(grid, x, z, tile);
 
-            if (tile.isWater()) {
-                
+            // The sheet runs one tile past the last wet one and slides under the
+            // bank, so the shore follows the ground and not the tile grid.
+            bool wet = tile.isWater();
+            for (int dz = -1; dz <= 1 && !wet; ++dz)
+                for (int dx = -1; dx <= 1 && !wet; ++dx)
+                    wet = grid.inBounds(x + dx, z + dz) && grid.at(x + dx, z + dz).isWater();
+            if (wet) {
                 // Alpha carries depth for the water shader to tint with.
 
                 const Vec3 w00{float(x),     cornerWater(x, z), float(z)};

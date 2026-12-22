@@ -1,4 +1,5 @@
 #include "agents/agent_manager.h"
+#include "sim/emergencies.h"
 #include "world/gridmath.h"
 
 #include <algorithm>
@@ -108,6 +109,63 @@ void AgentManager::setShops(const BuildingRegistry& registry) {
     }
 }
 
+void AgentManager::setHomes(const BuildingRegistry& registry) {
+    homes_.clear();
+    for (const BuildingInstance& b : registry.buildings())
+        if (b.def && b.occupants > 0) homes_.push_back(b.id);
+    if (homes_.empty()) return;
+    for (size_t i = 0; i < agents_.size(); ++i) {
+        Agent& a = agents_[i];
+        if (!a.onFoot || std::find(homes_.begin(), homes_.end(), a.homeId) != homes_.end()) continue;
+        a.homeId = homes_[size_t(rng_.range(0, int(homes_.size())))];
+    }
+}
+
+AgentManager::Person AgentManager::person(int index) const {
+    Person p;
+    if (index < 0 || index >= int(agents_.size())) return p;
+    const Agent& a = agents_[size_t(index)];
+    if (!a.onFoot || a.path.empty() || a.errand == Agent::Errand::Inside) return p;
+    static const char* jobs[] = {"Resident", "Builder", "Farmer", "Child", "Police officer", "Firefighter", "Nurse", "Out shopping", "Student"};
+    p.job = jobs[std::clamp((a.templateIndex - firstPedestrianTemplate_) / 3, 0, 8)];
+    p.home = a.homeId;
+    p.seed = uint32_t(index) * 7919u + 101u;
+    p.at = a.position;
+    p.valid = true;
+    return p;
+}
+
+void AgentManager::addCrews(const RoadNetwork& roads) {
+    if (!emergencies_) return;
+    for (const Responder& r : emergencies_->responders()) {
+        const VehicleKind kind = r.kind == Trouble::Crime ? VehicleKind::PoliceCar
+                               : r.kind == Trouble::Fire  ? VehicleKind::FireEngine : VehicleKind::Ambulance;
+        Agent lamp;
+        lamp.position = r.position; lamp.heading = r.heading; lamp.templateIndex = int(kind) * 3;
+        appendTransformed(templates_[size_t(int(kind) * 3)],
+                          Mat4::translation(r.position) * Mat4::rotationY(r.heading * kDeg2Rad));
+        addBeam(roads, lamp);
+        if (r.state != Responder::State::Working) continue;
+        const Incident* call = nullptr;
+        for (const Incident& i : emergencies_->incidents()) if (i.id == r.incident) call = &i;
+        if (!call) continue;
+        // Two of them, between the kerb and the door, facing the trouble.
+        const CitizenRole role = r.kind == Trouble::Crime ? CitizenRole::Officer
+                               : r.kind == Trouble::Fire  ? CitizenRole::Firefighter : CitizenRole::Medic;
+        const Vec3 road{float(call->road.x) + 0.5f, 0.0f, float(call->road.z) + 0.5f};
+        Vec3 in{call->door.x - road.x, 0.0f, call->door.z - road.z};
+        in = in.normalised();
+        const Vec3 side{in.z, 0.0f, -in.x};
+        for (int k = 0; k < 2; ++k) {
+            Vec3 p = road + in * (r.kind == Trouble::Fire ? 0.36f : 0.46f) + side * (k == 0 ? -0.24f : 0.2f);
+            p.y = roads.surfaceYAt(p.x, p.z) + std::fabs(std::sin(clock_ * 3.0f + float(k))) * 0.008f;
+            const float facing = std::atan2(in.x, in.z) * kRad2Deg + (k == 0 ? 14.0f : -12.0f);
+            appendTransformed(templates_[size_t(firstPedestrianTemplate_ + int(role) * 3 + k)],
+                              Mat4::translation(p) * Mat4::rotationY(facing * kDeg2Rad));
+        }
+    }
+}
+
 bool AgentManager::goShopping(const RoadNetwork& roads, Agent& agent) {
     if (shops_.empty()) return false;
     const Coord from = agent.path.empty()
@@ -207,10 +265,9 @@ void AgentManager::setPopulation(int vehicles, int pedestrians) {
         // Service vehicles and buses are rarer than ordinary traffic.
         const float roll = rng_.nextFloat();
         VehicleKind kind = VehicleKind::Car;
-        if      (roll > 0.96f) kind = VehicleKind::FireEngine;
-        else if (roll > 0.93f) kind = VehicleKind::Ambulance;
-        else if (roll > 0.89f) kind = VehicleKind::PoliceCar;
-        else if (roll > 0.85f) kind = VehicleKind::Bus;
+        // Police on patrol; engines and ambulances only come out to calls.
+        if      (roll > 0.97f) kind = VehicleKind::PoliceCar;
+        else if (roll > 0.90f) kind = VehicleKind::Bus;
         else if (roll > 0.78f) kind = VehicleKind::Truck;
         else if (roll > 0.70f) kind = VehicleKind::Taxi;
         else if (roll > 0.60f) kind = VehicleKind::Van;
@@ -350,6 +407,7 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
         if (agent.bag > 0.0f) appendTransformed(bagTemplate_, transform);
     }
 
+    addCrews(roads);
     mesh_.upload(vertices_, indices_, true);
     beams_.upload(beamVertices_, beamIndices_, true);
     refreshTimer_ += dt;

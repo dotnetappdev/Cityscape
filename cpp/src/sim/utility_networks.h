@@ -48,7 +48,7 @@ public:
         sunlight_ = sunlight; use_ = useOfPower; lampLoad_ = lampLoad;
     }
     // Panels charge batteries, which give this much back after dark.
-    static float solarOutput(float sunlight) { return 0.3f + 0.7f * sunlight; }
+    static float solarOutput(float sunlight) { return 0.45f + 0.55f * sunlight; }
     float solarNow() const { return solarOutput(sunlight_); }
     // Whether the lamps on this road tile are on, given a share of the demand
     // being met. Blocks go out together, the way a feeder trips.

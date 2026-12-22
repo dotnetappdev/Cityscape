@@ -62,6 +62,8 @@ struct CityState {
     int employed   = 0;
     int homeless   = 0;
     float happiness = 0.72f;   // 0-1
+    // How often lately a call to the police, fire or ambulance went unmet, 0-1.
+    float unanswered[3] = {};
 
     // ---- networks ----
     // Share of the buildings that need each service and have it. This is the

@@ -286,7 +286,7 @@ void garden(MeshBuilder& mb, const Vec3& foot, float doorX, Rng& rng) {
         const Vec3 t{foot.x * 0.4f * rng.sign(), 0.0f, -foot.z * 0.4f};
         mb.addCylinder(t, 0.03f, 0.025f, 0.35f, 6, palette::hex("5A4632"), false);
         mb.pushSurface(surfaces::Foliage);
-        mb.addFacetedSphere(t + Vec3{0.0f, 0.5f, 0.0f}, {0.24f, 0.28f, 0.24f}, 5, 8, hedge, 0.12f, &rng);
+        mb.pushSurface(surfaces::Leaves); mb.addFacetedSphere(t + Vec3{0.0f, 0.5f, 0.0f}, {0.24f, 0.28f, 0.24f}, 5, 8, hedge, 0.12f, &rng); mb.popSurface();
         mb.popSurface();
     }
 }
@@ -945,7 +945,7 @@ void powerPlant(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     for (int i = 0; i < 2; ++i) {
         const float x = (i == 0 ? -1.0f : 1.0f) * foot.x * 0.3f;
         const float z = -foot.z * 0.34f;
-        const float stackH = rng.range(3.4f, 4.6f);
+        const float stackH = 4.2f;       // smoke is drawn from here
         mb.addCylinder({x, 0.0f, z}, 0.3f, 0.22f, stackH, 10, palette::Concrete, false);
         for (int b = 1; b <= 3; ++b)
             mb.addCylinder({x, stackH * float(b) / 4.0f, z}, 0.26f, 0.26f, 0.22f, 10,
@@ -1597,8 +1597,8 @@ void park(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
         const Color leaf = palette::jitter(palette::LeafSummer, rng, 0.08f);
 
         mb.addCylinder(p, 0.08f * s, 0.06f * s, 0.9f * s, 5, palette::TrunkBrown, false);
-        mb.addFacetedSphere(p + Vec3{0.0f, 1.15f * s, 0.0f}, Vec3{0.55f * s}, 3, 6,
-                            leaf, 0.04f, &rng);
+        mb.pushSurface(surfaces::Leaves); mb.addFacetedSphere(p + Vec3{0.0f, 1.15f * s, 0.0f}, Vec3{0.55f * s}, 3, 6,
+                            leaf, 0.04f, &rng); mb.popSurface();
     }
 
     for (int i = 0; i < 2; ++i) {

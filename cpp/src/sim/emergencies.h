@@ -1,0 +1,82 @@
+// ---------------------------------------------------------------------------
+//  Fires, crimes and people taken ill, and the crews who go to them.
+//
+//  A call goes to the nearest station that has power, staff and a vehicle in.
+//  The vehicle drives there by road, so a station on the far side of a river
+//  with no bridge is no help, and how long it takes is decided by the streets
+//  the player laid. Works without any graphics; the renderer only reads it.
+// ---------------------------------------------------------------------------
+#pragma once
+
+#include "agents/pathfinder.h"
+#include "buildings/building_registry.h"
+#include "buildings/road_network.h"
+#include "math/rng.h"
+#include "sim/city_state.h"
+#include "sim/coverage_fields.h"
+
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace cityscape {
+
+enum class Trouble : uint8_t { Crime = 0, Fire, Medical, Count };
+
+struct Incident {
+    int     id = 0;
+    Trouble kind = Trouble::Fire;
+    int32_t building = -1;
+    Coord   road{};
+    Vec3    door{};
+    float   age = 0.0f;          // hours since the call
+    float   work = 0.0f;         // hours of attention still needed; unused for fires
+    int     sent = 0, onScene = 0;
+    float   nextTry = 0.0f;
+    bool    over = false;
+};
+
+struct Responder {
+    enum class State : uint8_t { Going, Working, Returning };
+    Trouble kind = Trouble::Fire;
+    int32_t station = -1;
+    int     incident = 0;
+    State   state = State::Going;
+    std::vector<Coord> path;
+    float   along = 0.0f;        // tiles travelled down the path
+    Vec3    position{};
+    float   heading = 0.0f;
+};
+
+class Emergencies {
+public:
+    void initialise(const WorldGrid& grid, int32_t seed);
+    void update(WorldGrid& grid, const RoadNetwork& roads, BuildingRegistry& buildings,
+                const CoverageFields& fields, CityState& city, float hours);
+
+    // Starts one by hand. Returns false if there is nowhere for it to happen.
+    bool begin(Trouble kind, BuildingRegistry& buildings, int32_t building);
+    // Told to the player: title, detail, where, and how serious.
+    std::function<void(const std::string&, const std::string&, const Vec3&, int)> announce;
+
+    const std::vector<Incident>&  incidents()  const { return incidents_; }
+    const std::vector<Responder>& responders() const { return responders_; }
+    int answered(Trouble k) const { return answered_[int(k)]; }
+    int missed(Trouble k)   const { return missed_[int(k)]; }
+
+private:
+    void strike(const BuildingRegistry& buildings, BuildingRegistry& mutableBuildings,
+                const CoverageFields& fields, const CityState& city, float hours);
+    bool dispatch(const RoadNetwork& roads, const BuildingRegistry& buildings, Incident& call);
+    void burnDown(WorldGrid& grid, BuildingRegistry& buildings, BuildingInstance& b);
+    Incident* find(int id);
+
+    Pathfinder pathfinder_;
+    Rng rng_{1};
+    std::vector<Incident>  incidents_;
+    std::vector<Responder> responders_;
+    int nextId_ = 1;
+    int answered_[int(Trouble::Count)] = {}, missed_[int(Trouble::Count)] = {};
+};
+
+} // namespace cityscape

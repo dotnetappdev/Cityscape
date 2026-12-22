@@ -560,8 +560,8 @@ void RoadNetwork::addRoundaboutIsland(const Vec3& centre, float radius) {
                          0.016f, 14, palette::hex("6FA050"), true);
     builder_.addCylinder({0.0f, kKerbHeight + 0.04f, 0.0f}, 0.024f, 0.019f, 0.17f, 5,
                          palette::hex("5A4632"), false);
-    builder_.addFacetedSphere({0.0f, kKerbHeight + 0.3f, 0.0f}, {0.14f, 0.17f, 0.14f}, 2, 6,
-                              palette::hex("3E6B37"));
+    builder_.pushSurface(surfaces::Leaves); builder_.addFacetedSphere({0.0f, kKerbHeight + 0.3f, 0.0f}, {0.14f, 0.17f, 0.14f}, 2, 6,
+                              palette::hex("3E6B37")); builder_.popSurface();
     builder_.popMatrix();
 
     // The give-way ring, in world space. Built under the transform above it

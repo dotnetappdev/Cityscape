@@ -40,11 +40,13 @@ struct HudActions {
     float speed = -1.0f;
     bool  quit = false;
     bool  settingsChanged = false;
+    bool  goTo = false;                     // move the camera to `place`
+    Vec3  place{};
 };
 
 class Hud {
 public:
-    enum class Window { None, Budget, Settings, Building };
+    enum class Window { None, Budget, Settings, Building, People, Person };
 
     HudActions draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
                     const BuildingRegistry& registry, const Thumbnails& thumbs,
@@ -59,10 +61,14 @@ public:
     void inspect(int32_t building) { inspected_ = building; window_ = Window::Building; }
 
     // Markers over places in the world, in screen pixels.
-    struct Pin { float x, y; BuildCategory icon; const char* colour; };
+    enum class PinKind : uint8_t { Power, Fire, Crime, Medical, Complaint };
+    struct Pin { float x, y; PinKind kind; };
     void setPins(std::vector<Pin> pins) { pins_ = std::move(pins); }
 
     static constexpr float kClockSpeeds[4] = {0.0f, 1.0f, 3.0f, 10.0f};
+    // Someone in the street, and what they have to say.
+    struct Citizen { std::string name, job, says; int32_t home = -1; float stars = 0.0f; Topic worst = Topic::Power; };
+    void meet(Citizen c) { citizen_ = std::move(c); window_ = Window::Person; }
     void setStatusLine(const std::string& s) { status_ = s; }
     bool pointerOverUi() const { return pointerOverUi_; }
     UiSettings& settings() { return settings_; }
@@ -82,6 +88,9 @@ private:
     void drawSettings(Frame& f);
     void drawAlerts(Frame& f);
     void drawPins(Frame& f);
+    void drawPeople(Frame& f);
+    void drawPerson(Frame& f);
+    Citizen citizen_;
     std::vector<Pin> pins_;
 
     UiSettings settings_;

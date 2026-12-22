@@ -13,6 +13,8 @@
 #include "buildings/zone_system.h"
 #include "sim/city_state.h"
 #include "sim/coverage_fields.h"
+#include "sim/emergencies.h"
+#include "sim/opinions.h"
 #include "sim/utility_networks.h"
 #include "farming/farming_system.h"
 #include "world/grid.h"
@@ -28,6 +30,8 @@ struct CityAlert {
     std::string detail;
     int   severity = 0;      // 0 info, 1 good, 2 warning, 3 critical
     double atDay = 0.0;
+    bool   hasPlace = false;     // somewhere to go and look
+    Vec3   place{};
 };
 
 class CitySimulation {
@@ -47,6 +51,12 @@ public:
 
     const CoverageFields&  fields()    const { return fields_; }
     const UtilityNetworks& utilities() const { return utilities_; }
+    const Emergencies&     emergencies() const { return emergencies_; }
+    Emergencies&           emergencies()       { return emergencies_; }
+    const CityOpinion&     opinion()     const { return opinion_; }
+    Opinion opinionOf(const BuildingInstance& home, const CityState& city) const {
+        return opinions::of(home, fields_, utilities_, city);
+    }
     ZoneSystem&            zones()           { return zones_; }
     FarmingSystem&         farms()           { return farms_; }
     const FarmingSystem&   farms()     const { return farms_; }
@@ -74,7 +84,7 @@ private:
     void updateEconomy(const BuildingRegistry& buildings, CityState& city, float days);
     void updateShopping(BuildingRegistry& buildings, CityState& city, float days);
     void updateDemand(CityState& city);
-    void updateHappiness(const WorldGrid& grid, CityState& city);
+    void updateHappiness(const BuildingRegistry& buildings, CityState& city);
     void post(const CityState& city, const std::string& title,
               const std::string& detail, int severity);
 
@@ -82,6 +92,9 @@ private:
     FarmingSystem   farms_;
     CoverageFields  fields_;
     ZoneSystem      zones_;
+    Emergencies     emergencies_;
+    CityOpinion     opinion_;
+    int32_t         seed_ = 0;
 
     std::array<float, size_t(ZoneType::Count)> demand_{};
     std::vector<CityAlert> alerts_;

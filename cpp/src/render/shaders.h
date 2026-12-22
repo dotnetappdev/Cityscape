@@ -101,7 +101,7 @@ vec3 airAt(vec3 d) {
     vec3 air = mix(nightAir, dayAir, uDay);
     float towards = 0.5 + 0.5 * dot(normalize(vec3(d.x, 0.001, d.z)), normalize(vec3(uTrueSun.x, 0.001, uTrueSun.z)));
     float band = uGlow * (1.0 - 0.75 * uOvercast) * exp(-up * 4.5);
-    air = mix(air, vec3(0.85, 0.34, 0.12) * (0.25 + 0.75 * towards * towards), band * (0.25 + 0.6 * towards * towards));
+    air = mix(air, mix(vec3(0.42, 0.26, 0.30), vec3(1.05, 0.42, 0.12), towards * towards), band * (0.35 + 0.6 * towards * towards));
     return air;
 }
 // The sky as a mirror or an empty pixel sees it.
@@ -459,7 +459,7 @@ void main() {
     // direction. Amplitude is small: this is a readable city view, not a sea.
     float wave = sin(world.x * 0.55 + uTime * 1.6) * 0.045
                + sin(world.z * 0.41 - uTime * 1.1) * 0.038;
-    world.y += wave;
+    world.y += wave * 0.35 * aColor.a;
 
     // Perturb the normal to match the displacement so highlights travel with
     // the waves instead of sitting still on a flat plane.
@@ -495,66 +495,147 @@ uniform vec2      uLightScale;
 
 out vec4 FragColor;
 
-float ripple(vec2 p) {
-    float t = uTime;
-    return vnoise(p * vec2(1.1, 1.9) + vec2(t * 0.35, t * 0.22)) * 0.55 +
-           vnoise(p * vec2(3.4, 2.6) - vec2(t * 0.45, t * 0.3)) * 0.28 +
-           vnoise(p * vec2(8.1, 9.3) + vec2(-t * 0.7, t * 0.8)) * 0.12;
+uniform mat4      uViewProjection;
+uniform sampler2D uScene;           // the solid world, half size
+uniform sampler2D uSceneDepth;
+uniform float     uHasScene;
+uniform float     uFar;             // the far plane; near is always 0.5
+uniform vec2      uWind;
+
+float alongView(float depth) {
+    float z = depth * 2.0 - 1.0;
+    return 2.0 * 0.5 * uFar / (uFar + 0.5 - z * (uFar - 0.5));
+}
+
+// The surface as a spread of wind-driven waves: long ones first, each next one
+// shorter, lower and turned a little further off the wind. Crests are pinched
+// and troughs broad. Returns slope in xy and height in z. Waves too short for
+// the pixel are left out, and their share of roughness reported in `lost`.
+vec3 waves(vec2 p, float strength, float footprint, out float lost) {
+    vec2 slope = vec2(0.0);
+    float height = 0.0, freq = 0.9, amp = 0.050, total = 0.0;
+    lost = 0.0;
+    float heading = atan(uWind.y, uWind.x + 1e-4);
+    for (int i = 0; i < 14; ++i) {
+        float turn = heading + (hash21(vec2(float(i), 3.7)) - 0.5) * 2.6;
+        vec2 d = vec2(cos(turn), sin(turn));
+        float phase = dot(p, d) * freq + uTime * sqrt(9.8 * freq) * 0.42 + float(i) * 1.7;
+        float w = exp(sin(phase) - 1.0);
+        float keep = 1.0 - smoothstep(0.25, 0.9, footprint * freq * 0.32);
+        slope  += d * (w * cos(phase)) * amp * freq * keep;
+        height += (w - 0.45) * amp * keep;
+        lost   += amp * freq * (1.0 - keep);
+        // Each wave is carried a little by the ones under it.
+        p += d * (w * cos(phase)) * amp * 0.35;
+        freq *= 1.36; amp *= 0.735;
+    }
+    return vec3(slope, height) * strength;
 }
 
 void main() {
-    vec3 viewDir = normalize(uCameraPos - vWorldPos);
-    float dist = length(vWorldPos - uCameraPos);
-    float depth = vColor.a;                          // 0 at the shore, 1 over 2.2 deep
+    vec3 toEye = uCameraPos - vWorldPos;
+    float dist = length(toEye);
+    vec3 viewDir = toEye / dist;
+    float chart = vColor.a;                          // 0 at the shore, 1 over 2.2 deep
     vec2 p = vWorldPos.xz;
+    float footprint = max(length(dFdx(p)), length(dFdy(p)));
 
-    // Ripples tilt the surface. They flatten with distance, where a pixel
-    // covers many of them, and a rougher patch drifts about as gusts do.
-    float e = 0.05;
-    float h0 = ripple(p), hx = ripple(p + vec2(e, 0.0)), hz = ripple(p + vec2(0.0, e));
-    float calm = 1.0 / (1.0 + dist * 0.022);
-    float gust = 0.55 + 0.9 * fbm(p * 0.07 + uTime * 0.02);
-    vec3 n = normalize(normalize(vNormal) + vec3(h0 - hx, 0.0, h0 - hz) * 1.9 * calm * gust);
+    // The open sea has the whole wind to build on; a river has a few metres.
+    float sea = smoothstep(0.25, 0.02, abs(vWorldPos.y)) * smoothstep(0.25, 1.0, chart);
+    float breeze = clamp(length(uWind), 0.15, 2.0);
+    float gust = 0.55 + 0.9 * fbm(p * 0.05 + uTime * 0.015);
+    float strength = mix(0.36, 0.9, sea) * (0.45 + 0.55 * breeze) * gust * (0.25 + 0.75 * smoothstep(0.0, 0.3, chart));
+    float lost;
+    vec3 w = waves(p, strength, footprint, lost);
+    vec3 n = normalize(vec3(-w.x, 1.0, -w.y));
+    float rough = clamp(lost * strength * 0.9, 0.0, 0.6);
 
-    // Light sinks in and is swallowed: red first, then green. The bed shows
-    // through at the edge, then green, then nearly black. No paint-box teal.
-    float metres = depth * 2.2;
-    vec3 bed   = vec3(0.170, 0.145, 0.095) * (0.75 + 0.5 * fbm(p * 2.3));
-    vec3 seep  = exp(-metres * vec3(2.4, 1.7, 2.3));
-    vec3 body  = mix(vec3(0.020, 0.034, 0.027), vec3(0.006, 0.017, 0.024), smoothstep(0.2, 1.0, depth));
-    body *= 0.85 + 0.35 * fbm(p * 0.09 + 5.0);
+    // What lies under the surface along this line of sight, bent a little by
+    // the waves. Anything standing in front of the water is not under it.
+    vec4 clip = uViewProjection * vec4(vWorldPos, 1.0);
+    vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+    float here = clip.w;
+    float metres = chart * 2.2 / max(viewDir.y, 0.25);
+    vec3 bed = vec3(0.170, 0.145, 0.095);
+    if (uHasScene > 0.5) {
+        vec2 bent = uv + n.xz * 0.05 * clamp(chart * 3.0, 0.0, 1.0) / (1.0 + here * 0.06);
+        float under = alongView(texture(uSceneDepth, bent).r);
+        if (under < here) { bent = uv; under = alongView(texture(uSceneDepth, uv).r); }
+        metres = max(under - here, 0.0);
+        bed = toLinear(texture(uScene, bent).rgb) * 0.8;
+    }
+    // Red is swallowed first, then blue with the silt, then green.
+    vec3 through = exp(-metres * mix(vec3(1.9, 1.05, 1.45), vec3(1.7, 0.62, 0.55), sea));
+    vec3 deep = mix(mix(vec3(0.030, 0.043, 0.032), vec3(0.014, 0.030, 0.026), chart),
+                    vec3(0.004, 0.020, 0.033), sea);
     float light = 0.30 + 0.95 * max(uSunDirection.y, 0.0);
-    vec3 through = (bed * seep + body) * (uSunColor * light + uSkyColor * 0.9);
+    vec3 fill = uSunColor * light + uSkyColor * 0.9;
+    // Sun coming through the thin top of a wave towards the eye.
+    float against = pow(max(dot(viewDir, -normalize(vec3(uSunDirection.x, 0.0, uSunDirection.z) + 1e-4)), 0.0), 3.0);
+    vec3 crest = vec3(0.02, 0.10, 0.085) * max(w.z, 0.0) * 14.0 * (0.25 + against) * sea;
+    vec3 body = bed * through + (deep + crest) * fill * (1.0 - through);
 
-    vec3 r = reflect(-viewDir, n);
-    r.y = abs(r.y);
+    // Mirror. Ripples too fine to see spread the reflection and dim it.
+    vec3 r = reflect(-viewDir, normalize(mix(n, vec3(0.0, 1.0, 0.0), 0.35)));
+    r.y = max(abs(r.y), 0.01);
+    r = normalize(r);
+    vec3 mirror = skyAt(r);
+    if (uHasScene > 0.5) {
+        // Walk along the reflected ray until it goes behind something drawn.
+        float step = 0.10 + dist * 0.006, t = step * (0.5 + hash21(gl_FragCoord.xy) * 0.5);
+        for (int i = 0; i < 30; ++i) {
+            vec4 c = uViewProjection * vec4(vWorldPos + r * t, 1.0);
+            vec2 at = c.xy / c.w * 0.5 + 0.5;
+            if (c.w < 0.5 || at.x < 0.0 || at.x > 1.0 || at.y < 0.0 || at.y > 1.0) break;
+            float seen = alongView(texture(uSceneDepth, at).r);
+            float behind = c.w - seen;
+            if (behind > 0.0 && behind < step * 2.5 + 0.4) {
+                // Halve back to the edge.
+                float lo = t - step, hi = t;
+                for (int k = 0; k < 4; ++k) {
+                    float m = (lo + hi) * 0.5;
+                    vec4 q = uViewProjection * vec4(vWorldPos + r * m, 1.0);
+                    vec2 a = q.xy / q.w * 0.5 + 0.5;
+                    if (q.w > alongView(texture(uSceneDepth, a).r)) { hi = m; at = a; } else lo = m;
+                }
+                vec2 edge = smoothstep(vec2(0.0), vec2(0.08), at) * smoothstep(vec2(0.0), vec2(0.08), 1.0 - at);
+                mirror = mix(mirror, toLinear(texture(uScene, at).rgb) * 0.95, edge.x * edge.y);
+                break;
+            }
+            step *= 1.13;
+            t += step;
+        }
+    }
     float ndv = max(dot(n, viewDir), 0.0);
-    float fresnel = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
-    // Averaged over wavelets too small to see, distant water mirrors less
-    // than flat glass would.
-    fresnel = min(fresnel * mix(1.0, 0.72, smoothstep(20.0, 120.0, dist)) + 0.035, 0.85);
-    vec3 lit = mix(through, skyAt(normalize(r)), fresnel);
-    float spark = pow(max(dot(r, normalize(uSunDirection)), 0.0), 340.0);
-    lit += uSunColor * spark * 2.2;
+    float fresnel = 0.02 + 0.98 * pow(1.0 - ndv, 5.0 / (1.0 + rough * 1.5));
+    fresnel *= 1.0 - rough * 0.55;
+    vec3 lit = mix(body, mirror, clamp(fresnel, 0.0, 0.95));
+
+    // The sun's road across the water: a tight glint on calm water, a broad
+    // field of sparkle where there are waves.
+    vec3 h = normalize(viewDir + normalize(uSunDirection));
+    float wide = mix(900.0, 90.0, clamp(rough * 2.0 + footprint, 0.0, 1.0));
+    lit += uSunColor * pow(max(dot(n, h), 0.0), wide) * mix(0.3, wide * 0.004 + 0.5, uDay) * (0.3 + fresnel);
 
     // Lamps on the bank, smeared across the surface.
     if (uLightScale.x > 0.0) {
         float lamp = texture(uLightMap, (p + n.xz * 1.6) * uLightScale).g;
-        lit += vec3(1.0, 0.62, 0.30) * lamp * 0.16 * smoothstep(0.35, 0.7, 1.0 - uDay);
+        lit += vec3(1.0, 0.62, 0.30) * lamp * 0.05 * smoothstep(0.35, 0.7, 1.0 - uDay);
     }
 
-    // A broken line of foam that runs up the shore and back.
-    float lap  = 0.055 + 0.035 * sin(uTime * 0.9 + fbm(p * 0.4) * 9.0);
-    float foam = smoothstep(lap, lap * 0.25, depth) * smoothstep(0.42, 0.62, fbm(p * 5.0 + uTime * 0.12));
-    lit = mix(lit, vec3(0.75, 0.78, 0.78) * (uSunColor * light * 0.6 + uSkyColor), foam * 0.6);
+    // Foam: a broken line that runs up the shore and back, and white caps
+    // where the wind is strong enough to tip the crests over.
+    float lap  = 0.10 + 0.07 * sin(uTime * 0.9 + fbm(p * 0.4) * 9.0);
+    float lace = smoothstep(0.42, 0.64, fbm(p * 5.0 + uTime * 0.12));
+    float foam = smoothstep(lap, lap * 0.2, metres) * lace * mix(0.35, 0.9, sea);
+    foam += sea * smoothstep(1.0, 2.0, breeze) * smoothstep(0.045, 0.10, w.z) * lace;
+    lit = mix(lit, vec3(0.80, 0.83, 0.84) * (uSunColor * light * 0.6 + uSkyColor), clamp(foam, 0.0, 0.85));
 
     float fog  = 1.0 - exp(-dist * uFogDensity);
     lit = mix(lit, airAt(vec3(-viewDir.x, 0.02, -viewDir.z)), clamp(fog, 0.0, 1.0));
     lit = toGamma(tonemap(lit * uExposure));
-
-    // The bed is painted into the colour above, so the surface can be nearly
-    // solid; only the last few centimetres fade into the bank.
-    FragColor = vec4(lit, mix(0.0, 0.97, smoothstep(0.0, 0.10, depth)));
+    // The bed is already in the colour, so only the very edge needs to fade.
+    FragColor = vec4(lit, uHasScene > 0.5 ? smoothstep(0.0, 0.05, metres) : smoothstep(0.0, 0.10, chart));
 }
 )GLSL";
 
@@ -591,6 +672,40 @@ void main() {
     float star = step(0.9965, hash21(cell)) * smoothstep(0.02, 0.25, d.y) * (1.0 - moon);
     c += vec3(0.8) * star * hash21(cell + 7.0) * pow(1.0 - uDay, 3.0) * clear;
     FragColor = vec4(toGamma(tonemap(c * uExposure)), 1.0);
+}
+)GLSL";
+
+// Smoke, flame and flashing lights. The normal carries where on the sprite
+// this is, and the roughness byte whether it adds light or covers.
+inline constexpr const char* kParticleVS = R"GLSL(
+#version 330 core
+layout(location = 0) in vec3 aPosition;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec4 aColor;
+layout(location = 3) in vec4 aSurface;
+uniform mat4 uViewProjection;
+out vec3 vAt;
+out vec4 vColor;
+out float vGlow;
+void main() {
+    vAt = aNormal; vColor = aColor; vGlow = aSurface.x;
+    gl_Position = uViewProjection * vec4(aPosition, 1.0);
+}
+)GLSL";
+
+inline constexpr const char* kParticleFS = R"GLSL(
+#version 330 core
+)GLSL" CITYSCAPE_SKY_GLSL R"GLSL(
+in vec3 vAt;
+in vec4 vColor;
+in float vGlow;
+out vec4 FragColor;
+void main() {
+    float r = length(vAt.xy);
+    float soft = smoothstep(1.0, 0.0, r);
+    float a = vColor.a * soft * (vAt.z < 0.0 ? soft : smoothstep(0.15, 0.75, soft * 0.9 + 0.7 * (fbm(vAt.xy * 1.7 + vAt.z) - 0.35)));
+    vec3 c = vColor.rgb * mix(mix(0.22, 1.0, uDay), 1.0, vGlow);
+    FragColor = vec4(c * a, a * (1.0 - vGlow));
 }
 )GLSL";
 
