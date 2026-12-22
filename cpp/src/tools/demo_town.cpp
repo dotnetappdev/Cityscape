@@ -363,7 +363,7 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
                 // Windmills are landmarks, not housing stock: one every so
                 // often reads as countryside, a field of them reads as a bug.
                 if (rng.chance(0.45f))
-                    def = rng.chance(0.08f) ? rural[3] : rural[rng.range(0, 3)];
+                    def = rng.chance(0.08f) ? rural[3] : (rng.chance(0.62f) ? houses[rng.range(0, 2)] : rng.chance(0.55f) ? rural[0] : rng.chance(0.5f) ? rural[1] : rural[rng.range(2, 4)]);
                 else
                     def = houses[rng.range(0, 3)];
             }

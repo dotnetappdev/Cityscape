@@ -58,6 +58,7 @@ bool FarmingSystem::trySow(WorldGrid& grid, Coord c, CropType crop, Season seaso
     const Tile& t = grid.at(c);
     if (t.zone != ZoneType::Farmland) { reason = "Not farmland"; return false; }
     if (t.buildingId >= 0)            { reason = "Something is built here"; return false; }
+    if ((t.flags & TF_Rail) || t.hasRoad()) { reason = "There is a track or a road here"; return false; }
     if (t.isWater())                  { reason = "Under water"; return false; }
 
     const CropDef& def = cropdb::get(crop);
@@ -148,6 +149,12 @@ HarvestReport FarmingSystem::tickDay(WorldGrid& grid, float days, Season season,
             }
 
             const Coord c{x, z};
+            // Track, a road or a building laid over a field ends the crop.
+            if (const Tile& over = grid.at(c); (over.flags & TF_Rail) || over.hasRoad() || over.buildingId >= 0) {
+                f = FarmTile{};
+                markDirty(c);
+                continue;
+            }
             Tile& tile = grid.at(x, z);
             if (tile.zone != ZoneType::Farmland || tile.buildingId >= 0) {
                 // The land was rezoned or built on underneath the crop.

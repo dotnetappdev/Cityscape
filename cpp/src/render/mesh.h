@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <functional>
 #include <vector>
 
 namespace cityscape {
@@ -189,6 +190,10 @@ public:
 
     const std::vector<Vertex>&   vertices() const { return vertices_; }
     const std::vector<uint32_t>& indices()  const { return indices_; }
+
+    // Lays the flat paving added since `firstIndex` over ground that rises
+    // through it. `rise(x, z)` is how far the ground stands above `baseY`.
+    void drape(size_t firstIndex, float baseY, float below, const std::function<float(float, float)>& rise);
 
     // Uploads into `target`, leaving the builder's contents intact.
     void toMesh(Mesh& target, bool dynamic = false) const;

@@ -447,6 +447,37 @@ void MeshBuilder::addPanel(const Vec3& centre, float width, float height, const 
             {centre.x - hw, centre.y + hh, centre.z}, color);
 }
 
+void MeshBuilder::drape(size_t firstIndex, float baseY, float below, const std::function<float(float, float)>& rise) {
+    std::vector<uint32_t> kept(indices_.begin() + long(firstIndex), indices_.end());
+    indices_.resize(firstIndex);
+    constexpr float kEdge = 0.3f;
+    const auto lift = [&](Vertex& v) { v.position.y += std::max(0.0f, rise(v.position.x, v.position.z)); };
+    // Halves the longest side until the pieces are small enough to follow the
+    // ground. Neighbours split a shared side at the same point, so no cracks.
+    const std::function<void(const Vertex&, const Vertex&, const Vertex&, int)> cut =
+        [&](const Vertex& a, const Vertex& b, const Vertex& c, int depth) {
+            const float ab = (b.position - a.position).length(), bc = (c.position - b.position).length(), ca = (a.position - c.position).length();
+            const float longest = std::max({ab, bc, ca});
+            if (longest <= kEdge || depth > 14) {
+                for (Vertex v : {a, b, c}) { lift(v); indices_.push_back(uint32_t(vertices_.size())); vertices_.push_back(v); }
+                return;
+            }
+            const auto halve = [&](const Vertex& p, const Vertex& q, const Vertex& r) {
+                Vertex m = p;
+                m.position = (p.position + q.position) * 0.5f;
+                cut(p, m, r, depth + 1);
+                cut(m, q, r, depth + 1);
+            };
+            if (longest == ab) halve(a, b, c); else if (longest == bc) halve(b, c, a); else halve(c, a, b);
+        };
+    for (size_t i = 0; i + 2 < kept.size(); i += 3) {
+        const Vertex a = vertices_[kept[i]], b = vertices_[kept[i + 1]], c = vertices_[kept[i + 2]];
+        const auto low = [&](const Vertex& v) { return v.position.y > baseY + 0.001f && v.position.y < baseY + below && v.normal.y > 0.9f; };
+        if (low(a) && low(b) && low(c)) cut(a, b, c, 0);
+        else indices_.insert(indices_.end(), {kept[i], kept[i + 1], kept[i + 2]});
+    }
+}
+
 void MeshBuilder::toMesh(Mesh& target, bool dynamic) const {
     target.upload(vertices_, indices_, dynamic);
 }

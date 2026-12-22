@@ -8,7 +8,7 @@ namespace cityscape {
 namespace {
 
 constexpr float kLane = 0.17f;          // left of the centre line
-constexpr float kIsland = 0.33f;        // how far out traffic circles a roundabout
+constexpr float kIsland = 0.385f;        // how far out traffic circles a roundabout
 constexpr float kGap = 0.13f;           // left between bumpers in a queue
 constexpr float kBrake = 3.2f;
 

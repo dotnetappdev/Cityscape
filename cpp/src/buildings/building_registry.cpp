@@ -276,10 +276,25 @@ void BuildingRegistry::rebuildChunk(const WorldGrid& grid, int chunkIndex) {
                                         {float(inst.def->sizeX) * 0.9f, drop + 0.05f,
                                          float(inst.def->sizeZ) * 0.9f}, palette::ConcreteDark);
                 builder_.popSurface();
+                // Turfed over, so it reads as a raised lawn behind a low wall.
+                builder_.pushSurface(surfaces::Ground);
+                builder_.addFlatQuad({0.0f, 0.006f, 0.0f}, float(inst.def->sizeX) * 0.9f, float(inst.def->sizeZ) * 0.9f,
+                                     palette::hex("7C8A48"));
+                builder_.popSurface();
             }
         }
+        const size_t first = builder_.indices().size();
         buildingmesh::build(builder_, *inst.def, inst.seed);
         builder_.popMatrix();
+        // A later neighbour can pull up a corner this plot shares with it.
+        if (!inst.def->placeOnWater) {
+            float highest = groundY;
+            for (int z = 0; z <= sz; ++z)
+                for (int x = 0; x <= sx; ++x)
+                    highest = std::max(highest, grid.getCorner(inst.origin.x + x, inst.origin.z + z));
+            if (highest > groundY + 0.012f)
+                builder_.drape(first, groundY, 0.07f, [&](float x, float z) { return grid.sampleHeight(x, z) - groundY; });
+        }
     }
 
     builder_.toMesh(chunks_[size_t(chunkIndex)]);
