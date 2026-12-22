@@ -76,7 +76,8 @@ You may need the usual SDL2 build dependencies (`libx11-dev`, `libxext-dev`,
 | `B` | Bulldoze |
 | `N` | Districts: paint part of the city and give it its own rules and tax |
 | `L` | Bus lines: draw your own, stop by stop |
-| `X` | Natural disasters: start one, choose how often they happen, rebuild afterwards |
+| `F` | Walk around the city yourself |
+| `X` | Natural disasters: start one, switch each kind on or off, choose how often they happen, rebuild afterwards |
 | `P` | Photo mode: time of day, sky, lens and soft focus |
 | Click a person, car or bike | Meet them, or ride along with them |
 | `V` | Layers: pipes, sewers and cables under the streets, and maps of each service |
@@ -107,7 +108,7 @@ seconds at normal speed. The speeds are pause, 1x, 3x and 10x.
   first stop again to finish.
 - **Junctions.** Click one with no tool in hand to make it traffic lights, a
   roundabout or a give way, and to change how long the lights stay green.
-- **Disasters** (`X`): tornado, earthquake, flood, meteor, lightning and wildfire.
+- **Disasters** (`X`): tornado, earthquake, flood, meteor, lightning and wildfire. Each has its own on and off switch.
   A storm shelter gives more warning and keeps people safer. One button rebuilds
   what was lost at half price. Set them to Never if you would rather not.
 - **Mods.** Add your own buildings with a text file. See [mods/README.md](mods/README.md).
@@ -129,6 +130,26 @@ seconds at normal speed. The speeds are pause, 1x, 3x and 10x.
   side; a train starts by itself, and barriers close where track crosses a road.
 - **Buses.** The number of school and city buses is set in the Schools and
   Transport toolboxes.
+
+### Down in the city
+
+Press `F`, or click somebody and choose *Be them*. `Esc` makes you the mayor again.
+
+| Key | |
+|---|---|
+| `W` `A` `S` `D`, mouse | Walk and look. `Shift` runs, `Space` jumps, `V` swaps between over the shoulder and through your own eyes |
+| `E` | Go into the building beside you, get in or out of something, or borrow a passing car |
+| `C` | Have a car brought to you |
+| `1` to `6` | Pick from the list when you are indoors |
+| In a car | `W` `S` to drive, `A` `D` to steer, `Space` for the horn and brake |
+| In a plane | `W` `S` throttle, `A` `D` turn, `Space` or the mouse to pull up, `Shift` to push down |
+| In a helicopter | `Space` up, `Shift` down, `W` `A` `S` `D` to fly |
+| In sport | Aim with the mouse or `A` `D`, hold `Space` for power, let go |
+
+- **Fly**: light aircraft and airliners from an airport, jets from an air base, helicopters from helipads, hospitals and police stations. Land gently, or you wake up in hospital.
+- **Work** at any building with jobs. Police, paramedics, firefighters, bus and delivery drivers go out on a round; other jobs are a test of timing. Classes at a school or library raise your pay.
+- **Play**: penalties, ice hockey, basketball, field goals, baseball, golf and tennis. Or buy a ticket and watch a match.
+- Doctors, food, new clothes and a night's sleep are all where you would expect them.
 
 ## Command line
 
@@ -154,6 +175,9 @@ Useful while developing, and for reproducing a particular view.
 | `--layer N` | Open a layer: 1 water, 2 sewers, 3 power, 4 to 12 the maps |
 | `--settle S` | Let the streets run for S seconds before a screenshot |
 | `--incident NAME` | Set off a `fire`, `crime` or `medical` call |
+| `--play WHAT` | Begin in the street: `walk`, `car`, `heli`, `light`, `airliner`, `jet`, `work`, `penalties`, `ice`, `hoops`, `fieldgoals`, `batting`, `golf` or `rally` |
+| `--play-near ID`, `--play-keys T KEYS` | Start at a building; hold these keys from T seconds, such as `w,shift` |
+| `--disasters-only N` | Allow only one kind of disaster, 0 to 5 |
 | `--disaster NAME`, `--disaster-time S` | Begin with a `tornado`, `earthquake`, `flood`, `meteor`, `lightning` or `wildfire`, S seconds in |
 | `--shot PATH` | Write a PNG and exit |
 | `--film PATH`, `--film-seconds N` | Record raw video (`PATH.rgb`) and sound (`PATH.f32`) for ffmpeg |

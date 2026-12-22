@@ -215,36 +215,39 @@ vec3 surfaceTexture(int m, vec3 albedo, vec3 p, vec3 n, inout float roughness) {
         float w = fwidth(p.x) + fwidth(p.z);
         float near = 1.0 - smoothstep(0.02, 0.10, w);
         float grain = mix(1.0, 0.80 + 0.40 * hash21(floor(p.xz * 74.0)), near);
-        float age = fbm(p.xz * 0.23 + 31.0);         // some streets are older than others
+        float age = fbm(p.xz * 0.23 + 31.0);
+        // Most streets are in good repair. Only the odd stretch is overdue.
+        float old = smoothstep(0.66, 0.74, vnoise(p.xz * 0.055 + 7.0));
         vec3 road = albedo;
         if (m == 12) road = vec3(0.050, 0.053, 0.058);
-        road *= grain * (0.80 + 0.42 * fbm(p.xz * 2.7));
+        road *= grain * mix(0.93 + 0.14 * fbm(p.xz * 0.9), 0.80 + 0.42 * fbm(p.xz * 2.7), old);
         // Bleached and polished where the wheels run, dark with oil between.
-        road = mix(road, road * 1.45 + 0.010, smoothstep(0.45, 0.75, age) * 0.6);
+        road = mix(road, road * 1.45 + 0.010, smoothstep(0.45, 0.75, age) * mix(0.18, 0.6, old));
         // Squares dug up for pipes and filled with newer tar.
         vec2 cell = floor(p.xz / vec2(1.7, 1.3)), in_ = fract(p.xz / vec2(1.7, 1.3));
-        float dug = step(0.74, hash21(cell + 5.0));
+        float dug = step(mix(0.975, 0.82, old), hash21(cell + 5.0));
         vec2 lo = vec2(0.14 + 0.2 * hash21(cell), 0.16 + 0.2 * hash21(cell + 9.0)), hi = lo + vec2(0.22 + 0.25 * hash21(cell + 3.0), 0.18 + 0.2 * hash21(cell + 7.0));
         vec2 q = in_ + (vnoise(p.xz * 14.0) - 0.5) * 0.025;
         float inside = step(lo.x, q.x) * step(q.x, hi.x) * step(lo.y, q.y) * step(q.y, hi.y);
         vec2 b = min(abs(q - lo), abs(q - hi));
         float seam = inside * (1.0 - smoothstep(0.004, 0.020, min(b.x, b.y)));
-        road = mix(road, vec3(0.026, 0.027, 0.030) * grain, dug * inside * 0.75);
-        road = mix(road, vec3(0.010), dug * seam * 0.8);
+        road = mix(road, vec3(0.026, 0.027, 0.030) * grain, dug * inside * mix(0.35, 0.7, old));
+        road = mix(road, vec3(0.010), dug * seam * mix(0.35, 0.8, old));
         // Cracks: the lines where two noises agree, only in old tarmac.
         float c1 = abs(vnoise(p.xz * 3.1 + vnoise(p.xz * 9.0) * 0.8) - 0.5);
         float c2 = abs(vnoise(p.xz * 6.7 + 13.0 + vnoise(p.xz * 17.0) * 0.6) - 0.5);
         float crack = (1.0 - smoothstep(0.006, 0.020 + w, c1)) + 0.7 * (1.0 - smoothstep(0.005, 0.016 + w, c2)) * smoothstep(0.55, 0.7, age);
-        crack *= smoothstep(0.42, 0.62, age + 0.25 * vnoise(p.xz * 1.1)) * (1.0 - smoothstep(0.03, 0.12, w));
+        crack *= smoothstep(0.42, 0.62, age + 0.25 * vnoise(p.xz * 1.1)) * (1.0 - smoothstep(0.03, 0.12, w)) * old;
         road = mix(road, vec3(0.009, 0.009, 0.010), clamp(crack, 0.0, 1.0) * 0.8);
         // Oil and drips.
         float oil = smoothstep(0.70, 0.80, vnoise(p.xz * 2.3 + 71.0)) * smoothstep(0.35, 0.6, vnoise(p.xz * 11.0));
+        oil *= mix(0.12, 1.0, old);
         road = mix(road, vec3(0.014, 0.014, 0.017), oil * 0.55);
         roughness = mix(roughness, 0.45, oil * 0.6);
         if (m == 5) return road;
         // Paint, flaked and rubbed through to the tarmac.
         float worn = fbm(p.xz * 9.0) * 0.6 + vnoise(p.xz * 41.0) * 0.4;
-        float left = smoothstep(0.30, 0.46, worn + 0.22 - smoothstep(0.4, 0.75, age) * 0.30) * (1.0 - clamp(crack, 0.0, 1.0));
+        float left = smoothstep(0.30, 0.46, worn + mix(0.40, 0.22, old) - smoothstep(0.4, 0.75, age) * 0.30 * old) * (1.0 - clamp(crack, 0.0, 1.0));
         return mix(road, albedo * (0.62 + 0.25 * fbm(p.xz * 5.0)), left * 0.92);
     }
     if (m == 11) {                                  // flagstones and kerbs
@@ -254,7 +257,7 @@ vec3 surfaceTexture(int m, vec3 albedo, vec3 p, vec3 n, inout float roughness) {
         vec3 c = albedo * (0.60 + 0.34 * b.y) * (0.72 + 0.50 * dirt);
         // Broken slabs, moss in the joints, gum and grime.
         float broken = 1.0 - smoothstep(0.006, 0.022, abs(vnoise(p.xz * 5.3 + b.y * 9.0) - 0.5));
-        c *= 1.0 - 0.45 * broken * step(0.72, b.y);
+        c *= 1.0 - 0.40 * broken * step(0.95, b.y);
         vec3 joint = mix(vec3(0.060, 0.055, 0.045), vec3(0.045, 0.070, 0.022), smoothstep(0.45, 0.65, dirt));
         c = mix(c, joint, b.x * 0.85);
         c *= 1.0 - 0.35 * smoothstep(0.72, 0.80, vnoise(p.xz * 23.0)) * step(0.75, an.y);

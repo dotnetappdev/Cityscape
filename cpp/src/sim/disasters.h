@@ -30,6 +30,9 @@ struct Disasters {
     struct Wreck { Vec3 at; float size; float age; };
 
     int32_t often = 1;                       // 0 never, 1 now and then, 2 often
+    uint8_t allowed = (1u << kCalamities) - 1u;          // one bit for each kind; off means it never happens
+    bool    allows(Calamity k) const { return (allowed >> int(k)) & 1u; }
+    void    allow(Calamity k, bool yes) { allowed = uint8_t(yes ? allowed | (1u << int(k)) : allowed & ~(1u << int(k))); }
     double  next = -1.0;
     Calamity kind = Calamity::Tornado;
     float   t = kIdle;                       // seconds; below nought is the warning

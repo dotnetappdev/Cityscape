@@ -13,6 +13,7 @@
 #include "sim/city_simulation.h"
 #include "sim/city_state.h"
 #include "render/city_layers.h"
+#include "agents/player.h"
 #include "ui/thumbnails.h"
 #include "ui/ui_renderer.h"
 
@@ -51,6 +52,8 @@ struct HudActions {
     int   ride = -1;                        // take a seat on this ride
     int32_t rideAt = -1;
     bool  photo = false;
+    bool  walk = false; uint32_t walkAs = 0;   // step into the city, perhaps as somebody
+    int   answer = -1;                      // which choice was clicked
     int   disaster = -1;                    // start this one
     bool  rebuild = false, junction = false;
 };
@@ -67,6 +70,8 @@ public:
     // Setting up a picture, with everything else put away.
     struct Photo { bool on = false, blur = true, take = false; float hour = 12.0f, lens = 38.0f; int sky = 0; };
     HudActions drawPhoto(UiRenderer& ui, CityState& city, const CitySimulation& sim, const BuildingRegistry& registry, const Thumbnails& thumbs, Photo& photo, const HudInput& input, float pixelScale);
+    // What you see when you are down in the city yourself.
+    HudActions drawPlayer(UiRenderer& ui, CityState& city, const CitySimulation& sim, const BuildingRegistry& registry, const Thumbnails& thumbs, const Player& me, const HudInput& input, float pixelScale);
     const std::string& citizenName() const { return citizen_.name; }
     uint32_t citizenSeed() const { return citizen_.seed; }
 

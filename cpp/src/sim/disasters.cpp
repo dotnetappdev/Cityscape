@@ -12,7 +12,7 @@ namespace cityscape {
 
 const char* Disasters::name(Calamity k) { static const char* n[] = {"Tornado", "Earthquake", "Storm flood", "Meteor", "Lightning storm", "Wildfire"}; return n[int(k)]; }
 const char* Disasters::about(Calamity k) {
-    static const char* n[] = {"Tears a path across the city.", "Shakes the whole city.", "Rivers and the sea spill over.", "One hit, one very big hole.", "Strikes tall buildings and starts fires.", "Burns through the woods towards town."};
+    static const char* n[] = {"Tears a path across the city.", "Shakes the whole city.", "Rivers and the sea spill over.", "One hit, one very big hole.", "Strikes and starts fires.", "Burns towards the town."};
     return n[int(k)];
 }
 float Disasters::lasts(Calamity k) { static const float s[] = {48.0f, 11.0f, 58.0f, 9.0f, 42.0f, 75.0f}; return s[int(k)]; }
@@ -109,11 +109,11 @@ void Disasters::update(double clock, float seconds, int population, WorldGrid& g
     // Rubble goes when somebody builds on it, or after a few minutes.
     wrecks.erase(std::remove_if(wrecks.begin(), wrecks.end(), [&](const Wreck& w) { return w.age > 420.0f || buildings.at({int(w.at.x), int(w.at.z)}); }), wrecks.end());
     if (!active()) {
-        if (often <= 0 || population < 350) { next = -1.0; return; }
+        if (often <= 0 || !allowed || population < 350) { next = -1.0; return; }
         if (next < 0.0) next = clock + (often == 2 ? rng_.range(70.0f, 170.0f) : rng_.range(260.0f, 560.0f));
         if (clock < next) return;
         next = -1.0;
-        for (int tries = 0; tries < 6 && !active(); ++tries) begin(Calamity(rng_.range(0, kCalamities)), grid, buildings);
+        for (int tries = 0; tries < 24 && !active(); ++tries) if (const Calamity k = Calamity(rng_.range(0, kCalamities)); allows(k)) begin(k, grid, buildings);
         return;
     }
     const float was = t; t += seconds;

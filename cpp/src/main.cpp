@@ -23,6 +23,7 @@
 #include "agents/boats.h"
 #include "agents/countryside.h"
 #include "agents/crowds.h"
+#include "agents/player.h"
 #include "audio/listener.h"
 #include "audio/sound.h"
 #include "agents/movers.h"
@@ -51,6 +52,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -157,6 +159,8 @@ int main(int argc, char** argv) {
     int forcedLayer = 0;
     float forcedFlight = SpaceProgram::kIdle;
     std::string filmPath, filmFollow; float filmSeconds = 10.0f, filmSpeed = 1.0f; int filmRate = 24, filmRide = -1; bool forcedPhoto = false;
+    std::string playAs, playNear; std::vector<std::pair<float, std::string>> playScript;
+    int disastersOnly = -1;
     bool disastersOften = false, disasterLook = false, disasterRebuild = false;
     float rideClock = 0.0f, disasterTime = 0.0f; std::string forcedDisaster;
     std::vector<std::vector<float>> filmShots;      // seconds, x, z, distance, pitch, yaw, height
@@ -210,6 +214,10 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--ride-clock") && i + 1 < argc) rideClock = float(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--disaster") && i + 1 < argc) forcedDisaster = argv[++i];
         else if (!std::strcmp(a, "--disaster-rebuild")) disasterRebuild = true;
+        else if (!std::strcmp(a, "--play") && i + 1 < argc) playAs = argv[++i];
+        else if (!std::strcmp(a, "--play-near") && i + 1 < argc) playNear = argv[++i];
+        else if (!std::strcmp(a, "--play-keys") && i + 2 < argc) { const float t = float(std::atof(argv[++i])); playScript.push_back({t, argv[++i]}); }
+        else if (!std::strcmp(a, "--disasters-only") && i + 1 < argc) { disastersOften = true; disastersOnly = std::atoi(argv[++i]); }
         else if (!std::strcmp(a, "--disasters-often")) disastersOften = true;
         else if (!std::strcmp(a, "--disaster-look")) disasterLook = true;
         else if (!std::strcmp(a, "--disaster-time") && i + 1 < argc) disasterTime = float(std::atof(argv[++i]));
@@ -412,6 +420,7 @@ int main(int argc, char** argv) {
 
     CityState city;
     if (disastersOften) city.disasters.often = 2;
+    if (disastersOnly >= 0) for (int k = 0; k < kCalamities; ++k) city.disasters.allow(Calamity(k), k == disastersOnly);
     if (demoTown) demo::planTown(*grid, roads, report.startingSite, city.districts, city.lines);
     city.name = "Rivermouth";
 
@@ -561,6 +570,7 @@ int main(int argc, char** argv) {
                     "bldgs grown aband  cond\n");
         const float step = 0.25f;                 // game days per iteration
         for (int day = 0; day <= simTestDays; ++day) {
+            { static bool was = false; const Disasters& d = city.disasters; if (d.active() && !was) std::printf("  a %s begins at %d\n", Disasters::name(d.kind), day); was = d.active(); }
             for (int i = 0; i < int(1.0f / step); ++i)
                 sim.update(*grid, roads, registry, city, step * CitySimulation::kSecondsPerDay, 1.0f);
 
@@ -839,7 +849,8 @@ int main(int argc, char** argv) {
                           : forcedMenu == "settings" ? MainMenu::Screen::Settings : MainMenu::Screen::Title, false);
     MainMenu::Action pending = MainMenu::Action::None;     // done a frame late, so "one moment" is seen first
 
-    InputState input;
+    InputState device;
+    Player player; std::vector<std::pair<float, std::string>> playKeys = playScript; InputState lastPlay;
     double previous = platform->now();
     float gameSpeed = 1.0f;
     bool wantPhoto = false, sayDisaster = false;
@@ -850,7 +861,7 @@ int main(int argc, char** argv) {
     if (forcedFlight > SpaceProgram::kIdle) city.space.flight = forcedFlight;
     // --- following somebody, riding something, taking a picture, filming ---
     struct Follow { enum { None, Person, Vehicle, Bike } kind = None; uint32_t id = 0; float heading = 0, lost = 0; bool turned = false; } follow;
-    int rideKind = -1; int32_t rideAt = -1;
+    int rideKind = -1; int32_t rideAt = -1; int* playerClick = nullptr;
     Hud::Photo photo;
     if (forcedPhoto) { photo.on = true; photo.hour = city.hour; }
     WeatherSystem skyBefore = weather; float hourBefore = 12.0f, speedBefore = 1.0f; int skyShown = 0; uint32_t picture = 0;
@@ -876,13 +887,40 @@ int main(int argc, char** argv) {
     std::vector<uint8_t> filmFrame; std::vector<float> filmAudio; int filmed = 0; double filmHeard = 0.0;
     if (!filmPath.empty()) { filmPictures = std::fopen((filmPath + ".rgb").c_str(), "wb"); filmSound = std::fopen((filmPath + ".f32").c_str(), "wb"); if (!filmPictures || !filmSound) return 6; gameSpeed = filmSpeed; }
     int framesDrawn = 0;
-    while (platform->pumpEvents(input)) {
+    const auto world = [&] { return Player::World{*grid, roads, registry, city, agents}; };
+    const auto stepIn = [&](const Vec3& where, uint32_t as) { hud.openWindow(Hud::Window::None); placement.setTool(nullptr); hud.closeCategory(); hud.setLayer(CityLayer::Normal); if (gameSpeed != 1.0f) gameSpeed = 1.0f; player.enter(world(), where, as); };
+    if (!playAs.empty()) {
+        // For tests: a town without one of these gets one.
+        if (const BuildingDef* need = buildingdb::get(playNear)) {
+            bool has = false; for (const BuildingInstance& b : registry.buildings()) has = has || (b.def && b.def == need);
+            for (int z = 4; z < grid->depth() - 16 && !has; ++z) for (int x = 4; x < grid->width() - 16 && !has; ++x) if (registry.validate(*need, {x, z}, 0) == PlacementResult::Ok) { registry.place(*grid, *need, {x, z}, 0, 7); has = true; }
+            registry.mutableBuildings().back().buildProgress = std::max(registry.buildings().back().buildProgress, 1.0f); registry.refresh(*grid); terrainView.markAllDirty(); terrainView.refresh(*grid);
+        }
+        stepIn(camera.focus(), 0); if (!playNear.empty() && !player.goTo(world(), playNear)) std::printf("play     : no %s\n", playNear.c_str());
+        static const char* crafts[] = {"car", "heli", "light", "airliner", "jet"}; static const char* games[] = {"penalties", "ice", "hoops", "fieldgoals", "batting", "golf", "rally"}; bool ok = playAs == "walk";
+        for (int i = 1; i < 5; ++i) if (playAs == crafts[i]) ok = player.fly(world(), Player::Craft(i));
+        for (int i = 0; i < 7; ++i) if (playAs == games[i]) ok = player.play(world(), Player::Game(i));
+        if (playAs == "car") { player.drive(world(), VehicleKind::Sports, 1); ok = true; } if (playAs == "work") ok = player.work(world());
+        std::printf("play     : %s %s at %.1f %.1f %.1f\n", playAs.c_str(), ok ? "started" : "FAILED", double(player.at().x), double(player.at().y), double(player.at().z));
+    }
+    bool mouseHeld = false; double playFrom = -1.0;
+    while (platform->pumpEvents(device)) {
+        InputState input = device; InputState keys = device;
         // A picture was asked for: let things settle for a few frames, then stop.
         if (!shotPath.empty() && ++framesDrawn > 20) break;
         const double current = filmPictures ? double(filmed) / double(filmRate) : platform->now();
         const float dt = filmPictures ? 1.0f / float(filmRate) : float(current - previous);
         previous = current;
 
+        // Down in the city yourself, the keys are yours and not the mayor's.
+        if (inMenu && player.on() && !cityBehind) { player.leave(); camera.stepOff(); }
+        const bool playing = player.on() && !inMenu; int answered = -1;
+        if (playing) {
+            input = InputState{}; input.mouseX = keys.mouseX; input.mouseY = keys.mouseY;
+            for (Key k : {Key::LeftCtrl, Key::RightCtrl}) input.keyDown[size_t(k)] = keys.down(k);
+            if (keys.ctrl()) input.keyPressed[size_t(Key::S)] = keys.pressed(Key::S);
+        }
+        if (const bool want = playing && !player.choosing() && shotPath.empty() && !filmPictures; want != mouseHeld) { mouseHeld = want; platform->setRelativeMouse(want); }
         if (sayDisaster) { sayDisaster = false; sim.announce(city, city.disasters.title, city.disasters.detail, city.disasters.severity, city.disasters.at); }
         sim.setWeatherLight(0.35f + 0.65f * weather.sunFactor());
         sim.update(*grid, roads, registry, city, std::min(dt, 0.1f), inMenu && cityBehind ? 0.0f : gameSpeed);
@@ -987,7 +1025,7 @@ int main(int argc, char** argv) {
             const float ground = grid->sampleHeight(at.x, at.z) + 0.4f;
             if (follow.kind == Follow::None && filmShots.empty()) at.y += (ground - at.y) * std::min(1.0f, dt * 6.0f);
             camera.setFocus(at);
-            for (int i = 0; i < 40 && rideKind < 0; ++i) {
+            for (int i = 0; i < 40 && rideKind < 0 && !player.on(); ++i) {
                 const Vec3 eye = camera.eye();
                 float floor = grid->sampleHeight(eye.x, eye.z) + 0.6f;
                 // Nor inside a building, nor scraping one.
@@ -1056,11 +1094,38 @@ int main(int argc, char** argv) {
             stormy = want;
         }
         const Vec3 steady = camera.focus();
-        if (const float quake = gameSpeed > 0.0f ? city.disasters.shake() : 0.0f; quake > 0.01f && rideKind < 0) { const float c = float(current) * 31.0f, k = quake * std::min(0.45f, camera.distance() * 0.007f); camera.setFocus(steady + Vec3{std::sin(c * 1.3f) * k, std::sin(c * 1.9f + 1.0f) * k * 0.7f, std::sin(c * 1.1f + 2.0f) * k}); }
+        if (const float quake = gameSpeed > 0.0f ? city.disasters.shake() : 0.0f; quake > 0.01f && rideKind < 0 && !player.on()) { const float c = float(current) * 31.0f, k = quake * std::min(0.45f, camera.distance() * 0.007f); camera.setFocus(steady + Vec3{std::sin(c * 1.3f) * k, std::sin(c * 1.9f + 1.0f) * k * 0.7f, std::sin(c * 1.1f + 2.0f) * k}); }
         if (rideKind >= 0) {
             Vec3 at, way, up;
             if (Funfair::open(city.hour) && rides.seat(rideAt, rideKind, at, way, up)) { camera.setFocus({at.x, at.y, at.z}); camera.setDistance(16.0f); camera.ride(at, way, up); }
             else if (!Funfair::open(city.hour)) { letGo(); hud.notify("The rides have closed for the night", current); }
+        }
+
+        if (playing) {
+            if (playFrom < 0.0) playFrom = current;
+            if (!playKeys.empty()) {
+                // A script of held keys, for films and tests.
+                std::string now; for (const auto& s : playKeys) if (float(current - playFrom) >= s.first || !shotPath.empty()) now = s.second;
+                keys = InputState{}; std::stringstream list(now); std::string one;
+                while (std::getline(list, one, ',')) {
+                    if (one.rfind("turn=", 0) == 0) { keys.mouseDX = int(std::atof(one.c_str() + 5) * dt / 0.12f); continue; } if (one.rfind("look=", 0) == 0) { keys.mouseDY = int(-std::atof(one.c_str() + 5) * dt / 0.12f); continue; }
+                    const Key k = one == "shift" ? Key::LeftShift : one == "space" ? Key::Space : one == "left" ? Key::Left : one == "right" ? Key::Right : one == "up" ? Key::Up : one == "down" ? Key::Down : one.size() == 1 && one[0] >= 'a' && one[0] <= 'z' ? Key(int(Key::A) + one[0] - 'a') : one.size() == 1 && one[0] >= '1' && one[0] <= '9' ? Key(int(Key::Num1) + one[0] - '1') : Key::Unknown; keys.keyDown[size_t(k)] = true; }
+                for (size_t i = 1; i < size_t(Key::Count); ++i) { keys.keyPressed[i] = keys.keyDown[i] && !lastPlay.keyDown[i]; keys.keyReleased[i] = !keys.keyDown[i] && lastPlay.keyDown[i]; } lastPlay = keys;
+            }
+            Player::Controls c; c.warp = !playKeys.empty() && keys.pressed(Key::Z); const bool flying = player.mode() == Player::Mode::Fly, driving = player.mode() == Player::Mode::Drive;
+            c.ahead = float(keys.down(Key::W)) - float(keys.down(Key::S)); c.side = float(keys.down(Key::D)) - float(keys.down(Key::A));
+            const float sideways = float(keys.down(Key::Right)) - float(keys.down(Key::Left)), upways = float(keys.down(Key::Up)) - float(keys.down(Key::Down));
+            if (driving) { if (c.ahead == 0) c.ahead = upways; if (c.side == 0) c.side = sideways; } else { c.turn += sideways * 110.0f * dt; c.look += upways * (flying ? -1.6f : 55.0f * dt); }
+            c.turn += float(keys.mouseDX) * 0.12f; c.look -= float(keys.mouseDY) * 0.12f; c.run = keys.shift(); c.up = keys.down(Key::Space); c.down = keys.shift(); c.jump = keys.pressed(Key::Space); c.use = keys.pressed(Key::E) || (player.mode() == Player::Mode::Walk && keys.pressed(Key::Enter)); c.view = keys.pressed(Key::V); c.car = keys.pressed(Key::C);
+            c.held = keys.down(Key::Space) || keys.down(MouseButton::Left); c.let = player.aiming() ? keys.released(Key::Space) || keys.released(MouseButton::Left) : keys.pressed(Key::Space) || keys.pressed(MouseButton::Left);
+            for (int i = 0; i < 9; ++i) if (keys.pressed(Key(int(Key::Num1) + i))) c.pick = i;
+            static int clicked = -1; if (clicked >= 0) { c.pick = clicked; clicked = -1; } (void)answered; playerClick = &clicked;
+            if (keys.pressed(Key::Escape)) { if (player.mode() == Player::Mode::Walk || player.mode() == Player::Mode::Drive || player.mode() == Player::Mode::Fly) { const Vec3 where = player.at(); player.leave(); camera.stepOff(); camera.setFocus(where); camera.setDistance(18.0f); camera.setPitch(26.0f); hud.notify("You are the mayor again", current); } else c.back = true; }
+            if (player.on()) {
+                if (gameSpeed > 0.0f) player.update(world(), c, std::min(dt, 0.1f)); player.look(camera, world());
+                const float loud = float(hud.settings().soundPercent) / 100.0f;
+                for (Player::Cue q : player.takeCues()) switch (q) { case Player::Cue::Kick: sound.play(Sfx::Build, 0.5f * loud, 0, 1.7f); break; case Player::Cue::Goal: sound.play(Sfx::Cheer, 0.8f * loud); sound.play(Sfx::Applause, 0.5f * loud); break; case Player::Cue::Miss: sound.play(Sfx::Error, 0.35f * loud); break; case Player::Cue::Crash: sound.play(Sfx::Boom, loud); break; case Player::Cue::Splash: sound.play(Sfx::Splash, 0.8f * loud); break; case Player::Cue::Cash: sound.play(Sfx::Cash, 0.7f * loud); break; case Player::Cue::Horn: sound.play(Sfx::CarHorn, 0.6f * loud); break; case Player::Cue::Door: sound.play(Sfx::Click, 0.7f * loud, 0, 0.6f); break; case Player::Cue::Whistle: sound.play(Sfx::SchoolBell, 0.25f * loud, 0, 1.8f); break; case Player::Cue::Step: sound.play(Sfx::Click, 0.09f * loud, 0, 0.5f); break; default: break; }
+            }
         }
 
         // --- weather ---
@@ -1076,6 +1141,7 @@ int main(int argc, char** argv) {
         matchDay.update(registry, city.matches, city.hour, camera.eye(), std::min(0.1f, dt) * std::min(gameSpeed, 1.0f));
         catastrophe.update(city.disasters, *grid, camera.eye(), std::min(0.1f, dt) * std::min(gameSpeed, 1.0f));
         crowds.update(*grid, registry, city.music, city.hour, sky.precipitation > 0.25f, camera.eye(), float(std::min(0.1f, dt)) * std::min(gameSpeed, 1.0f));
+        listener.engine = player.on() ? player.engine() : 0.0f; listener.engineKind = player.craft() == Player::Craft::Car ? 0 : player.craft() == Player::Craft::Helicopter ? 1 : 2;
         listener.hear(sound, camera, *grid, roads, registry, sim, city, agents, movers, boats, crowds, rockets, rides, matchDay, sky, Daylight::at(city.hour, city.season01).day, inMenu, gameSpeed > 0.0f,
                       float(hud.settings().soundPercent) / 100.0f, float(hud.settings().musicPercent) / 100.0f, float(dt));
 
@@ -1143,7 +1209,7 @@ int main(int argc, char** argv) {
             if (layers & 0x01) terrainView.drawGround();
             if (layers & 0x02) roads.draw();
             if (layers & 0x04) { registry.draw(); sim.farms().draw(); }
-            if (layers & 0x20) { agents.draw(); movers.draw(); boats.draw(); crowds.draw(); farms.draw(); rockets.draw(); street.draw(); rides.draw(); matchDay.draw(); catastrophe.draw(); }
+            if (layers & 0x20) { if (player.on() && !inMenu) player.draw(); agents.draw(); movers.draw(); boats.draw(); crowds.draw(); farms.draw(); rockets.draw(); street.draw(); rides.draw(); matchDay.draw(); catastrophe.draw(); }
             // Leaves are flat cards, seen from both sides.
             if (layers & 0x08) { gl::Disable(gl::CULL_FACE); terrainView.drawScenery(); gl::Enable(gl::CULL_FACE); }
         };
@@ -1315,7 +1381,7 @@ int main(int argc, char** argv) {
             farms.effects(particles);
             if (hud.window() == Hud::Window::Junction && !inMenu && !photo.on) { const Coord j = hud.junction().at; const float y = roads.surfaceY(j) + 0.12f; for (int i = 0; i < 40; ++i) { const float a = float(i) / 40.0f * kTwoPi + float(current) * 0.5f; particles.sprite({float(j.x) + 0.5f + std::cos(a) * 0.72f, y, float(j.z) + 0.5f + std::sin(a) * 0.72f}, 0.06f, Color{1.0f, 0.75f, 0.2f, 0.9f}, 0.6f, -1.0f); } }
             catastrophe.effects(particles, city.disasters, *grid, 1.0f - lit.sky.day);
-            rides.effects(particles, 1.0f - lit.sky.day);
+            rides.effects(particles, 1.0f - lit.sky.day); if (!inMenu) player.effects(particles, 1.0f - lit.sky.day);
             rockets.effects(particles, 1.0f - lit.sky.day);
             crowds.effects(particles, registry, city.music, 1.0f - lit.sky.day);
             if (!particles.empty()) {
@@ -1333,7 +1399,8 @@ int main(int argc, char** argv) {
         }
 
         // --- build tools ---
-        if (!inMenu && !photo.on) {
+        if (!inMenu && !photo.on && !player.on()) {
+            if (input.pressed(Key::F) && !input.ctrl()) stepIn(camera.focus(), 0);
             if (input.pressed(Key::X) && !input.ctrl()) hud.openWindow(hud.window() == Hud::Window::Disasters ? Hud::Window::None : Hud::Window::Disasters);
             if (input.pressed(Key::N) && !input.ctrl()) hud.openWindow(hud.window() == Hud::Window::Districts ? Hud::Window::None : Hud::Window::Districts);
             if (input.pressed(Key::L) && !input.ctrl()) hud.openWindow(hud.window() == Hud::Window::Lines ? Hud::Window::None : Hud::Window::Lines);
@@ -1475,7 +1542,7 @@ int main(int argc, char** argv) {
             gl::Disable(gl::DEPTH_TEST); gl::Disable(gl::CULL_FACE); gl::BindVertexArray(skyVao); gl::DrawArrays(gl::TRIANGLES, 0, 3); gl::BindVertexArray(0); gl::Enable(gl::CULL_FACE); gl::Enable(gl::DEPTH_TEST);
         }
 
-        if (rideKind < 0) camera.setFocus(steady);
+        if (rideKind < 0 && !player.on()) camera.setFocus(steady);
 
         // --- interface ---
         if (photo.on && !inMenu) {
@@ -1504,6 +1571,11 @@ int main(int argc, char** argv) {
             }
             if (act == MainMenu::Action::SettingsChanged) hud.settings().save(kSettingsFile);
             if (act == MainMenu::Action::Quit) break;
+        } else if (player.on()) {
+            if (layers & 0x40) {
+                hud.setClock(current); HudInput in; in.mouseX = keys.mouseX; in.mouseY = keys.mouseY; in.clicked = keys.pressed(MouseButton::Left) && player.choosing(); in.held = keys.down(MouseButton::Left); in.next = keys.pressed(Key::Tab) && !keys.shift(); in.previous = keys.pressed(Key::Tab) && keys.shift(); in.activate = keys.pressed(Key::Enter) && player.choosing();
+                ui.begin(w, h); const HudActions act = hud.drawPlayer(ui, city, sim, registry, thumbnails, player, in, float(superSample)); ui.end(); if (act.answer >= 0 && playerClick) *playerClick = act.answer;
+            }
         } else if (layers & 0x40) {
             hud.setClock(current);
             HudInput hudInput;
@@ -1590,6 +1662,7 @@ int main(int argc, char** argv) {
                 menu.open(act.load ? MainMenu::Screen::Load : MainMenu::Screen::Title, true);
             }
             if (act.photo) wantPhoto = true;
+            if (act.walk) { Vec3 where = camera.focus(); if (act.walkAs) for (int i = 0; i < agents.personCount(); ++i) if (const AgentManager::Person p = agents.person(i); p.valid && p.seed == act.walkAs) where = p.at; letGo(); stepIn(where, act.walkAs); }
             if (act.junction) { roads.setControl(hud.junction().at, hud.junction().control); roads.refresh(*grid); agents.follow(*grid, roads, trafficPlan()); sound.play(Sfx::Road, 0.6f * float(hud.settings().soundPercent) / 100.0f); }
             if (act.disaster >= 0) { if (city.disasters.begin(Calamity(act.disaster), *grid, registry)) { hud.openWindow(Hud::Window::None); if (gameSpeed <= 0.0f || gameSpeed > 1.0f) gameSpeed = 1.0f; const Disasters& d = city.disasters; camera.setFocus(d.kind == Calamity::Tornado ? d.from + d.heading * 18.0f : d.at); camera.setDistance(std::clamp(camera.distance(), 26.0f, 45.0f)); sayDisaster = true; } else hud.notify("There is nowhere here for that to happen", current); }
             if (act.rebuild) { const int back = city.disasters.rebuild(*grid, roads, registry, city.funds); hud.notify(back == 1 ? "One building stands again" : std::to_string(back) + " buildings stand again", current); sound.play(Sfx::Build, 0.8f * float(hud.settings().soundPercent) / 100.0f); }

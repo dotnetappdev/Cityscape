@@ -54,6 +54,8 @@ public:
     // One vehicle, to follow it down the road.
     struct Sighting { uint32_t id = 0; VehicleKind kind = VehicleKind::Car; int line = -1; Vec3 at{}; float heading = 0, speed = 0; };
     std::vector<Sighting> sightings() const;
+    // Takes one off the road, for the player to drive. False if it has gone.
+    bool take(uint32_t id, VehicleKind& kind, int& variant) { for (size_t i = 0; i < cars_.size(); ++i) if (cars_[i].id == id) { kind = cars_[i].kind; variant = cars_[i].variant; cars_.erase(cars_.begin() + std::ptrdiff_t(i)); byTile_.clear(); return true; } return false; }
     float clock() const { return clock_; }
     int  lorriesWhereBanned() const;
     int  count() const { return int(cars_.size()); }

@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 #pragma once
 
+#include "sim/life.h"
 #include "sim/bus_lines.h"
 #include "sim/districts.h"
 #include "sim/disasters.h"
@@ -95,6 +96,7 @@ struct CityState {
     Matches matches;
     Families families;
     Disasters disasters;
+    Life life;                 // the player, when they go for a walk
 
     // ---- networks ----
     // Share of the buildings that need each service and have it. This is the

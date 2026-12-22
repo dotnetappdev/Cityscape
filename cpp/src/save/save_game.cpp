@@ -17,7 +17,7 @@ namespace cityscape {
 
 // Everything here is either a plain number or a run of them, written low byte
 // first on every machine the game runs on.
-constexpr uint32_t kSaveVersion = 8;      // 2: buses. 3: railways. 4: bands. 5: travel, forces. 6: space. 7: districts, bus lines, funfair, matches, families. 8: disasters, junctions
+constexpr uint32_t kSaveVersion = 9;      // 2: buses. 3: railways. 4: bands. 5: travel, forces. 6: space. 7: districts, bus lines, funfair, matches, families. 8: disasters, junctions. 9: disaster switches, the player
 
 struct SaveAccess {
     struct Out {
@@ -132,6 +132,7 @@ struct SaveAccess {
         o.put(uint32_t(dz.lost.size())); for (const auto& l : dz.lost) { o.put(l.id); o.put(l.at); o.put(l.rotation); o.put(l.seed); o.put(l.cost); }
         o.put(uint32_t(dz.torn.size())); for (const auto& l : dz.torn) { o.put(l.at); o.put(l.road); }
         o.put(uint8_t(!p.roads.control_.empty())); if (!p.roads.control_.empty()) o.run(p.roads.control_);
+        const Life& me = p.city.life; o.put(dz.allowed); o.put(me.seed); o.put(me.cash); o.put(me.skill); o.put(me.shifts); o.put(me.outfit); o.put(me.health); o.put(me.energy); for (int32_t v : me.best) o.put(v);
         for (const Band& b : m.bands) { o.put(b.seed); o.put(b.genre); o.put(b.fame); o.put(b.gigs); o.run(b.members); }
     }
 
@@ -227,6 +228,10 @@ struct SaveAccess {
                 in.get(many); if (!in.ok || many > n) return false;
                 dz.torn.resize(many); for (auto& l : dz.torn) { in.get(l.at); in.get(l.road); if (int(l.road) >= int(RoadClass::Count)) return false; }
                 in.get(any); if (any) in.run(control, n);
+            }
+            if (in.version >= 9) {
+                Life& me = city.life; in.get(city.disasters.allowed); in.get(me.seed); in.get(me.cash); in.get(me.skill); in.get(me.shifts); in.get(me.outfit); in.get(me.health); in.get(me.energy); for (int32_t& v : me.best) in.get(v);
+                me.health = std::isfinite(me.health) ? clampf(me.health, 1.0f, 100.0f) : 100.0f; me.energy = std::isfinite(me.energy) ? clampf(me.energy, 0.0f, 100.0f) : 100.0f; me.skill = std::clamp(me.skill, 0, 5);
             }
             m.bands.resize(bands);
             for (Band& b : m.bands) {

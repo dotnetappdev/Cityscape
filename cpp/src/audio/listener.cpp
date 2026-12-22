@@ -97,6 +97,11 @@ void Listener::hear(Sound& sound, const Camera& camera, const WorldGrid& grid, c
                 if (d.raging()) s.rumble = d.kind == Calamity::Tornado ? near : d.kind == Calamity::Earthquake ? std::max(0.35f, near) * std::min(1.0f, d.shake() * 1.4f) : d.kind == Calamity::Flood ? 0.45f * near * std::min(1.0f, d.surge) : d.kind == Calamity::Meteor && d.t < 3.0f ? 0.3f + 0.25f * d.t : d.kind == Calamity::Wildfire ? 0.35f * near : 0.0f;
                 if (d.struck) { sound.play(d.kind == Calamity::Meteor ? Sfx::Boom : Sfx::Thunder, effects); if (d.kind == Calamity::Meteor) sound.play(Sfx::Thunder, effects); }
             }
+            if (engine > 0.0f) {
+                if (engineKind == 0) { if (engine * 0.42f > s.racing) { s.racing = engine * 0.42f; s.racingPan = 0; } }
+                else if (engineKind == 1) { s.helicopter = std::max(s.helicopter, engine * 0.7f); s.helicopterPan = 0; }
+                else { s.plane = std::max(s.plane, 0.25f + engine * 0.6f); s.planePan = 0; s.planePower = engine; }
+            }
             s.plane *= 0.75f; s.train *= 0.8f; s.siren *= 0.8f;
         }
         const MusicScene& m = city.music;

@@ -34,6 +34,7 @@ public:
     // Keeps the traffic in step with the streets and the number of people.
     void follow(const WorldGrid& grid, const RoadNetwork& roads, const TrafficPlan& plan);
     const Traffic& traffic() const { return traffic_; }
+    bool takeVehicle(uint32_t id, VehicleKind& kind, int& variant) { return traffic_.take(id, kind, variant); }
     void update(const WorldGrid& grid, const RoadNetwork& roads, float dt);
     // Called as someone leaves a shop with their shopping.
     std::function<void(int32_t buildingId, const Vec3& at)> onPurchase;
