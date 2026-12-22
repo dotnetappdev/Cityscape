@@ -10,11 +10,24 @@ as the game runs. The one imported asset is the Inter typeface.
 
 | | |
 | --- | --- |
-| ![Water pipes](docs/images/water-pipes.jpg) | ![Sewers](docs/images/sewers.jpg) |
-| ![Street life](docs/images/people-street.jpg) | ![The railway](docs/images/railway.jpg) |
-| ![The amusement park](docs/images/funfair.jpg) | ![A booster landing](docs/images/booster.jpg) |
-| ![Match day](docs/images/match.jpg) | ![Ice hockey](docs/images/hockey.jpg) |
-| ![After dark](docs/images/night.jpg) | ![The stadium](docs/images/football.jpg) |
+| ![Walk around the city](docs/images/walking.jpg)<br>Walk around the city | ![Drive](docs/images/driving.jpg)<br>Drive |
+| ![Fly a jet](docs/images/jet.jpg)<br>Fly a jet | ![Take a helicopter](docs/images/helicopter.jpg)<br>Take a helicopter |
+| ![Take a penalty](docs/images/penalty.jpg)<br>Take a penalty | ![Shoot some hoops](docs/images/basketball.jpg)<br>Shoot some hoops |
+| ![Work a night shift with the police](docs/images/police-shift.jpg)<br>Work a night shift with the police | ![Street life](docs/images/people-street.jpg)<br>Street life |
+| ![A rocket launch](docs/images/launch.jpg)<br>A rocket launch | ![A booster landing](docs/images/booster.jpg)<br>A booster landing |
+| ![A tornado](docs/images/tornado.jpg)<br>A tornado | ![A meteor strike](docs/images/meteor.jpg)<br>A meteor strike |
+| ![Flooding](docs/images/flood.jpg)<br>Flooding | ![A lightning storm](docs/images/lightning.jpg)<br>A lightning storm |
+| ![Match day](docs/images/match.jpg)<br>Match day | ![Ice hockey](docs/images/hockey.jpg)<br>Ice hockey |
+| ![American football](docs/images/football.jpg)<br>American football | ![The race track](docs/images/racing.jpg)<br>The race track |
+| ![The swimming pool](docs/images/pool.jpg)<br>The swimming pool | ![The golf course](docs/images/golf.jpg)<br>The golf course |
+| ![The amusement park](docs/images/funfair.jpg)<br>The amusement park | ![After dark](docs/images/night.jpg)<br>After dark |
+| ![The airport](docs/images/runway.jpg)<br>The airport | ![The air base](docs/images/air-base.jpg)<br>The air base |
+| ![The railway](docs/images/railway.jpg)<br>The railway | ![A city street](docs/images/street.jpg)<br>A city street |
+| ![Farms and orchards](docs/images/farms.jpg)<br>Farms and orchards | ![Rain](docs/images/rain.jpg)<br>Rain |
+| ![Water pipes](docs/images/water-pipes.jpg)<br>Water pipes | ![Sewers](docs/images/sewers.jpg)<br>Sewers |
+| ![Power cables](docs/images/power.jpg)<br>Power cables | ![Fire cover](docs/images/fire-cover.jpg)<br>Fire cover |
+| ![Disaster switches](docs/images/disasters.jpg)<br>Disaster switches | ![Junction control](docs/images/junction.jpg)<br>Junction control |
+| ![What somebody is thinking](docs/images/sim-mind.jpg)<br>What somebody is thinking | ![A family at home](docs/images/family.jpg)<br>A family at home |
 
 ## Building it
 

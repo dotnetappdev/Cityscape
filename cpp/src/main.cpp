@@ -160,7 +160,7 @@ int main(int argc, char** argv) {
     float forcedFlight = SpaceProgram::kIdle;
     std::string filmPath, filmFollow; float filmSeconds = 10.0f, filmSpeed = 1.0f; int filmRate = 24, filmRide = -1; bool forcedPhoto = false;
     std::string playAs, playNear; std::vector<std::pair<float, std::string>> playScript;
-    int disastersOnly = -1;
+    int disastersOnly = -1; bool listBuildings = false;
     bool disastersOften = false, disasterLook = false, disasterRebuild = false;
     float rideClock = 0.0f, disasterTime = 0.0f; std::string forcedDisaster;
     std::vector<std::vector<float>> filmShots;      // seconds, x, z, distance, pitch, yaw, height
@@ -218,6 +218,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--play-near") && i + 1 < argc) playNear = argv[++i];
         else if (!std::strcmp(a, "--play-keys") && i + 2 < argc) { const float t = float(std::atof(argv[++i])); playScript.push_back({t, argv[++i]}); }
         else if (!std::strcmp(a, "--disasters-only") && i + 1 < argc) { disastersOften = true; disastersOnly = std::atoi(argv[++i]); }
+        else if (!std::strcmp(a, "--list-buildings")) listBuildings = true;
         else if (!std::strcmp(a, "--disasters-often")) disastersOften = true;
         else if (!std::strcmp(a, "--disaster-look")) disasterLook = true;
         else if (!std::strcmp(a, "--disaster-time") && i + 1 < argc) disasterTime = float(std::atof(argv[++i]));
@@ -889,6 +890,7 @@ int main(int argc, char** argv) {
     int framesDrawn = 0;
     const auto world = [&] { return Player::World{*grid, roads, registry, city, agents}; };
     const auto stepIn = [&](const Vec3& where, uint32_t as) { hud.openWindow(Hud::Window::None); placement.setTool(nullptr); hud.closeCategory(); hud.setLayer(CityLayer::Normal); if (gameSpeed != 1.0f) gameSpeed = 1.0f; player.enter(world(), where, as); };
+    if (listBuildings) for (const BuildingInstance& b : registry.buildings()) if (b.def) std::printf("building : %s %.1f %.1f rotation %d\n", b.def->id.c_str(), double(b.worldCentre.x), double(b.worldCentre.z), int(b.rotation));
     if (!playAs.empty()) {
         // For tests: a town without one of these gets one.
         if (const BuildingDef* need = buildingdb::get(playNear)) {
