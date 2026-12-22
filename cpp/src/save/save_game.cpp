@@ -17,7 +17,7 @@ namespace cityscape {
 
 // Everything here is either a plain number or a run of them, written low byte
 // first on every machine the game runs on.
-constexpr uint32_t kSaveVersion = 6;      // 2: buses. 3: railways. 4: bands. 5: travel, forces. 6: space
+constexpr uint32_t kSaveVersion = 7;      // 2: buses. 3: railways. 4: bands. 5: travel, forces. 6: space. 7: districts, bus lines, funfair, matches
 
 struct SaveAccess {
     struct Out {
@@ -120,6 +120,12 @@ struct SaveAccess {
         o.put(p.city.travel.carried);
         for (int i = 0; i < Forces::kServices; ++i) { o.put(p.city.forces.serving[i]); o.put(p.city.forces.recruiting[i]); }
         o.put(p.city.space.launches); o.put(p.city.space.satellites); o.put(p.city.space.landed); o.put(p.city.space.next); o.put(p.city.space.hold);
+        const Districts& ds = p.city.districts;
+        o.put(uint8_t(!ds.of.empty())); if (!ds.of.empty()) o.run(ds.of);
+        o.put(int32_t(ds.active)); for (const District& v : ds.list) { o.put(v.name); o.put(v.policies); o.put(v.taxShift); }
+        for (const BusLine& l : p.city.lines.line) { o.put(l.buses); o.put(uint32_t(l.stops.size())); for (const Coord& c : l.stops) o.put(c); }
+        o.put(p.city.fair.price); o.put(p.city.fair.total);
+        o.put(p.city.matches.price); for (int i = 0; i < Matches::kSports; ++i) { o.put(p.city.matches.won[i]); o.put(p.city.matches.drawn[i]); o.put(p.city.matches.lost[i]); }
         for (const Band& b : m.bands) { o.put(b.seed); o.put(b.genre); o.put(b.fame); o.put(b.gigs); o.run(b.members); }
     }
 
@@ -191,6 +197,20 @@ struct SaveAccess {
                 for (int i = 0; i < Forces::kServices; ++i) { in.get(city.forces.serving[i]); in.get(city.forces.recruiting[i]); if (city.forces.serving[i] < 0) return false; }
             }
             if (in.version >= 6) { SpaceProgram& v = city.space; in.get(v.launches); in.get(v.satellites); in.get(v.landed); in.get(v.next); in.get(v.hold); }
+            if (in.version >= 7) {
+                Districts& ds = city.districts; uint8_t any = 0; in.get(any);
+                if (any) { in.run(ds.of, n); ds.width = w; ds.depth = d; for (uint8_t& t : ds.of) if (t > Districts::kMost) t = 0; }
+                int32_t active = 0; in.get(active); ds.active = std::clamp(int(active), 0, Districts::kMost - 1);
+                for (District& v : ds.list) { in.get(v.name); in.get(v.policies); in.get(v.taxShift); v.taxShift = std::clamp(v.taxShift, -Districts::kMostShift, Districts::kMostShift); }
+                for (BusLine& l : city.lines.line) {
+                    uint32_t stops = 0; in.get(l.buses); in.get(stops);
+                    if (!in.ok || stops > uint32_t(BusLines::kMostStops)) return false;
+                    l.buses = std::clamp(l.buses, 0, BusLines::kMostBuses); l.stops.resize(stops);
+                    for (Coord& c : l.stops) { in.get(c); if (c.x < 0 || c.z < 0 || c.x >= w || c.z >= d) return false; }
+                }
+                city.lines.version = 1; in.get(city.fair.price); in.get(city.fair.total); city.fair.price = std::clamp(city.fair.price, Funfair::kCheapest, Funfair::kDearest);
+                Matches& mt = city.matches; in.get(mt.price); mt.price = std::clamp(mt.price, Matches::kCheapest, Matches::kDearest); for (int i = 0; i < Matches::kSports; ++i) { in.get(mt.won[i]); in.get(mt.drawn[i]); in.get(mt.lost[i]); }
+            }
             m.bands.resize(bands);
             for (Band& b : m.bands) {
                 in.get(b.seed); in.get(b.genre); in.get(b.fame); in.get(b.gigs);

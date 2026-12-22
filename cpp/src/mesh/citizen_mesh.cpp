@@ -124,7 +124,7 @@ void face(MeshBuilder& mb, const Head& hd, const Color& skinTone, const Color& h
 
 } // namespace
 
-void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail) {
+void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail, const Kit* kit) {
     Rng rng(seed);
     const bool child = role == CitizenRole::Child || (role == CitizenRole::Student && rng.chance(0.5f));
     const bool woman = rng.chance(0.5f);
@@ -148,6 +148,7 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
         if (woman && rng.chance(0.4f)) lower = rng.chance(0.5f) ? Dress : Skirt;
         else if (rng.chance(child ? 0.45f : 0.12f)) lower = Shorts;
     }
+    if (pose >= kRide && (lower == Dress || lower == Skirt)) { if (lower == Dress) legs = top; lower = Trousers; }
     if (lower == Dress) { legs = top; if (upper == Coat) upper = Tee; }
     Color inner = rng.chance(0.6f) ? palette::hex("ECE8E0") : pick(rng, tops);
     const Color band = palette::hex("E7ECEC");
@@ -165,6 +166,7 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
         default: break;
     }
 
+    if (kit) { top = kit->top; legs = kit->legs; lower = kit->shorts ? Shorts : Trousers; upper = kit->shorts ? Tee : Shirt; shoe = palette::hex("1B1C20"); }
     mb.pushMatrix();
     mb.scale(tall);
 
@@ -186,6 +188,18 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
         swing[0] = 0.2f; swing[1] = -0.22f; knee[0] = 0.18f; knee[1] = 0.08f;
         arm[0] = 0.75f; arm[1] = 0.55f; elbow[0] = 0.75f; elbow[1] = 0.95f;
     }
+    else if (pose >= kSit) {
+        for (int s = 0; s < 2; ++s) { swing[s] = 1.42f; knee[s] = 1.32f; arm[s] = pose == kSitCheer ? 2.75f - 0.2f * float(s) : 0.75f; elbow[s] = pose == kSitCheer ? 0.2f : 0.45f; }
+    } else if (pose >= kRide) {
+        // Feet on the pedals: work back from each to the hip and the knee.
+        const float a = float(pose - kRide) / 8.0f * kTwoPi;
+        for (int s = 0; s < 2; ++s) {
+            const float f = a + float(s) * kPi, y = -0.355f + std::cos(f) * 0.075f, z = 0.13f + std::sin(f) * 0.075f;
+            const float d = clampf(std::sqrt(y * y + z * z), 0.1f, (thigh + shin) * 0.998f);
+            const float A = std::acos(clampf((thigh * thigh + d * d - shin * shin) / (2 * thigh * d), -1.0f, 1.0f)), B = std::acos(clampf((shin * shin + d * d - thigh * thigh) / (2 * shin * d), -1.0f, 1.0f));
+            swing[s] = std::atan2(z, -y) + A; knee[s] = A + B; arm[s] = 1.12f; elbow[s] = 0.1f;
+        }
+    }
     else if (pose == kCheer) { arm[0] = 2.55f; arm[1] = 2.8f; elbow[0] = 0.35f; elbow[1] = 0.2f; swing[0] = 0.08f; swing[1] = -0.06f; }
     // Stand on whichever foot is lowest.
     Vec3 hip[2], kneeAt[2], ankleAt[2], toe[2];
@@ -198,7 +212,7 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
         toe[s]     = Vec3{0, std::sin(q), std::cos(q)};
         lowest = std::min({lowest, (ankleAt[s] + toe[s] * 0.085f).y - ankle * 0.9f, (ankleAt[s] - toe[s] * 0.025f).y - ankle});
     }
-    const float base = -lowest;             // height of the hips
+    const float base = pose >= kSit ? 0.06f : pose >= kRide ? 0.555f : -lowest;             // height of the hips
     const Vec3 up{0, base, 0};
     // Everything above the hips keeps its place relative to them.
     const auto Y = [&](float y) { return base + (y - 0.5f) * (child ? 0.96f : 1.0f); };
@@ -308,6 +322,9 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
     // --- hats and things carried ---
     const auto crown = [&](float y, float w, float d) { return Ring{hd.at + Vec3{0, y * hd.h, -0.04f * hd.d}, w * hd.w, d * hd.d, {}}; };
     const auto hat = [&](std::vector<Ring> r, const Color& c) { for (Ring& k : r) k.colour = c; skin(mb, r, sides); };
+    if (pose >= kRide && pose < kSit && seed % 3 != 0) hat({crown(0.3f, 1.16f, 1.2f), crown(0.62f, 1.2f, 1.3f), crown(1.0f, 0.98f, 1.1f), crown(1.24f, 0.5f, 0.6f), crown(1.28f, 0.02f, 0.02f)}, palette::hex(seed % 2 ? "E8E9E6" : "2A2D33"));
+    if (kit && kit->hat == 1) hat({crown(-0.35f, 1.26f, 1.16f), crown(0.2f, 1.36f, 1.34f), crown(0.75f, 1.2f, 1.22f), crown(1.12f, 0.66f, 0.7f), crown(1.24f, 0.02f, 0.02f)}, kit->head);
+    if (kit && kit->hat == 2) { hat({crown(0.38f, 1.14f, 1.16f), crown(0.8f, 1.08f, 1.1f), crown(1.12f, 0.6f, 0.62f), crown(1.18f, 0.02f, 0.02f)}, kit->head); mb.addBox(hd.at + Vec3{0, hd.h * 0.42f, hd.d * 1.35f}, {hd.w * 1.3f, hd.h * 0.08f, hd.d * 0.8f}, kit->head); }
     switch (role) {
         case CitizenRole::Farmer: {
             const Color straw = palette::hex("C9AE6C");

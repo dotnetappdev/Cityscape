@@ -31,6 +31,9 @@ public:
     static constexpr float kSurfaceLift = 0.045f;
 
     void initialise(const WorldGrid& grid);
+    // Streets with a painted cycle lane, one byte a tile. Rebuilds what changed.
+    void setCycleLanes(const std::vector<uint8_t>& lanes);
+    bool hasCycleLane(Coord c) const { return !cycle_.empty() && inBounds(c) && cycle_[size_t(index(c))] != 0; }
 
     int tileCount() const { return tileCount_; }
 
@@ -173,6 +176,7 @@ private:
     float deckYAt(Coord c, float x, float z) const;
     void  addDrapedPrism(float x0, float z0, float x1, float z1, float lo, float hi,
                          const Color& col);
+    std::vector<uint8_t>   cycle_;
     std::vector<uint8_t>   mask_;
     std::vector<float>     wear_;      // 0-1, rises with traffic, drives the worn look
     std::vector<float>     traffic_;   // smoothed volume per tile, for the overlay

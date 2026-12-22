@@ -3,6 +3,10 @@
 // ---------------------------------------------------------------------------
 #pragma once
 
+#include "sim/bus_lines.h"
+#include "sim/districts.h"
+#include "sim/funfair.h"
+#include "sim/matches.h"
 #include "sim/music_scene.h"
 #include "sim/space.h"
 #include "sim/travel.h"
@@ -32,9 +36,9 @@ struct Budget {
     int loanCount() const { int n = 0; for (int d : loanDaysLeft) n += d > 0; return n; }
 
     // The day's accounts, filled in by the simulation.
-    int inResidential = 0, inCommercial = 0, inIndustrial = 0, inSales = 0, inTickets = 0, inTravel = 0, inDefence = 0, inSpace = 0;
+    int inResidential = 0, inCommercial = 0, inIndustrial = 0, inSales = 0, inTickets = 0, inTravel = 0, inDefence = 0, inSpace = 0, inBuses = 0, inRides = 0, inMatches = 0;
     int out[int(Department::Count)] = {};
-    int outUtilities = 0, outOther = 0, outLoans = 0;
+    int outUtilities = 0, outOther = 0, outLoans = 0, outPolicies = 0;
 };
 
 struct CityState {
@@ -83,6 +87,10 @@ struct CityState {
     Travel travel;
     Forces forces;
     SpaceProgram space;
+    Districts districts;
+    BusLines lines;
+    Funfair fair;
+    Matches matches;
 
     // ---- networks ----
     // Share of the buildings that need each service and have it. This is the

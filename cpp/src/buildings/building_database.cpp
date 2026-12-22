@@ -1127,7 +1127,10 @@ void buildPlaceables() {
             {"american_football", "American football stadium", 8, 6, 3800, 70, 60, 5, 40.0f, 1.80f, 26.0f, 14.0f, "8E1F2D", "A hundred yards, two end zones and a very big screen."},
             {"bandstand",         "Bandstand",                 3, 3,  240,  4,  2, 1, 12.0f, 0.70f,  1.0f,  4.0f, "2E5B45", "A small stage in the park. Local bands play every evening and sell tickets."},
             {"concert_arena",     "Concert arena",             8, 7, 3200, 60, 45, 3, 40.0f, 1.90f, 28.0f, 18.0f, "6A2C91", "Screens, lights and room for hundreds. Set the ticket price and pick who plays."},
-            {"golf_course",       "Golf course",              14,10, 2600, 34, 16, 2, 30.0f, 1.20f,  4.0f,  0.0f, "4C8C3A", "Nine greens, bunkers, a lake to lose balls in, and a clubhouse."},
+            {"golf_course",       "Golf course",              14,10, 2600, 20, 16, 2, 30.0f, 1.20f,  4.0f,  0.0f, "4C8C3A", "Nine greens, bunkers, a lake to lose balls in, and a clubhouse."},
+            {"amusement_park",    "Amusement park",           12,10, 6800, 64, 60, 3, 44.0f, 2.20f, 30.0f, 14.0f, "D0342C", "A rollercoaster, a big wheel, dodgems and more. Set the ticket price, or have a go yourself."},
+            {"funfair",           "Funfair",                   6, 5, 1300, 18, 14, 1, 24.0f, 1.10f,  8.0f,  7.0f, "E27AA0", "A small big wheel, a carousel and a chair swing. Good for a town just starting out."},
+            {"ice_rink",          "Ice hockey rink",           7, 5, 1900, 30, 24, 2, 26.0f, 1.30f, 16.0f,  8.0f, "2B5FA8", "Hockey in the evening, skating for everyone in the day."},
             {"race_track",        "Racing circuit",           10, 7, 4400, 75, 45, 6, 38.0f, 1.70f, 18.0f, 20.0f, "C8232B", "Cars race here day and night. Loud: keep it away from bedrooms."},
         };
         for (const Venue& v : all) {
@@ -1344,7 +1347,7 @@ void buildPlaceables() {
         d.id = "airport_pier"; d.displayName = "Departures pier";
         d.category = BuildCategory::Transport;
         d.archetype = BuildingArchetype::Terminal;
-        d.sizeX = 6; d.sizeZ = 4; d.cost = 2400; d.upkeepPerDay = 45; d.jobs = 60;
+        d.sizeX = 6; d.sizeZ = 4; d.cost = 2400; d.upkeepPerDay = 28; d.jobs = 60;
         d.powerDemand = 18.0f; d.waterDemand = 14.0f; d.sewageOutput = 12.0f; d.noisePerDay = 6.0f;
         d.requiredLevel = 5; d.xpReward = 260;
         d.iconColor = palette::hex("4F7C93");
@@ -1382,7 +1385,7 @@ void buildPlaceables() {
         d.id = "space_centre"; d.displayName = "Space centre";
         d.category = BuildCategory::Industry;
         d.archetype = BuildingArchetype::Hangar;
-        d.sizeX = 16; d.sizeZ = 13; d.cost = 14000; d.upkeepPerDay = 160; d.jobs = 180;
+        d.sizeX = 16; d.sizeZ = 13; d.cost = 14000; d.upkeepPerDay = 90; d.jobs = 180;
         d.powerDemand = 45.0f; d.waterDemand = 25.0f; d.sewageOutput = 18.0f; d.noisePerDay = 24.0f;
         d.maxSlope = 2.0f; d.requiredLevel = 6; d.xpReward = 1200;
         d.iconColor = palette::hex("1C4E8A");
@@ -1392,9 +1395,9 @@ void buildPlaceables() {
     {
         struct Base { const char* id; const char* name; int x, z, cost, upkeep, jobs; bool shore; float noise; const char* colour; const char* about; };
         const Base bases[] = {
-            {"army_base",  "Army base",      8, 7, 4200, 60, 120, false, 12.0f, "59603C", "Barracks, tanks and two helicopters. People can sign up at 18."},
-            {"air_base",   "Air force base", 12, 6, 6500, 85, 90, false, 22.0f, "5E93C8", "Fighter jets with their own strip. As loud as an airport, so keep it away from homes."},
-            {"naval_yard", "Naval yard",     9, 6, 5600, 75, 110, true,  8.0f,  "33506B", "Dry dock, warships and submarines. Has to be on the shore."}};
+            {"army_base",  "Army base",      8, 7, 4200, 34, 120, false, 12.0f, "59603C", "Barracks, tanks and two helicopters. People can sign up at 18."},
+            {"air_base",   "Air force base", 12, 6, 6500, 46, 90, false, 22.0f, "5E93C8", "Fighter jets with their own strip. As loud as an airport, so keep it away from homes."},
+            {"naval_yard", "Naval yard",     9, 6, 5600, 40, 110, true,  8.0f,  "33506B", "Dry dock, warships and submarines. Has to be on the shore."}};
         for (const Base& b : bases) {
             BuildingDef d;
             d.id = b.id; d.displayName = b.name;
@@ -1665,6 +1668,21 @@ void buildPlaceables() {
         d.iconColor      = palette::hex("7A8CD4");
         d.description    = "Clean industry for an educated workforce. Needs a university.";
         add(std::move(d));
+    }
+    {
+        struct Tool { const char* id; const char* name; BuildCategory where; int cost; const char* colour; const char* about; };
+        const Tool tools[] = {
+            {"district_paint", "Paint district", BuildCategory::Zoning, 0, "2F9E8F", "Mark out part of the city, then give it its own rules and tax."},
+            {"district_rub", "Rub out district", BuildCategory::Zoning, 0, "8A9299", "Take land back out of a district."},
+            {"bus_line", "Draw a bus line", BuildCategory::Transport, 15, "E23D3D", "Click streets in turn to make stops. Click the first one again to finish."},
+            {"move_building", "Move a building", BuildCategory::Demolish, 0, "3A86B5", "Pick up anything and put it somewhere else, for a tenth of its price."}};
+        for (const Tool& t : tools) {
+            BuildingDef d;
+            d.id = t.id; d.displayName = t.name; d.category = t.where; d.cost = t.cost; d.upkeepPerDay = 0;
+            d.requiresRoad = false; d.requiresFlat = false; d.requiredLevel = 0; d.xpReward = 0;
+            d.isCityTool = true; d.iconColor = palette::hex(t.colour); d.description = t.about;
+            add(std::move(d));
+        }
     }
     {
         BuildingDef d;

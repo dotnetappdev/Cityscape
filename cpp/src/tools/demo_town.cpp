@@ -1,3 +1,5 @@
+#include "sim/bus_lines.h"
+#include "sim/districts.h"
 #include "tools/demo_town.h"
 #include "buildings/building_database.h"
 #include "math/rng.h"
@@ -135,19 +137,24 @@ bool claimSite(WorldGrid& grid, RoadNetwork& roads, Coord centre, int radius, in
         std::vector<int32_t> from(size_t(gw) * size_t(grid.depth()), -2);
         std::vector<Coord> queue{gate};
         from[idx(gate)] = -1;
+        for (int u = 0; u < W; ++u) if (u != gateU) { const Coord c = tileOf(s, u, gateV); from[idx(c)] = -1; queue.push_back(c); }
         Coord reached = Coord::invalid();
         const int w = s.turn % 2 ? D : W, d = s.turn % 2 ? W : D;
-        const auto inside = [&](Coord c) { return c.x >= s.o.x - 1 && c.z >= s.o.z - 1 && c.x <= s.o.x + w && c.z <= s.o.z + d; };
+        // In the site's own frame. The road may leave its row outwards, or off
+        // either end, and past the car parks only along the drive.
+        const auto barred = [&](Coord c) {
+            const int a = c.x - s.o.x, b = c.z - s.o.z;
+            const int u = s.turn % 2 ? b : a, v = s.turn == 0 ? b : s.turn == 1 ? a : s.turn == 2 ? d - 1 - b : w - 1 - a;
+            if (u < -1 || v < -1 || u > W || v > D) return false;
+            if (v == gateV) return false;
+            return !(v > gateV && (u == gateU || v >= D));
+        };
         for (size_t q = 0; q < queue.size() && !reached.valid(); ++q)
             for (const Coord& step : gridmath::kNeighbours4) {
                 const Coord c = queue[q] + step;
                 if (!grid.inBounds(c) || from[idx(c)] != -2) continue;
                 const Tile& t = grid.at(c);
-                if (inside(c) && !t.hasRoad()) {                        // only straight out
-                    bool drive = false;
-                    for (int v = gateV; v <= D; ++v) drive |= c == tileOf(s, gateU, v);
-                    if (!drive) continue;
-                }
+                if (barred(c) && !t.hasRoad()) continue;
                 if (t.isWater() || t.buildingId >= 0 || (t.flags & (TF_Blocked | TF_Rail))) continue;
                 if (std::fabs(t.height - grid.at(queue[q]).height) > 0.75f) continue;
                 from[idx(c)] = int32_t(queue[q].z * gw + queue[q].x);
@@ -164,7 +171,7 @@ bool claimSite(WorldGrid& grid, RoadNetwork& roads, Coord centre, int radius, in
     // Level the ground, keeping it clear of the water, and ease the edges in.
     const int w = best.turn % 2 ? D : W, d = best.turn % 2 ? W : D;
     const float water = grid.highestAdjacentWaterLevel({best.o.x - 5, best.o.z - 5}, w + 10, d + 10) + 0.22f;
-    const float level = shore == Shore::Touching ? std::max(0.42f, water) : std::max({grid.averageCornerHeight(best.o, w, d), 0.45f, water});
+    const float level = shore == Shore::Touching ? std::max(0.42f, std::min(1.1f, grid.averageCornerHeight(best.o, w, d))) : std::max({grid.averageCornerHeight(best.o, w, d), 0.45f, water});
     grid.levelFootprintTo(best.o, w, d, level);
     for (int ring = 1; ring <= 4; ++ring)
         for (int z = best.o.z - ring; z <= best.o.z + d + ring; ++z)
@@ -234,12 +241,37 @@ int buildOutpost(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& registry
     const BuildingDef* def = buildingdb::get(id);
     Site s;
     if (!def || !claimSite(grid, roads, centre, radius, def->sizeX, def->sizeZ + 1, def->sizeX / 2, def->sizeZ, away, shore, s)) { std::printf("outpost  : no room for %s\n", id); return 0; }
+    // The road up the hill may have pulled the corners about.
+    const Coord p = tileOf(s, 0, 0), q = tileOf(s, def->sizeX - 1, def->sizeZ - 1); const Coord o{std::min(p.x, q.x), std::min(p.z, q.z)};
+    const int sx = std::abs(p.x - q.x) + 1, sz = std::abs(p.z - q.z) + 1;
+    grid.levelFootprintTo(o, sx, sz, std::max(0.42f, grid.averageCornerHeight(o, sx, sz))); grid.rebuildTileHeights(); roads.markAllDirty();
     const bool ok = putOn(grid, registry, s, id, 0, 0, 0, 7);
     std::printf("outpost  : %s at %d %d, facing %d\n", id, s.o.x, s.o.z, s.turn);
     return ok;
 }
 
 } // namespace
+
+void planTown(const WorldGrid& grid, const RoadNetwork& roads, Coord centre, Districts& d, BusLines& lines) {
+    const auto wash = [&](int which, int x, int z, float r, std::initializer_list<Policy> rules) { d.active = which; d.paint(grid, {centre.x + x, centre.z + z}, r, false); for (Policy p : rules) if (!d.list[which].has(p)) d.list[which].toggle(p); };
+    wash(0, 0, 0, 13.0f, {Policy::CycleLanes, Policy::NoLorries, Policy::Recycling});
+    wash(1, 21, 4, 11.0f, {Policy::Recycling, Policy::SmokeAlarms}); wash(1, 20, -10, 7.0f, {});
+    wash(2, -22, 3, 11.0f, {Policy::Watch, Policy::LowRise}); wash(3, 0, -23, 10.0f, {Policy::SaveEnergy, Policy::CycleLanes});
+    d.active = 0; d.list[1].taxShift = 2;
+    // The nearest street to each of a ring of points.
+    const auto ring = [&](std::initializer_list<Coord> around) {
+        if (!lines.startNew()) return;
+        for (const Coord& want : around) {
+            Coord best = Coord::invalid(); int near = 9;
+            for (int z = -5; z <= 5; ++z) for (int x = -5; x <= 5; ++x) { const Coord c{centre.x + want.x + x, centre.z + want.z + z}; if (grid.inBounds(c) && roads.isDrivable(c) && !roads.isBridge(c) && std::abs(x) + std::abs(z) < near) { near = std::abs(x) + std::abs(z); best = c; } }
+            if (best.valid()) lines.addStop(roads, best);
+        }
+        lines.finish();
+    };
+    ring({{14, 0}, {10, 10}, {0, 15}, {-10, 10}, {-15, 0}, {-10, -10}, {0, -15}, {10, -10}});
+    ring({{-26, 0}, {-16, 3}, {-6, 1}, {5, -1}, {16, 2}, {27, 1}, {16, 9}, {0, 7}, {-16, 9}});
+    lines.line[0].buses = 3; lines.line[1].buses = 3;
+}
 
 TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& registry,
                      Coord centre, int32_t seed, int radius) {
@@ -365,8 +397,8 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
         // Substations and towers are what carry the grid out to the edge of
         // town, so there are more of them than there are sources.
         const int wanted = def->id == "power_substation" ? 6
-                         : def->sewageCapacity > 0.01f   ? 5
-                         : def->waterProduced  > 0.01f   ? 8 : 3;
+                         : def->sewageCapacity > 0.01f   ? 6
+                         : def->waterProduced  > 0.01f   ? 11 : 5;
         for (int n = 0; n < wanted; ++n)
             // Each one tries its own sector first, so they spread round the
             // town instead of all serving the same corner of it.
@@ -442,6 +474,7 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
     report.buildings += buildOutpost(grid, roads, registry, centre, radius, "space_centre", 16, Shore::Near);
     report.buildings += buildOutpost(grid, roads, registry, centre, radius, "air_base", 12, Shore::None);
     report.buildings += buildOutpost(grid, roads, registry, centre, radius, "army_base", 5, Shore::None);
+    report.buildings += buildOutpost(grid, roads, registry, centre, radius, "amusement_park", 1, Shore::None);
     report.buildings += buildOutpost(grid, roads, registry, centre, radius, "golf_course", 2, Shore::None);
     report.buildings += buildOutpost(grid, roads, registry, centre, radius, "pasture_cows", 1, Shore::None);
     report.buildings += buildOutpost(grid, roads, registry, centre, radius, "pasture_sheep", 1, Shore::None);
@@ -450,7 +483,7 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
 
     // Somewhere to play, and the big things that need the room, before the
     // houses take it all.
-    for (const char* id : {"concert_arena", "race_track", "american_football", "baseball_park", "university", "hospital", "school_high",
+    for (const char* id : {"concert_arena", "race_track", "american_football", "baseball_park", "ice_rink", "stadium", "university", "hospital", "school_high",
                            "swimming_pool", "tennis_courts", "basketball_court", "bandstand", "travel_agent", "helipad", "sports_field"}) {
         const BuildingDef* def = buildingdb::get(id);
         if (!def) continue;

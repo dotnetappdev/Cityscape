@@ -50,6 +50,7 @@ void elbowPath(Coord a, Coord b, std::vector<Coord>& out) {
 
 void PlacementController::setTool(const BuildingDef* def) {
     tool_ = def;
+    carrying_ = -1;
     rotation_ = 0;
     dragging_ = false;
     ghostBuilder_.clear();
@@ -122,6 +123,7 @@ void PlacementController::update(const InputState& input, const Camera& camera,
     }
 
     if (input.pressed(Key::R)) rotate();
+    if (special(input, grid, roads, registry, terrain, city)) return;
 
     // ---- terraforming: hold and sculpt ----
     if (tool_->terrainOp != BuildingDef::TerrainOp::None) {
@@ -246,6 +248,76 @@ void PlacementController::update(const InputState& input, const Camera& camera,
     rebuildGhost(grid, roads, registry, city);
 }
 
+
+// Tools that build nothing: painting districts, drawing bus lines, moving.
+bool PlacementController::special(const InputState& input, WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& registry, TerrainRenderer& terrain, CityState& city) {
+    const std::string& id = tool_->id;
+    const auto disc = [&](float r) {
+        ghostBuilder_.clear();
+        const int reach = int(std::ceil(r));
+        for (int z = hover_.tile.z - reach; z <= hover_.tile.z + reach; ++z)
+            for (int x = hover_.tile.x - reach; x <= hover_.tile.x + reach; ++x) {
+                const float dx = float(x - hover_.tile.x), dz = float(z - hover_.tile.z);
+                if (grid.inBounds(x, z) && dx * dx + dz * dz <= r * r) ghostBuilder_.addFlatQuad({float(x) + 0.5f, std::max(grid.at(x, z).height, grid.at(x, z).isWater() ? grid.getWaterLevel(x, z) : -99.0f) + 0.07f, float(z) + 0.5f}, 1.0f, 1.0f, Color{1, 1, 1, 1});
+            }
+        ghostBuilder_.toMesh(ghostMesh_, true);
+    };
+    if (id == "district_paint" || id == "district_rub") {
+        const bool rub = id == "district_rub";
+        Districts& d = city.districts;
+        if (input.pressed(Key::LeftBracket))  districtRadius_ = std::max(0.5f, districtRadius_ - 1.0f);
+        if (input.pressed(Key::RightBracket)) districtRadius_ = std::min(9.5f, districtRadius_ + 1.0f);
+        if (input.down(MouseButton::Left)) d.paint(grid, hover_.tile, districtRadius_, rub);
+        const std::string& name = d.list[d.active].name;
+        status_ = rub ? "Hold to rub out districts. [ and ] change the size" : "Hold to paint " + (name.empty() ? std::string("a new district") : name) + ". [ and ] change the size";
+        Color c = rub ? Color{1, 1, 1, 0.4f} : palette::hex(Districts::colour(d.active)); if (!rub) c.a = 0.45f;
+        ghostTint_ = c; disc(districtRadius_);
+        return true;
+    }
+    if (id == "bus_line") {
+        BusLines& l = city.lines;
+        const bool road = roads.isDrivable(hover_.tile);
+        const size_t stops = l.drawing >= 0 ? l.line[l.drawing].stops.size() : 0;
+        status_ = !road ? "Point at a road to put a bus stop there" : stops == 0 ? "Click to place the first stop" : stops == 1 ? "Click to place the next stop"
+                  : l.line[l.drawing].stops.front() == hover_.tile ? "Click to finish the line" : "Click for another stop, or the first stop again to finish";
+        if (road && input.pressed(MouseButton::Left)) {
+            const BusLines::Added a = l.addStop(roads, hover_.tile);
+            if (a == BusLines::Added::Stop) city.funds -= tool_->cost;
+        }
+        ghostTint_ = road ? kValid : kInvalid; disc(0.4f);
+        return true;
+    }
+    if (id == "move_building") {
+        const auto& all = registry.buildings();
+        if (carrying_ >= 0 && (size_t(carrying_) >= all.size() || !all[size_t(carrying_)].def)) carrying_ = -1;
+        if (carrying_ < 0) {
+            const BuildingInstance* b = registry.at(hover_.tile);
+            status_ = b ? "Click to pick up the " + b->def->displayName : "Point at a building to move it";
+            ghostBuilder_.clear();
+            if (b) for (int z = 0; z < b->sizeZ(); ++z) for (int x = 0; x < b->sizeX(); ++x) ghostBuilder_.addFlatQuad({float(b->origin.x + x) + 0.5f, b->worldCentre.y + 0.09f, float(b->origin.z + z) + 0.5f}, 1.0f, 1.0f, Color{1, 1, 1, 1});
+            ghostTint_ = kValid; ghostBuilder_.toMesh(ghostMesh_, true);
+            if (b && input.pressed(MouseButton::Left)) { carrying_ = b->id; rotation_ = b->rotation; }
+            return true;
+        }
+        const BuildingInstance& b = all[size_t(carrying_)];
+        const int fee = std::max(10, b.def->cost / 10);
+        const PlacementResult ok = int64_t(fee) > city.funds ? PlacementResult::TooExpensive : registry.validate(*b.def, hover_.tile, rotation_);
+        status_ = "Move the " + b.def->displayName + " here  -  $" + std::to_string(fee) + (ok == PlacementResult::Ok ? "" : std::string("  -  ") + describe(ok));
+        if (ok == PlacementResult::Ok && input.pressed(MouseButton::Left)) {
+            int32_t now = -1;
+            if (registry.move(grid, carrying_, hover_.tile, rotation_, now) == PlacementResult::Ok) {
+                city.funds -= fee; carrying_ = -1;
+                registry.refresh(grid); terrain.markAllDirty(); terrain.refresh(grid);
+                return true;
+            }
+        }
+        const BuildingDef* tool = tool_; tool_ = b.def;
+        rebuildGhost(grid, roads, registry, city);
+        tool_ = tool; ghostTint_ = ok == PlacementResult::Ok ? kValid : kInvalid;
+        return true;
+    }
+    return false;
+}
 
 bool PlacementController::applyTerrainBrush(WorldGrid& grid, Coord centre,
                                             BuildingDef::TerrainOp op, float strength) {

@@ -14,6 +14,8 @@
 #include "buildings/road_network.h"
 #include "math/rng.h"
 #include "mesh/vehicle_mesh.h"
+#include "sim/bus_lines.h"
+#include "sim/districts.h"
 
 #include <cstdint>
 #include <functional>
@@ -28,6 +30,8 @@ struct TrafficPlan {
     bool schoolRun = false;       // the hours school buses are out
     bool police = false;
     bool farms = false;
+    const BusLines* lines = nullptr;
+    const Districts* districts = nullptr;
 };
 
 class Traffic {
@@ -47,6 +51,11 @@ public:
 
     // Tells the streets how busy they are, so routes steer clear of jams.
     void report(RoadNetwork& roads) const;
+    // One vehicle, to follow it down the road.
+    struct Sighting { uint32_t id = 0; VehicleKind kind = VehicleKind::Car; int line = -1; Vec3 at{}; float heading = 0, speed = 0; };
+    std::vector<Sighting> sightings() const;
+    float clock() const { return clock_; }
+    int  lorriesWhereBanned() const;
     int  count() const { return int(cars_.size()); }
     // For tests: the largest angle between where any vehicle points and where
     // it went, and how many are standing still.
@@ -72,7 +81,16 @@ private:
         Vec3  at{};               // middle of the front vehicle
         float heading = 0.0f;
         float retry = 0.0f;
+        uint32_t id = 0;
+        int   line = -1; size_t leg = 0;    // on one of the player's bus lines, heading for stop `leg`
+        float dwell = 0.0f;
     };
+    bool  nextLeg(const RoadNetwork& roads, Car& car);
+    static bool isLorry(VehicleKind k) { return k == VehicleKind::BoxTruck || k == VehicleKind::Truck || k == VehicleKind::Tipper || k == VehicleKind::Tanker || k == VehicleKind::TractorUnit; }
+    std::vector<std::vector<Coord>> stops_ = std::vector<std::vector<Coord>>(BusLines::kMost);
+    const Districts* districts_ = nullptr;
+    int32_t linesVersion_ = -1;
+    uint32_t nextId_ = 1;
 
     bool  route(const RoadNetwork& roads, Car& car, bool fresh);
     void  detour(const RoadNetwork& roads, Car& car);

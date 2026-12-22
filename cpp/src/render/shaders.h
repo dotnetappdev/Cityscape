@@ -161,6 +161,7 @@ uniform vec2      uLightScale;          // world to texture; 0 switches it off
 uniform sampler2D uFieldMap;            // r how good, g whether to show it
 uniform vec2      uFieldScale;
 uniform float     uFieldStrength;       // 0 no map
+uniform float     uFieldColoured;       // the map is colours already
 uniform float     uFieldSafe;           // orange to blue instead of red to green
 uniform float     uGhost;               // 1 fades the town to look underneath
 uniform vec2      uWindowsLit;          // share of rooms with a light on: homes, work
@@ -543,11 +544,13 @@ void main() {
 
     if (uFieldStrength > 0.0) {
         // A map laid over the town: the town goes grey, the ground takes colour.
-        vec2 f = texture(uFieldMap, vWorldPos.xz * uFieldScale).rg;
+        vec4 whole = texture(uFieldMap, vWorldPos.xz * uFieldScale);
+        vec2 f = whole.rg;
         vec3 bad = mix(vec3(0.62, 0.05, 0.04), vec3(0.80, 0.26, 0.01), uFieldSafe);
         vec3 mid = mix(vec3(0.78, 0.50, 0.04), vec3(0.62, 0.60, 0.55), uFieldSafe);
         vec3 fine = mix(vec3(0.05, 0.42, 0.10), vec3(0.02, 0.17, 0.62), uFieldSafe);
         vec3 ramp = f.r < 0.5 ? mix(bad, mid, f.r * 2.0) : mix(mid, fine, f.r * 2.0 - 1.0);
+        if (uFieldColoured > 0.5) { ramp = whole.rgb / max(whole.a, 0.05) * whole.a; f.g = whole.a; }
         float grey = dot(lit, vec3(0.3, 0.55, 0.15));
         float flatness = n.y > 0.75 && (material == 6 || material == 5 || material == 11 || material == 12) ? 1.0 : 0.42;
         lit = mix(lit, vec3(grey) * 0.85 + 0.03, uFieldStrength);
@@ -632,12 +635,13 @@ uniform mat4      uViewProjection;
 uniform sampler2D uScene;           // the solid world, half size
 uniform sampler2D uSceneDepth;
 uniform float     uHasScene;
-uniform float     uFar;             // the far plane; near is always 0.5
+uniform float     uFar;             // the far plane
+uniform float     uNearPlane;
 uniform vec2      uWind;
 
 float alongView(float depth) {
     float z = depth * 2.0 - 1.0;
-    return 2.0 * 0.5 * uFar / (uFar + 0.5 - z * (uFar - 0.5));
+    return 2.0 * uNearPlane * uFar / (uFar + uNearPlane - z * (uFar - uNearPlane));
 }
 
 // The surface as a spread of wind-driven waves: long ones first, each next one
@@ -773,6 +777,38 @@ void main() {
 )GLSL";
 
 // Everything behind the world: one triangle over the whole screen.
+// The finished picture again, sharp at one distance and soft either side.
+inline constexpr const char* kLensVS = R"GLSL(
+#version 330 core
+out vec2 vNdc;
+void main() { vNdc = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); gl_Position = vec4(vNdc, 0.0, 1.0); }
+)GLSL";
+inline constexpr const char* kLensFS = R"GLSL(
+#version 330 core
+in vec2 vNdc;
+uniform sampler2D uPicture;
+uniform sampler2D uDepth;
+uniform vec2  uTexel;
+uniform float uNear, uFar, uFocus, uBlur;
+out vec4 FragColor;
+float away(vec2 uv) { float z = texture(uDepth, uv).r * 2.0 - 1.0; return 2.0 * uNear * uFar / (uFar + uNear - z * (uFar - uNear)); }
+float soft(vec2 uv) { float d = away(uv); return clamp((abs(d - uFocus) / d - 0.10) * 2.2, 0.0, 1.0); }
+void main() {
+    vec2 uv = vNdc * 0.5 + 0.5;
+    float here = soft(uv);
+    vec3 sum = texture(uPicture, uv).rgb; float n = 1.0;
+    for (int i = 1; i < 44; ++i) {
+        float a = float(i) * 2.39996, r = sqrt(float(i) / 44.0);
+        vec2 at = uv + vec2(cos(a), sin(a)) * r * uBlur * max(here, 0.12) * uTexel;
+        // Something sharp does not smear into the blur behind it.
+        float w = max(0.02, min(here, 1.0)) * mix(0.15, 1.0, soft(at)) ;
+        vec3 c = texture(uPicture, at).rgb; w *= 1.0 + 2.0 * pow(dot(c, vec3(0.33)), 4.0);
+        sum += c * w; n += w;
+    }
+    FragColor = vec4(sum / n, 1.0);
+}
+)GLSL";
+
 inline constexpr const char* kSkyVS = R"GLSL(
 #version 330 core
 uniform mat4 uInverse;

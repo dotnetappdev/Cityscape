@@ -9,6 +9,8 @@
 #include "agents/crowds.h"
 #include "agents/movers.h"
 #include "agents/rockets.h"
+#include "agents/rides.h"
+#include "agents/match_day.h"
 #include "audio/sound.h"
 #include "render/camera.h"
 #include "sim/city_simulation.h"
@@ -21,7 +23,7 @@ public:
     // Once a frame. `day` is 0 at night and 1 in full daylight.
     void hear(Sound& sound, const Camera& camera, const WorldGrid& grid, const RoadNetwork& roads, const BuildingRegistry& buildings,
               const CitySimulation& sim, const CityState& city, const AgentManager& agents, const Movers& movers, const Boats& boats,
-              const Crowds& crowds, const Rockets& rockets, const WeatherState& sky, float day, bool inMenu, bool running, float effects, float music, float dt);
+              const Crowds& crowds, const Rockets& rockets, const Rides& rides, const MatchDay& matchDay, const WeatherState& sky, float day, bool inMenu, bool running, float effects, float music, float dt);
 
 private:
     Rng   rng_{77};

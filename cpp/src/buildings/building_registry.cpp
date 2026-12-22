@@ -214,6 +214,30 @@ int32_t BuildingRegistry::place(WorldGrid& grid, const BuildingDef& def, Coord o
     return inst.id;
 }
 
+PlacementResult BuildingRegistry::move(WorldGrid& grid, int32_t id, Coord origin, int rotation, int32_t& newId) {
+    newId = -1;
+    if (id < 0 || size_t(id) >= instances_.size() || !instances_[size_t(id)].def) return PlacementResult::OutOfBounds;
+    const BuildingInstance was = instances_[size_t(id)];
+    demolish(grid, was.origin);
+    const PlacementResult ok = validate(*was.def, origin, rotation);
+    const bool good = ok == PlacementResult::Ok;
+    // Back exactly where it stood if the new place will not do.
+    BuildingInstance& slot = instances_[size_t(id)];
+    if (!good) {
+        slot = was; ++liveCount_;
+        for (int z = was.origin.z; z < was.origin.z + was.sizeZ(); ++z)
+            for (int x = was.origin.x; x < was.origin.x + was.sizeX(); ++x) { Tile& t = grid.at(x, z); t.buildingId = id; t.flags |= TF_Occupied; }
+        return ok;
+    }
+    newId = place(grid, *was.def, origin, rotation, was.seed);
+    BuildingInstance& now = instances_[size_t(newId)];
+    BuildingInstance keep = was;
+    keep.id = newId; keep.origin = now.origin; keep.rotation = now.rotation; keep.worldCentre = now.worldCentre;
+    keep.frontDoor = now.frontDoor; keep.hasRoadAccess = now.hasRoadAccess;
+    now = keep;
+    return PlacementResult::Ok;
+}
+
 bool BuildingRegistry::demolish(WorldGrid& grid, Coord c) {
     if (!grid.inBounds(c)) return false;
     const int32_t id = grid.at(c).buildingId;

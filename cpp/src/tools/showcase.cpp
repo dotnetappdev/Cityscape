@@ -69,7 +69,7 @@ int auditBuildings() {
     MeshBuilder probe;
 
     for (const BuildingDef& def : buildingdb::all()) {
-        if (def.isZoneTool || def.isRoadTool) continue;
+        if (def.isZoneTool || def.isCityTool || def.isRoadTool) continue;
 
         for (int s = 0; s < 6; ++s) {
             probe.clear();
@@ -208,7 +208,7 @@ bool build(const std::string& name, MeshBuilder& mb, float& widthOut, float& dep
         // storey counts are the ones the game actually places.
         const BuildingDef* perArchetype[int(BuildingArchetype::Count)] = {};
         for (const BuildingDef& d : buildingdb::all()) {
-            if (d.isZoneTool || d.isRoadTool) continue;
+            if (d.isZoneTool || d.isCityTool || d.isRoadTool) continue;
             const size_t a = size_t(d.archetype);
             // Prefer the largest example: a big footprint shows more of the
             // recipe than a one-tile version of the same thing.

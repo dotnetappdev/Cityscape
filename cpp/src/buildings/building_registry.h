@@ -107,6 +107,9 @@ public:
     int32_t place(WorldGrid& grid, const BuildingDef& def, Coord origin, int rotation,
                   int32_t seed, bool levelGround = true);
 
+    // Picks a building up and puts it down somewhere else, people and all.
+    // Returns why not, with the building left where it was.
+    PlacementResult move(WorldGrid& grid, int32_t id, Coord origin, int rotation, int32_t& newId);
     bool demolish(WorldGrid& grid, Coord c);
 
     const BuildingInstance* at(Coord c) const;

@@ -1,5 +1,6 @@
 #include "agents/agent_manager.h"
 #include "sim/emergencies.h"
+#include "sim/opinions.h"
 #include "world/gridmath.h"
 
 #include <algorithm>
@@ -95,19 +96,14 @@ bool AgentManager::chooseRoute(const RoadNetwork& roads, Agent& agent, Rng& rng)
     return false;
 }
 
-void AgentManager::setShops(const BuildingRegistry& registry) {
-    shops_.clear();
-    for (const BuildingInstance& b : registry.buildings()) {
-        if (!b.isShop() || !b.frontDoor.valid() || !b.isComplete()) continue;
-        // The door is in the middle of the front, which faces rotation * 90.
-        const float a = float(b.rotation) * 90.0f * kDeg2Rad;
-        const Vec3 out{std::sin(a), 0.0f, std::cos(a)};
-        const float half = float(b.def->sizeZ) * 0.5f;
-        const Vec3 door = b.worldCentre + out * (half - 0.04f);
-        const Vec3 kerb = b.worldCentre + out * (half + 0.5f);
-        const Coord road{int(std::floor(kerb.x)), int(std::floor(kerb.z))};
-        shops_.push_back({b.id, road, door, 1.0f + float(b.def->jobs) * 0.05f});
-    }
+void AgentManager::setPlaces(const BuildingRegistry& registry, const Matches& matches, const MusicScene& music, float hour) {
+    places_.gather(registry, matches, music, hour);
+}
+
+std::vector<int> AgentManager::census() const {
+    std::vector<int> n(size_t(Want::Count), 0);
+    for (const Agent& a : agents_) if (a.onFoot) ++n[size_t(a.mind.want)];
+    return n;
 }
 
 void AgentManager::setHomes(const BuildingRegistry& registry) {
@@ -119,6 +115,12 @@ void AgentManager::setHomes(const BuildingRegistry& registry) {
         Agent& a = agents_[i];
         if (!a.onFoot || std::find(homes_.begin(), homes_.end(), a.homeId) != homes_.end()) continue;
         a.homeId = homes_[size_t(rng_.range(0, int(homes_.size())))];
+        const uint32_t seed = personSeed(int(i));
+        a.mind.born(seed, CitizenRole(a.templateIndex / kLooks));
+        // A job not too far from home, for most of them.
+        const auto& jobs = places_.of[size_t(Want::Work)]; const BuildingInstance& home = registry.buildings()[size_t(a.homeId)];
+        a.mind.work = -1; float best = 1e9f;
+        if (seed % 5u != 0) for (int k = 0; k < 6 && !jobs.empty(); ++k) { const Spot& p = jobs[size_t(rng_.range(0, int(jobs.size())))]; const float d = (p.door - home.worldCentre).length() / p.pull; if (d < best) { best = d; a.mind.work = p.id; } }
     }
 }
 
@@ -126,13 +128,15 @@ AgentManager::Person AgentManager::person(int index) const {
     Person p;
     if (index < 0 || index >= int(agents_.size())) return p;
     const Agent& a = agents_[size_t(index)];
-    if (!a.onFoot || a.path.empty() || a.errand == Agent::Errand::Inside) return p;
+    if (!a.onFoot) return p;
     static const char* jobs[] = {"Resident", "Builder", "Farmer", "Child", "Police officer", "Firefighter", "Nurse", "Out shopping", "Student", "Soldier", "Sailor", "Pilot"};
     p.job = jobs[std::clamp(a.templateIndex / kLooks, 0, 11)];
     p.home = a.homeId;
     p.seed = personSeed(index);
     p.at = a.position;
-    p.valid = true;
+    p.mind = &a.mind;
+    p.inside = a.errand == Agent::Errand::Inside;
+    p.valid = !a.path.empty() && !p.inside;
     return p;
 }
 
@@ -167,34 +171,46 @@ void AgentManager::addCrews(const RoadNetwork& roads) {
     }
 }
 
-bool AgentManager::goShopping(const RoadNetwork& roads, Agent& agent) {
-    if (shops_.empty()) return false;
-    const Coord from = agent.path.empty()
-                     ? randomTile(roads, rng_, true)
-                     : agent.path[std::min(agent.pathIndex, agent.path.size() - 1)];
+// Weighs up what to do next and sets off. False for a walk with no purpose.
+bool AgentManager::goSomewhere(const RoadNetwork& roads, Agent& agent, int index) {
+    (void)index;
+    const Coord from = agent.path.empty() ? randomTile(roads, rng_, true) : agent.path[std::min(agent.pathIndex, agent.path.size() - 1)];
     if (!from.valid()) return false;
-
-    // Nearby and big both draw people in; the pick is weighted, not fixed.
-    const Shop* best = nullptr;
-    float bestScore = 0.0f;
-    for (int i = 0; i < 8; ++i) {
-        const Shop& s = shops_[size_t(rng_.range(0, int(shops_.size())))];
-        if (!roads.isWalkable(s.road)) continue;
-        const float score = s.pull * rng_.range(0.5f, 1.0f) /
-                            (4.0f + float(gridmath::manhattan(from, s.road)));
-        if (score > bestScore) { bestScore = score; best = &s; }
-    }
-    if (!best) return false;
-    if (from == best->road) agent.path.assign(1, from);
-    else if (!pathfinder_.find(roads, from, best->road, true, agent.path)) return false;
-
+    const CitizenRole role = CitizenRole(agent.templateIndex / kLooks);
+    const Outing o = decide(agent.mind, places_, agent.homeId, from, role, hour_, wet_, rng_);
+    agent.mind.want = o.want; agent.mind.going = o.place ? o.place->id : -1; agent.mind.where = o.place ? o.place->name : std::string();
+    if (!o.place || !roads.isWalkable(o.place->road)) { agent.mind.want = Want::Stroll; return false; }
+    if (from == o.place->road) agent.path.assign(1, from);
+    else if (!pathfinder_.find(roads, from, o.place->road, true, agent.path)) { agent.mind.want = Want::Stroll; return false; }
     agent.pathIndex = 0;
-    if (agent.position.x == 0.0f && agent.position.z == 0.0f)
-        agent.position = {float(from.x) + 0.5f, 0.0f, float(from.z) + 0.5f};
+    if (agent.position.x == 0.0f && agent.position.z == 0.0f) agent.position = {float(from.x) + 0.5f, 0.0f, float(from.z) + 0.5f};
     agent.errand = Agent::Errand::Walking;
-    agent.shopId = best->id;
-    agent.door   = best->door;
+    agent.shopId = o.place->id;
+    agent.door   = o.place->door;
     return true;
+}
+
+// People who pass each other and could do with some company stop to talk.
+void AgentManager::meetOthers() {
+    std::unordered_map<int64_t, std::vector<int>> near;
+    const auto key = [](const Vec3& p) { return (int64_t(std::floor(p.x)) << 32) ^ uint32_t(int(std::floor(p.z))); };
+    for (size_t i = 0; i < agents_.size(); ++i) {
+        Agent& a = agents_[i];
+        if (!a.onFoot || a.path.size() < 2 || a.errand == Agent::Errand::Inside || a.errand == Agent::Errand::ToDoor || a.errand == Agent::Errand::Leaving || a.mind.chatting > 0.0f || a.mind.notAgain > 0.0f) continue;
+        auto& cell = near[key(a.position)];
+        for (int k : cell) {
+            Agent& b = agents_[size_t(k)];
+            const Vec3 d = b.position - a.position; const float far = std::hypot(d.x, d.z);
+            if (b.mind.chatting > 0.0f || far > 0.6f || a.mind.need[3] + b.mind.need[3] < 0.75f) continue;
+            const float t = rng_.range(3.5f, 9.0f);
+            a.mind.chatting = b.mind.chatting = t; a.mind.notAgain = b.mind.notAgain = 5.0f;
+            a.mind.friendName = opinions::personName(personSeed(k)); b.mind.friendName = opinions::personName(personSeed(int(i)));
+            a.mind.need[3] *= 0.35f; b.mind.need[3] *= 0.35f;
+            a.heading = std::atan2(d.x, d.z) * kRad2Deg; b.heading = a.heading + 180.0f; ++chats_;
+            break;
+        }
+        if (a.mind.chatting <= 0.0f) cell.push_back(int(i));
+    }
 }
 
 // Handles the part of a trip that is off the road. True while it is in charge.
@@ -211,9 +227,14 @@ bool AgentManager::runErrand(const RoadNetwork& roads, Agent& agent, float dt) {
         ++inside_;
         agent.inside -= dt;
         if (agent.inside > 0.0f) return true;
-        ++purchases_;
-        if (onPurchase) onPurchase(agent.shopId, agent.door);
-        agent.bag = 45.0f;
+        const Spot* was = places_.find(agent.shopId);
+        for (const Spot& p : places_.of[size_t(agent.mind.want)]) if (p.id == agent.shopId) was = &p;
+        if (was) agent.mind.did(*was, agent.bagHours, rng_);
+        if (agent.mind.want == Want::Shop || agent.mind.want == Want::Eat) {
+            ++purchases_;
+            if (onPurchase) onPurchase(agent.shopId, agent.door);
+            if (agent.mind.want == Want::Shop) agent.bag = 45.0f;
+        }
         agent.errand = Errand::Leaving;
     }
 
@@ -231,7 +252,8 @@ bool AgentManager::runErrand(const RoadNetwork& roads, Agent& agent, float dt) {
     if (d < 0.06f) {
         if (agent.errand == Errand::ToDoor) {
             agent.errand = Errand::Inside;
-            agent.inside = rng_.range(4.0f, 10.0f);
+            agent.bagHours = hoursAt(agent.mind.want, agent.mind, hour_, rng_);
+            agent.inside = agent.bagHours * 7.5f;
         } else {
             agent.errand = Errand::None;
             agent.shopId = -1;
@@ -317,16 +339,19 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
     });
 
     inside_ = 0;
+    if ((sinceMeeting_ += dt) > 0.35f) { sinceMeeting_ = 0.0f; meetOthers(); }
     for (Agent& agent : agents_) {
         if (agent.onFoot) {
             agent.bag = std::max(0.0f, agent.bag - dt);
+            agent.mind.pass(dt / 7.5f);
+            if (agent.mind.chatting > 0.0f) { agent.mind.chatting -= dt; drawWalker(agent, false); continue; }
             if (runErrand(roads, agent, dt)) continue;
         }
         // Give up and look for a new route if there is nowhere to go.
         if (agent.path.size() < 2 || agent.pathIndex + 1 >= agent.path.size()) {
             agent.repathTimer -= dt;
             if (agent.repathTimer <= 0.0f) {
-                const bool shopping = agent.onFoot && rng_.chance(0.6f) && goShopping(roads, agent);
+                const bool shopping = agent.onFoot && goSomewhere(roads, agent, int(&agent - agents_.data()));
                 if (shopping && agent.path.size() < 2) continue;
                 if (!shopping && !chooseRoute(roads, agent, rng_)) {
                     // Spread retries out, or every stranded agent re-searches
@@ -366,7 +391,7 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
             continue;
         }
 
-        const float pace = roads.isCrossingShut(next) && !roads.isCrossingShut(current) ? 0.0f : agent.speed;
+        const float pace = roads.isCrossingShut(next) && !roads.isCrossingShut(current) ? 0.0f : agent.speed * (wet_ ? 1.35f : 1.0f);
         const Vec3 step = toTarget / distance * std::min(distance, pace * dt);
         flat += step;
 

@@ -64,7 +64,15 @@ public:
         focus_.z = clampf(focus_.z, minZ, maxZ);
     }
 
+    // Sitting on something that moves: the view is whatever it is.
+    void ride(const Vec3& eye, const Vec3& forward, const Vec3& up) { riding_ = true; rideEye_ = eye; rideForward_ = forward; rideUp_ = up; }
+    void stepOff() { riding_ = false; }
+    bool riding() const { return riding_; }
+    void setLens(float degrees) { fovY_ = clampf(degrees, 12.0f, 70.0f); }
+    float lens() const { return fovY_; }
+
     Vec3 eye() const {
+        if (riding_) return rideEye_;
         const float yawRad   = yaw_ * kDeg2Rad;
         const float pitchRad = pitch_ * kDeg2Rad;
         const float horizontal = std::cos(pitchRad) * distance_;
@@ -80,11 +88,13 @@ public:
     // near the edges of the screen; a shifted one keeps them upright, which is
     // how buildings are photographed. Fades out towards a straight-down plan.
     float lensShift() const {
+        if (riding_) return 0.0f;
         const float fade = clampf((85.0f - pitch_) / 30.0f, 0.0f, 1.0f);
         return std::min(pitch_ * 0.9f, 34.0f) * fade;
     }
 
     Mat4 view() const {
+        if (riding_) return Mat4::lookAt(rideEye_, rideEye_ + rideForward_, rideUp_);
         const float yawRad = yaw_ * kDeg2Rad;
         const float tilt   = (pitch_ - lensShift()) * kDeg2Rad;
         const Vec3 forward{-std::sin(yawRad) * std::cos(tilt), -std::sin(tilt), -std::cos(yawRad) * std::cos(tilt)};
@@ -95,7 +105,7 @@ public:
         // The far plane follows the zoom so precision stays usable close in
         // without clipping the horizon when pulled right out.
         const float farZ = farPlane();
-        Mat4 p = Mat4::perspective(fovY_ * kDeg2Rad, aspect(), 0.5f, farZ);
+        Mat4 p = Mat4::perspective((riding_ ? 66.0f : fovY_) * kDeg2Rad, aspect(), nearPlane(), farZ);
         // Keep the focus centred, and the same size, under the shifted lens.
         const float shift = lensShift() * kDeg2Rad;
         p.m[0] *= std::cos(shift);
@@ -104,10 +114,13 @@ public:
         return p;
     }
 
+    float nearPlane() const { return riding_ ? 0.05f : distance_ < 9.0f ? 0.2f : 0.5f; }
     float farPlane() const { return std::max(1600.0f, distance_ * 8.0f); }
     Mat4 viewProjection() const { return projection() * view(); }
 
 private:
+    bool  riding_ = false;
+    Vec3  rideEye_{}, rideForward_{0, 0, 1}, rideUp_{0, 1, 0};
     Vec3  focus_{0.0f, 0.0f, 0.0f};
     float distance_    = 90.0f;
     float yaw_         = 35.0f;

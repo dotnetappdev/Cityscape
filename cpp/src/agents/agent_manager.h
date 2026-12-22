@@ -8,6 +8,7 @@
 // ---------------------------------------------------------------------------
 #pragma once
 
+#include "agents/mind.h"
 #include "agents/pathfinder.h"
 #include "agents/traffic.h"
 #include "buildings/building_registry.h"
@@ -36,12 +37,17 @@ public:
     // Called as someone leaves a shop with their shopping.
     std::function<void(int32_t buildingId, const Vec3& at)> onPurchase;
     // Where people can go in and buy something. Refreshed as shops come and go.
-    void setShops(const BuildingRegistry& registry);
+    void setPlaces(const BuildingRegistry& registry, const Matches& matches, const MusicScene& music, float hour);
+    // The hour and the weather, which people take into account.
+    void setDay(float hour, bool wet) { hour_ = hour; wet_ = wet; }
+    // How many are doing each thing just now, in the order of Want.
+    std::vector<int> census() const;
+    int chats() const { return chats_; }
     // Where the people on the street live, so each speaks for a real home.
     void setHomes(const BuildingRegistry& registry);
     // Crews and their vehicles are drawn with the rest of the traffic.
     void setEmergencies(const class Emergencies* e) { emergencies_ = e; }
-    struct Person { int32_t home = -1; uint32_t seed = 0; Vec3 at{}; const char* job = ""; bool valid = false; };
+    struct Person { int32_t home = -1; uint32_t seed = 0; Vec3 at{}; const char* job = ""; bool valid = false, inside = false; const Mind* mind = nullptr; };
     // Where the camera is, so people near it get the detailed models.
     void setViewer(const Vec3& eye) { viewer_ = eye; }
     int  personCount() const { return int(agents_.size()); }
@@ -90,15 +96,17 @@ private:
         int32_t shopId = -1;
         Vec3   door{};
         float  inside = 0.0f;
+        float  bagHours = 1.0f;  // how long this visit is
         float  bag = 0.0f;       // seconds left carrying the shopping
-        float  waiting = 0.0f;    // seconds held in a queue or at a light
+        Mind   mind;
     };
 
     Agent makePedestrian();
-    struct Shop { int32_t id; Coord road; Vec3 door; float pull; };
-    bool goShopping(const RoadNetwork& roads, Agent& agent);
+    bool goSomewhere(const RoadNetwork& roads, Agent& agent, int index);
+    void meetOthers();
     bool runErrand(const RoadNetwork& roads, Agent& agent, float dt);
-    std::vector<Shop> shops_;
+    Spots places_;
+    float hour_ = 12.0f, sinceMeeting_ = 0.0f; bool wet_ = false; int chats_ = 0;
     std::vector<int32_t> homes_;
     const class Emergencies* emergencies_ = nullptr;
     void addCrews(const RoadNetwork& roads);

@@ -83,8 +83,8 @@ void Emergencies::strike(const BuildingRegistry& buildings, BuildingRegistry& ta
         const Coord c{int(b.worldCentre.x), int(b.worldCentre.z)};
         // Patrols put burglars off and inspections catch bad wiring, so cover
         // prevents as well as cures.
-        const float fire  = 0.00013f * (1.5f - fields.fire(c)) * (b.def->category == BuildCategory::Industry ? 2.0f : 1.0f) * (2.0f - b.condition);
-        const float crime = 0.00019f * (1.6f - fields.police(c)) * (1.0f + city.unemployment());
+        const float fire  = 0.00013f * (1.5f - fields.fire(c)) * (b.def->category == BuildCategory::Industry ? 2.0f : 1.0f) * (2.0f - b.condition) * (city.districts.has(c, Policy::SmokeAlarms) ? 0.35f : 1.0f);
+        const float crime = 0.00019f * (1.6f - fields.police(c)) * (1.0f + city.unemployment()) * (city.districts.has(c, Policy::Watch) ? 0.4f : 1.0f);
         const float ill   = 0.000016f * float(b.occupants + b.staffedJobs) * (1.4f - 0.5f * fields.health(c));
         if (open[int(Trouble::Fire)] < most && rng_.chance(fire * worth))
             { if (begin(Trouble::Fire, target, b.id)) ++open[int(Trouble::Fire)]; }

@@ -16,7 +16,7 @@ namespace cityscape {
 
 enum class CityLayer : uint8_t {
     Normal = 0, Water, Sewage, Power,                       // things under the ground
-    Police, Fire, Health, Schools, Parks, LandValue, Pollution, Traffic,   // maps
+    Police, Fire, Health, Schools, Parks, LandValue, Pollution, Traffic, Districts,   // maps
     Count
 };
 
@@ -35,7 +35,7 @@ public:
     // A colour over every tile, red for poor to green for good (or, with
     // `safe`, orange to blue).
     void buildMap(CityLayer layer, const WorldGrid& grid, const RoadNetwork& roads,
-                  const CoverageFields& fields);
+                  const CoverageFields& fields, const Districts& districts);
     // Texture unit 6.
     void applyMap(const Shader& shader, float strength, bool safe, const WorldGrid& grid) const;
 
@@ -43,6 +43,7 @@ private:
     Mesh pipes_;
     MeshBuilder mb_;
     uint32_t texture_ = 0;
+    bool coloured_ = false;       // the map holds colours, not scores
     int width_ = 0, depth_ = 0;
     std::vector<uint8_t> pixels_;
 };

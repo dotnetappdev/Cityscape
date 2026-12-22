@@ -37,7 +37,7 @@ void Thumbnails::build(const std::function<void(const Mesh&, const Mat4&, const 
         gl::Enable(gl::CULL_FACE);
         int slot = 0;
         for (const BuildingDef& d : buildingdb::all()) {
-            if (d.isZoneTool || d.isRoadTool || d.terrainOp != BuildingDef::TerrainOp::None ||
+            if (d.isZoneTool || d.isCityTool || d.isRoadTool || d.terrainOp != BuildingDef::TerrainOp::None ||
                 d.category == BuildCategory::Demolish || d.category == BuildCategory::Terraform) continue;
             MeshBuilder mb;
             buildingmesh::build(mb, d, 4242);

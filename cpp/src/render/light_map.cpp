@@ -62,6 +62,12 @@ void LightMap::rebuild(const WorldGrid& grid, const RoadNetwork& roads,
                 p[0] = on ? 255 : 0;
                 p[2] = work ? 255 : 0;
             }
+        if (const float flood = floodlit && b.hasPower ? floodlit(b) : 0.0f; flood > 0.0f)
+            for (int z = std::max(0, z0 - 3); z < std::min(d, z1 + 3); ++z)
+                for (int x = std::max(0, x0 - 3); x < std::min(w, x1 + 3); ++x) {
+                    const int out = std::max({x0 - x, x - x1 + 1, z0 - z, z - z1 + 1, 0});
+                    uint8_t& g = px(x, z)[1]; g = std::max(g, uint8_t(flood * 255.0f * (1.0f - float(out) / 5.0f)));
+                }
     }
 
     if (texture_ == 0) gl::GenTextures(1, &texture_);

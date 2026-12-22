@@ -11,12 +11,14 @@
 #include "world/grid.h"
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace cityscape {
 
 class UtilityNetworks {
 public:
+    std::function<bool(Coord)> savesEnergy;      // districts that have agreed to
     void initialise(const WorldGrid& grid, const RoadNetwork& roads);
 
     // Rebuilt a few times a second rather than every frame: utilities do not

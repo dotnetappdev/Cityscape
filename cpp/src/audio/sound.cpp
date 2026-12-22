@@ -103,7 +103,7 @@ struct Sound::Engine {
     // Beds
     Pink pink[3]; Filter wind, wind2, sea[3], seaHiss[3], rainHi, rainLo, hum, works;
     Osc gust, gust2, swell[3];
-    Glide gWind, gRain, gSea, gBirds, gCrickets, gTraffic, gCrowd, gSiren, gHeli, gPlane, gTrain, gRace, gRocket, pRocket, gWorks, gConcert, gFull, gMusic, gMaster, gMuffle, pSiren, pHeli, pPlane, pTrain, pRace, pConcert;
+    Glide gWind, gRain, gSea, gBirds, gCrickets, gTraffic, gCrowd, gSiren, gHeli, gPlane, gTrain, gRace, gRocket, pRocket, gFair, pFair, gRush, gWorks, gConcert, gFull, gMusic, gMaster, gMuffle, pSiren, pHeli, pPlane, pTrain, pRace, pConcert;
     float brown = 0;
     // Rain drops
     struct Drop { float env = 0, hz = 0, pan = 0; Osc o; } drops[8];
@@ -117,6 +117,7 @@ struct Sound::Engine {
     struct Clap { float env = 0; Filter f; float pan = 0; } claps[10];
     // Machines
     Osc sirenO, sirenLfo, rotor, rotor2, turbine, jet, railBeat, race[2];
+    Osc organ[6]; float organAt = 0, organEnv[3] = {}; Filter rushF;
     Filter rockLow, rockMid, rockHi; float crackle = 0;
     Filter sirenF, heliF, heliF2, planeF, planeF2, railF, railF2, raceF;
     float railT = 0, raceT = 0, hammer = 0, hammerWait = 0.5f; Filter hammerF;
@@ -194,6 +195,12 @@ struct Sound::Engine {
             case Sfx::Cheer: case Sfx::Applause: s.on = false; return 0.0f;      // handled by the crowd itself
             case Sfx::SchoolBell: { end(1.6f); return (s.o[0].sine(2100) + s.o[1].sine(3350) * 0.6f + s.o[2].sine(4720) * 0.3f) * (0.55f + 0.45f * (s.o[3].sine(17) > 0 ? 1.0f : -1.0f)) * std::clamp((1.5f - t) * 8, 0.0f, 1.0f) * 0.13f; }
             case Sfx::Boom: end(1.6f); s.f.tune(70 + 1500 * ring(30), 0.7f); return soft((s.f.lp(s.r.white()) * 4.0f * ring(7) + s.o[0].sine(52 - t * 12) * ring(6)) * std::min(1.0f, t * 900)) * 0.9f;
+            case Sfx::Scream: {
+                // A trainful of people going over the top at once.
+                end(2.6f); float v = 0; const float env = std::min(1.0f, t * 5) * std::min(1.0f, (2.6f - t) * 1.2f);
+                for (int k = 0; k < 3; ++k) { const float hz = (620.0f + 190.0f * float(k)) * (1.0f + 0.28f * std::exp(-t * 2.2f)) * (1.0f - t * 0.07f) * (1.0f + 0.02f * std::sin(t * (31.0f + 5.0f * float(k)))); v += s.o[k].sine(hz) + 0.4f * s.o[k + 1 < 4 ? k + 1 : 3].sine(hz * 2.02f); }
+                s.f.tune(1500, 1.2f); return (v * 0.09f + s.f.bp(s.r.white()) * 0.28f) * env * 0.8f;
+            }
             case Sfx::Splash: end(0.9f); s.f.tune(600 + 2600 * ring(5), 0.9f); return s.f.bp(s.r.white()) * std::min(1.0f, t * 60) * ring(5) * 0.9f;
             default: s.on = false; return 0.0f;
         }
@@ -369,6 +376,20 @@ struct Sound::Engine {
             const float w = rng.white(), s = soft((rockLow.lp(w) * 5.0f + rockMid.bp(p1) * 1.9f + rockHi.bp(w) * crackle * 1.3f) * 1.1f) * aQ * 0.95f, p = pRocket.to(now.rocketPan, 0.0002f);
             dry.add(s, p * 0.6f); wet.add(s * 0.4f, p);
         }
+        if (const float aO = gFair.to(now.fair, 0.0003f), aR = gRush.to(now.fairRush, 0.0008f); aO > 0.001f || aR > 0.001f) {
+            // A fairground organ playing a waltz of its own, and the train.
+            static const int tune[] = {67, 0, 72, 76, 0, 74, 72, 0, 69, 67, 0, 0, 65, 0, 69, 74, 0, 72, 71, 0, 67, 72, 0, 0, 76, 0, 79, 77, 0, 76, 74, 0, 72, 69, 0, 0, 71, 0, 74, 79, 0, 77, 76, 74, 71, 72, 0, 0};
+            static const int bass[] = {48, 53, 50, 55, 48, 53, 55, 48, 48, 50, 53, 55, 48, 53, 55, 48};
+            organAt += kStep * 5.4f; if (organAt >= 48.0f) organAt -= 48.0f;
+            const int n = int(organAt), bar = n / 3; const float in = organAt - float(n); int k = n; while (k > 0 && tune[k] == 0) --k;
+            const float hz = 440.0f * std::exp2((float(tune[k]) - 69.0f) / 12.0f), b = 440.0f * std::exp2((float(bass[bar]) - 69.0f) / 12.0f);
+            const float held = organAt - float(k), lead = std::min(1.0f, held * 25.0f) * std::max(0.25f, 1.0f - held * 0.3f), wob = 1.0f + 0.004f * organ[5].sine(6.1f);
+            const float mel = organ[0].sine(hz * wob) + 0.5f * organ[1].sine(hz * 2.0f * wob) + 0.22f * organ[2].sine(hz * 3.0f);
+            const float beat = std::min(1.0f, in * 40.0f) * std::exp(-in * (n % 3 ? 7.0f : 3.0f)), low = n % 3 ? 0.55f * (organ[3].sine(b * 2.0f) + organ[4].sine(b * 2.52f)) : organ[3].sine(b);
+            rushF.tune(500 + 1500 * aR, 0.8f);
+            const float s = (mel * lead * 0.13f + low * beat * 0.16f) * aO * 0.5f + rushF.bp(p1) * aR * 0.7f, p = pFair.to(now.fairPan, 0.0002f);
+            dry.add(s, p); wet.add(s * 0.35f, p);
+        }
         if (aX > 0.001f) { raceT += kStep; const float lap = std::fmod(raceT, 4.2f) / 4.2f, rev = std::fmod(raceT * 0.9f, 1.0f); const float x = lap * 2 - 1, near = 1.0f / (1.0f + 9 * x * x); const float hz = (120 + 170 * rev) * (1.0f - 0.12f * x / std::sqrt(0.05f + x * x)); const float s = raceF.lp(soft(race[0].saw(hz) * 1.5f + race[1].saw(hz * 0.502f))) * (0.25f + near) * aX * 0.3f; dry.add(s, std::clamp(pRace.to(now.racingPan, 0.0002f) + x * 0.4f, -1.0f, 1.0f)); }
         if (aK > 0.001f) { hammerWait -= kStep; if (hammerWait <= 0) { hammer = 1; hammerWait = rng.unit() < 0.7f ? 0.42f : rng.range(1.0f, 3.5f); } hammer *= 0.9987f; dry.add((works.bp(p1) * 0.7f + hammerF.bp(rng.white()) * hammer * 0.7f) * aK * 0.4f, 0.25f); }
 
@@ -440,10 +461,11 @@ bool Sound::tour(const std::string& path) {
     add("racing", 6, [](SoundScene& s) { s.racing = 1; });
     add("works", 5, [](SoundScene& s) { s.works = 1; });
     add("rocket", 7, [](SoundScene& s) { s.rocket = 1; });
+    add("fairground", 12, [](SoundScene& s) { s.fair = 1; s.fairRush = 0.4f; });
     static const char* genres[] = {"rock band", "pop band", "folk band", "jazz band", "electronic act", "soul band"};
     for (int g = 0; g < int(Genre::Count); ++g) add(genres[g], 14, [g](SoundScene& s) { s.concert = 1; s.concertCrowd = 0.9f; s.genre = g; s.band = uint32_t(g) * 77u + 5u; }, g == 0 ? int(Sfx::Cheer) : -1);
     add("quiet tune", 14, [](SoundScene& s) { s.music = 1; });
-    static const char* shots[] = {"click", "error", "build", "road", "demolish", "plant", "cash", "fanfare", "bell", "ship horn", "train horn", "car horn", "thunder", "cheer", "applause", "school bell", "splash", "sonic boom"};
+    static const char* shots[] = {"click", "error", "build", "road", "demolish", "plant", "cash", "fanfare", "bell", "ship horn", "train horn", "car horn", "thunder", "cheer", "applause", "school bell", "splash", "sonic boom", "scream"};
     for (int i = 0; i < int(Sfx::Count); ++i) add(shots[i], i == int(Sfx::Bell) || i == int(Sfx::Demolish) || i == int(Sfx::ShipHorn) || i == int(Sfx::Cheer) ? 4.0f : 2.0f, [](SoundScene&) {}, i);
 
     Sound sound; std::vector<int16_t> pcm; bool fine = true;

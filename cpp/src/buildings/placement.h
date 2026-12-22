@@ -49,6 +49,8 @@ public:
     // tools and the render tests sculpt without going through the mouse.
     bool applyTerrainBrush(WorldGrid& grid, Coord centre, BuildingDef::TerrainOp op,
                            float strength);
+    // Set when a building has been picked up to move.
+    int32_t carrying() const { return carrying_; }
     void setBrushRadius(float r) { brushRadius_ = r; }
 
 private:
@@ -59,6 +61,9 @@ private:
     // Clears whatever is on a tile: building, road, zoning and scenery.
     bool bulldoze(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& registry, Coord c);
 
+    bool special(const InputState& input, WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& registry, TerrainRenderer& terrain, CityState& city);
+    int32_t carrying_ = -1;
+    float districtRadius_ = 3.5f;
     const BuildingDef* tool_ = nullptr;
     int rotation_ = 0;
 

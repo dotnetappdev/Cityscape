@@ -334,8 +334,10 @@ void Hud::drawToolbox(Frame& f) {
         if (f.button(sx, y + 11, 28, 28, "-", false, n > 0, 17)) --n;
         f.text(sx + 44, y + 26, 16, t.ink, std::to_string(n), TextAlign::Centre);
         if (f.button(sx + 60, y + 11, 28, 28, "+", false, n < Budget::kMostBuses, 17)) ++n;
-        if (w > 620) f.text(sx + 100, y + 26, 13, t.dim, money(n * Budget::kBusCost) + " an hour" + (school ? ". Out at school time only" : ". Fewer cars on the road"));
+        if (w > (school ? 620 : 900)) f.text(sx + 100, y + 26, 13, t.dim, money(n * Budget::kBusCost) + " an hour" + (school ? ". Out at school time only" : ". Fewer cars on the road"));
     }
+    if (category_ == BuildCategory::Zoning && f.button(x + w - (pages > 1 ? 350 : 188), y + 9, 134, 32, "Districts  (N)", false, true, 13)) { window_ = Window::Districts; category_ = BuildCategory::Count; f.out.toolCleared = true; return; }
+    if (category_ == BuildCategory::Transport && f.button(x + w - (pages > 1 ? 350 : 188), y + 9, 134, 32, "Bus lines  (L)", false, true, 13)) { window_ = Window::Lines; category_ = BuildCategory::Count; f.out.toolCleared = true; return; }
     if (category_ == BuildCategory::Power) {
         // How the grid is doing right now, next to the things that fix it.
         const int make = int(f.city.powerSupplied + 0.5f), use = int(f.city.powerDemanded + 0.5f);
@@ -440,7 +442,7 @@ void Hud::drawBudget(Frame& f) {
     }
     if (wide || half == 1) {
         if (wide) f.line(rx - 18, y + 62, rx - 18, y + h - 20, 1, t.edge);
-        const float rw = wide ? 386.0f : w - 36, step = std::min(24.0f, (h - 170) / 18.0f);
+        const float rw = wide ? 386.0f : w - 36, step = std::min(24.0f, (h - 170) / 21.0f);
         float cy = y + 66;
         auto entry = [&](const std::string& name, int v, bool out, bool strong = false) {
             f.text(rx, cy, strong ? 15.0f : 14.0f, strong ? t.ink : t.dim, name);
@@ -451,10 +453,12 @@ void Hud::drawBudget(Frame& f) {
         entry("Tax on homes", b.inResidential, false);
         entry("Tax on business", b.inCommercial, false);
         entry("Tax on industry", b.inIndustrial, false);
-        entry("Shops, shows and sport", b.inSales + b.inTickets, false);
+        entry("Shops, shows and sport", b.inSales + b.inTickets + b.inMatches, false);
         entry("Travel tickets", b.inTravel, false);
         entry("Defence grant", b.inDefence, false);
         entry("Satellites", b.inSpace, false);
+        entry("Bus fares", b.inBuses, false);
+        entry("Amusement park", b.inRides, false);
         cy += 5; f.text(rx, cy, 15, t.accent, "Money out, each hour"); cy += step;
         entry("Transport", b.out[0], true);
         entry("Police and fire", b.out[1], true);
@@ -462,6 +466,7 @@ void Hud::drawBudget(Frame& f) {
         entry("Schools and parks", b.out[3] + b.out[4], true);
         entry("Power and water", b.outUtilities, true);
         entry("Everything else", b.outOther, true);
+        entry("District policies", b.outPolicies, true);
         entry("Loan payments", b.outLoans, true);
         f.line(rx, cy - step * 0.4f, rx + rw, cy - step * 0.4f, 1, t.edge);
         cy += 5;
@@ -491,7 +496,7 @@ void Hud::drawBuilding(Frame& f) {
     const bool base = force != Service::Count;
     const std::string& kind = b->def->id;
     const bool goes = kind == "train_station" || kind == "ferry_terminal" || kind == "airport_terminal" || kind == "airport_pier" || kind == "travel_agent";
-    const float w = 320, h = 164.0f + (stage ? 178.0f : 0.0f) + (base ? 118.0f : 0.0f) + (goes ? 76.0f : 0.0f) + (kind == "space_centre" ? 142.0f : 0.0f) + (lived ? 76.0f : 0.0f) + float(needs) * 25.0f + (b->isShop() ? 74.0f : 0.0f) + 6.0f;
+    const float w = 320, h = 164.0f + (stage ? 178.0f : 0.0f) + (base ? 118.0f : 0.0f) + (goes ? 76.0f : 0.0f) + (kind == "space_centre" ? 142.0f : 0.0f) + (Funfair::holds(*b) > 0 ? 176.0f : 0.0f) + (Matches::seats(*b) > 0 ? 150.0f : 0.0f) + (lived ? 76.0f : 0.0f) + float(needs) * 25.0f + (b->isShop() ? 74.0f : 0.0f) + 6.0f;
     const float x = f.W() - w - 14, y = 14;
     f.surface(x, y, w, h, 14);
     f.text(x + 16, y + 28, 18, t.ink, b->def->displayName);
@@ -542,6 +547,42 @@ void Hud::drawBuilding(Frame& f) {
         f.text(x + 16, cy + 45, 12.5f, t.dim, "Anyone aged 18 or over can sign up.");
         if (f.button(x + 16, cy + 62, w - 32, 36, m.recruiting[k] ? "Recruiting: on" : "Recruiting: off", m.recruiting[k])) m.recruiting[k] = !m.recruiting[k];
         cy += 118;
+    }
+    if (Matches::seats(*b) > 0) {
+        Matches& v = f.city.matches; const Sport sp = Matches::sportAt(*b); const Matches::Game* g = v.at(b->id); const int k = int(sp);
+        const std::string home = Matches::homeName(sp, f.city.name);
+        if (g && g->on) {
+            f.text(x + 16, cy, 15, t.ink, home); f.text(x + w - 16, cy, 18, t.accent, std::to_string(g->score[0]), TextAlign::Right);
+            f.text(x + 16, cy + 23, 15, t.ink, Matches::awayName(*g)); f.text(x + w - 16, cy + 23, 18, t.accent, std::to_string(g->score[1]), TextAlign::Right);
+            f.text(x + 16, cy + 46, 13, t.dim, Matches::clockText(*g) + ". " + number(g->crowd) + " watching.");
+        } else {
+            f.text(x + 16, cy, 15, t.accent, home); char s[40]; std::snprintf(s, sizeof s, "Next match today at %02d:%02d", int(Matches::starts(sp)), int(std::fmod(Matches::starts(sp), 1.0f) * 60.0f)); std::string when = s; if (f.city.hour > Matches::starts(sp)) when.replace(11, 5, "tomorrow");
+            f.text(x + 16, cy + 23, 13.5f, t.ink, when);
+            if (g && !g->events.empty()) f.text(x + 16, cy + 46, 13, t.dim, "Last time: " + std::to_string(g->score[0]) + " to " + std::to_string(g->score[1]) + " against " + Matches::awayName(*g));
+        }
+        f.text(x + 16, cy + 70, 13, t.dim, "Won " + number(v.won[k]) + ", drew " + number(v.drawn[k]) + ", lost " + number(v.lost[k]));
+        f.text(x + 16, cy + 104, 14, t.ink, "Ticket price");
+        const int step = v.price >= 20 ? 5 : 1;
+        if (f.button(x + w - 156, cy + 88, 38, 32, "-", false, v.price > Matches::kCheapest, 17)) v.price = std::max(Matches::kCheapest, v.price - (v.price > 20 ? 5 : 1));
+        f.text(x + w - 87, cy + 104, 16, t.ink, money(v.price), TextAlign::Centre);
+        if (f.button(x + w - 54, cy + 88, 38, 32, "+", false, v.price < Matches::kDearest, 17)) v.price = std::min(Matches::kDearest, v.price + step);
+        cy += 150;
+    }
+    if (Funfair::holds(*b) > 0) {
+        Funfair& v = f.city.fair; const bool big = kind == "amusement_park";
+        f.text(x + 16, cy, 15, t.accent, !Funfair::open(f.city.hour) ? "Closed until 10 in the morning" : number(v.visitors) + " people here, room for " + number(v.room));
+        f.text(x + 16, cy + 22, 13, t.dim, "Making " + money(v.perHour) + " an hour. " + number(v.total) + " visits so far.");
+        f.text(x + 16, cy + 50, 14, t.ink, "Ticket price");
+        if (f.button(x + w - 156, cy + 34, 38, 32, "-", false, v.price > Funfair::kCheapest, 17)) --v.price;
+        f.text(x + w - 87, cy + 50, 16, t.ink, money(v.price), TextAlign::Centre);
+        if (f.button(x + w - 54, cy + 34, 38, 32, "+", false, v.price < Funfair::kDearest, 17)) ++v.price;
+        // Somebody different every few minutes.
+        const uint32_t who = uint32_t(b->id) * 97u + uint32_t(f.city.elapsedDays * 3.0) * 13u;
+        static const char* rides[] = {"the big wheel", "the carousel", "the chair swing", "The Comet", "the sky drop", "the dodgems", "the helter-skelter"};
+        f.text(x + 16, cy + 84, 13, t.ink, v.visitors > 0 ? opinions::personName(who) + " is on " + rides[who % (big ? 7u : 3u)] : "The rides are quiet");
+        if (f.button(x + 16, cy + 100, w - 32, 32, big ? "Ride the rollercoaster" : "Ride the big wheel", false, Funfair::open(f.city.hour), 14)) { f.out.ride = big ? 0 : 1; f.out.rideAt = b->id; }
+        if (big && f.button(x + 16, cy + 136, w - 32, 32, "Ride the big wheel", false, Funfair::open(f.city.hour), 14)) { f.out.ride = 1; f.out.rideAt = b->id; }
+        cy += 176;
     }
     if (kind == "space_centre") {
         SpaceProgram& v = f.city.space;
@@ -618,7 +659,7 @@ void Hud::drawSettings(Frame& f) {
 
 void Hud::drawMenu(Frame& f) {
     const Theme& t = f.t;
-    const float w = std::min(360.0f, f.W() - 16), h = 62 + 6 * 44 + 10, x = (f.W() - w) * 0.5f, y = std::max(6.0f, (f.barTop - h) * 0.5f);
+    const float w = std::min(360.0f, f.W() - 16), h = 62 + 7 * 44 + 10, x = (f.W() - w) * 0.5f, y = std::max(6.0f, (f.barTop - h) * 0.5f);
     f.surface(x, y, w, h, 14);
     f.text(x + 22, y + 31, 21, t.ink, f.city.name);
     f.close(x + w - 46, y + 15);
@@ -627,6 +668,7 @@ void Hud::drawMenu(Frame& f) {
     if (row("Back to the city", true)) window_ = Window::None;
     if (row("Save  (Ctrl S)"))   { f.out.save = true; window_ = Window::None; }
     if (row("Load a city"))      f.out.load = true;
+    if (row("Take a photo  (P)")) { f.out.photo = true; window_ = Window::None; }
     if (row("Settings"))         window_ = Window::Settings;
     if (row("Main menu"))        f.out.mainMenu = true;
     if (row("Quit the game"))    f.out.quit = true;
@@ -647,7 +689,7 @@ void Hud::drawLayers(Frame& f) {
         bool hot = false;
         if (f.control(x + 8, ry, w - 16, row - 3, 6, true, hot)) layer_ = l;
         if (layer_ == l) f.box(x + 8, ry, w - 16, row - 3, 6, t.accent); else if (hot) f.box(x + 8, ry, w - 16, row - 3, 6, t.edge);
-        static const char* chips[] = {"9AA3AD", "3FA9F5", "6FBF4A", "FFD23F", "4F7FD4", "E0562A", "D43A6B", "6A5BB8", "4F9A35", "C98A12", "7A6A58", "5F6B78"};
+        static const char* chips[] = {"9AA3AD", "3FA9F5", "6FBF4A", "FFD23F", "4F7FD4", "E0562A", "D43A6B", "6A5BB8", "4F9A35", "C98A12", "7A6A58", "5F6B78", "2F9E8F"};
         f.box(x + 16, ry + row * 0.5f - 7.5f, 12, 12, 6, palette::hex(chips[i]));
         f.text(x + 38, ry + row * 0.5f - 1.5f, 14, layer_ == l ? t.onAccent : t.ink, CityLayers::name(l));
     }
@@ -656,7 +698,8 @@ void Hud::drawLayers(Frame& f) {
     if (layer_ == CityLayer::Normal) { f.text(x + 16, ky + 22, 12.5f, t.dim, "Pick one to see under the"); f.text(x + 16, ky + 39, 12.5f, t.dim, "streets or map the city."); return; }
     const auto lines = f.ui.wrap(CityLayers::about(layer_), 12.5f * f.S, (w - 32) * f.S);
     for (size_t i = 0; i < std::min<size_t>(2, lines.size()); ++i) f.text(x + 16, ky + 18 + float(i) * 16, 12.5f, t.dim, lines[i]);
-    if (CityLayers::isMap(layer_)) {
+    if (layer_ == CityLayer::Districts) { if (f.button(x + 14, ky + 48, w - 28, 30, "Open districts", false, true, 13)) window_ = Window::Districts; }
+    else if (CityLayers::isMap(layer_)) {
         const bool safe = settings_.colourSafe;
         for (int i = 0; i < 24; ++i) {
             const float k = float(i) / 23.0f;
@@ -892,7 +935,7 @@ void Hud::drawTravel(Frame& f) {
 
 void Hud::drawPerson(Frame& f) {
     const Theme& t = f.t;
-    const float w = 340, h = citizen_.gift.empty() ? 206.0f : 250.0f, x = f.W() - w - 14, y = 14;
+    const float w = 340, mind = citizen_.doing.empty() ? 0.0f : 156.0f, h = (citizen_.gift.empty() ? 206.0f : 250.0f) + mind, x = f.W() - w - 14, y = 14;
     f.surface(x, y, w, h, 14);
     f.text(x + 16, y + 28, 18, t.ink, citizen_.name);
     f.close(x + w - 44, y + 12);
@@ -902,17 +945,153 @@ void Hud::drawPerson(Frame& f) {
     f.text(x + 128, y + 80, 14, t.ink, s);
     f.box(x + 14, y + 100, w - 28, 44, 8, t.raised);
     f.text(x + 26, y + 122, 14, t.ink, "\"" + citizen_.says + "\"");
+    if (mind > 0.0f) {
+        // What they are up to, what is on their mind, and how they are.
+        const float my = y + h - mind - 54;
+        f.text(x + 16, my + 14, 14.5f, t.ink, citizen_.doing);
+        f.text(x + 16, my + 34, 13, t.dim, citizen_.thought);
+        static const char* what[] = {"Food", "Rest", "Fun", "Company"};
+        for (int i = 0; i < 4; ++i) {
+            const float bx = x + 16 + float(i % 2) * 158, by = my + 56 + float(i / 2) * 26, k = saturate(1.0f - citizen_.need[i]);
+            f.text(bx, by, 12.5f, t.dim, what[i]); f.box(bx + 62, by - 4, 78, 8, 4, t.track); f.box(bx + 62, by - 4, std::max(8.0f, 78 * k), 8, 4, k > 0.55f ? t.good : k > 0.28f ? palette::hex("C98A12") : t.bad);
+        }
+        f.text(x + 16, my + 112, 12.5f, t.dim, citizen_.likes);
+    }
     if (!citizen_.gift.empty()) {
         f.text(x + 16, y + 160, 14, t.accent, citizen_.gift);
         if (!citizen_.band.empty()) f.text(x + 16, y + 180, 13, t.dim, "Plays in " + citizen_.band);
     }
-    if (f.button(x + 14, y + h - 50, w - 28, 36, "Show where they live", false, citizen_.home >= 0)) {
+    if (f.button(x + 14, y + h - 50, 110, 36, "Follow", true)) { f.out.followPerson = true; window_ = Window::None; }
+    if (f.button(x + 132, y + h - 50, w - 146, 36, "Show where they live", false, citizen_.home >= 0)) {
         const auto& all = f.registry.buildings();
         if (size_t(citizen_.home) < all.size() && all[size_t(citizen_.home)].def) {
             f.out.goTo = true; f.out.place = all[size_t(citizen_.home)].worldCentre;
             inspect(citizen_.home);
         }
     }
+}
+
+Hud::Theme Hud::theme() const {
+    Theme t{palette::hex("F7F9FB"), palette::hex("E8EDF2"), palette::hex("C6D0DA"), palette::hex("17222E"),
+            palette::hex("4A5866"), palette::hex("0F6FAE"), palette::hex("FFFFFF"), palette::hex("1E7A3E"),
+            palette::hex("B3261E"), palette::hex("CDD6DF"), palette::hex("E07A00")};
+    t.panel.a = 0.97f;
+    if (settings_.highContrast)
+        t = {palette::hex("000000"), palette::hex("1A1A1A"), palette::hex("FFFFFF").shaded(0.55f), palette::hex("FFFFFF"),
+             palette::hex("DADADA"), palette::hex("FFD400"), palette::hex("000000"), palette::hex("6CFF8E"),
+             palette::hex("FF8A80"), palette::hex("4A4A4A"), palette::hex("00E5FF")};
+    if (settings_.colourSafe) {
+        t.good = palette::hex(settings_.highContrast ? "7CC4FF" : "0B5FA5");
+        t.bad  = palette::hex(settings_.highContrast ? "FFB066" : "A84300");
+    }
+    return t;
+}
+
+float Hud::scale(const UiRenderer& ui, float pixelScale) const {
+    // One unit is a pixel at 900 lines; taller screens get larger everything.
+    const float base = clampf(float(ui.screenHeight()) / pixelScale / 900.0f, 0.8f, 3.0f);
+    return base * pixelScale * float(settings_.textPercent) / 100.0f;
+}
+
+void Hud::drawDistricts(Frame& f) {
+    const Theme& t = f.t;
+    Districts& d = f.city.districts;
+    const float avail = f.barTop - 16, w = std::min(f.W() - 16, 720.0f), h = std::min(avail, 470.0f), x = (f.W() - w) * 0.5f, y = std::max(8.0f, (avail - h) * 0.5f + 4);
+    f.surface(x, y, w, h, 14);
+    f.text(x + 22, y + 30, 21, t.ink, "Districts");
+    f.close(x + w - 46, y + 14);
+    f.text(x + 136, y + 32, 13.5f, t.dim, "Policies cost " + money(int(d.cost() + 0.5f)) + " an hour in all");
+    const float lw = 196, top = y + 58, row = std::min(44.0f, (h - 118) / float(Districts::kMost));
+    int firstFree = -1;
+    for (int i = 0; i < Districts::kMost; ++i) {
+        const float ry = top + float(i) * row;
+        const bool made = !d.list[i].name.empty();
+        if (!made) { if (firstFree < 0) firstFree = i; else { f.box(x + 16, ry, lw, row - 5, 7, t.raised.withAlpha(0.4f)); continue; } }
+        bool hot = false;
+        if (f.control(x + 16, ry, lw, row - 5, 7, true, hot)) { d.active = i; if (!made) { f.out.tool = buildingdb::get("district_paint"); category_ = BuildCategory::Count; window_ = Window::None; return; } }
+        const bool on = d.active == i && made;
+        f.box(x + 16, ry, lw, row - 5, 7, on ? t.accent : hot ? t.edge : t.raised);
+        f.box(x + 25, ry + row * 0.5f - 10, 14, 14, 4, palette::hex(Districts::colour(i)));
+        f.text(x + 48, ry + (row - 5) * 0.5f, 14, on ? t.onAccent : made ? t.ink : t.dim, made ? d.list[i].name : "New district");
+    }
+    const float px = x + lw + 34, pw = w - lw - 52;
+    District& v = d.list[d.active];
+    if (v.name.empty()) {
+        f.text(px, top + 20, 15, t.ink, "Paint part of the city to make a district.");
+        f.text(px, top + 44, 13.5f, t.dim, "Then give it its own rules and its own tax.");
+        if (f.button(px, top + 66, 190, 36, "Paint a district")) { if (firstFree >= 0) d.active = firstFree; f.out.tool = buildingdb::get("district_paint"); window_ = Window::None; }
+        return;
+    }
+    f.text(px, top + 14, 18, t.ink, v.name);
+    f.text(px, top + 36, 13, t.dim, number(v.people) + " people, " + number(v.jobs) + " at work, " + number(v.roads) + " street tiles");
+    if (f.button(px + pw - 202, top, 92, 30, "Rename", false, true, 13)) d.rename(d.active);
+    if (f.button(px + pw - 102, top, 100, 30, "Paint more", false, true, 13)) { f.out.tool = buildingdb::get("district_paint"); window_ = Window::None; }
+    float cy = top + 52;
+    const float pr = std::min(39.0f, (h - 205) / float(kPolicies));
+    for (int i = 0; i < kPolicies; ++i, cy += pr) {
+        const Policy p = Policy(i); const bool on = v.has(p); bool hot = false;
+        if (f.control(px, cy, pw, pr - 4, 7, true, hot)) v.toggle(p);
+        f.box(px, cy, pw, pr - 4, 7, hot ? t.edge : t.raised);
+        // A switch: the side the knob is on says it as well as the colour.
+        const float sy = cy + (pr - 4) * 0.5f;
+        f.box(px + 9, sy - 9, 34, 18, 9, on ? t.good : t.track); f.box(px + (on ? 27.0f : 11.0f), sy - 7, 14, 14, 7, t.panel);
+        f.text(px + 52, sy - 7.5f, 13.5f, t.ink, Districts::name(p)); f.text(px + 52, sy + 8, 11, t.dim, Districts::about(p));
+        const float r = Districts::rate(v, p);
+        f.text(px + pw - 10, sy - 7.5f, 12, t.dim, r > 0.0f ? money(std::max(1, int(r + 0.5f))) + " an hour" : "Free", TextAlign::Right);
+    }
+    cy += 6;
+    f.text(px, cy + 16, 14, t.ink, "Local tax");
+    const int s = v.taxShift;
+    v.taxShift = f.slider(px + 82, cy, pw - 82, s, -Districts::kMostShift, Districts::kMostShift, 1, 0, (s > 0 ? "+" : "") + std::to_string(s) + "%", t.accent);
+    if (f.button(x + 16, y + h - 48, lw, 34, "Remove this district", false, true, 13)) d.remove(d.active);
+    f.text(px, y + h - 22, 12, t.dim, "Added to the city's taxes, for homes and businesses here.");
+}
+
+void Hud::drawLines(Frame& f) {
+    const Theme& t = f.t;
+    BusLines& b = f.city.lines;
+    const float avail = f.barTop - 16, w = std::min(f.W() - 16, 600.0f), row = 58, h = 124 + row * float(BusLines::kMost), x = (f.W() - w) * 0.5f, y = std::max(8.0f, (avail - h) * 0.5f + 4);
+    f.surface(x, y, w, h, 14);
+    f.text(x + 22, y + 30, 21, t.ink, "Bus lines");
+    f.close(x + w - 46, y + 14);
+    f.text(x + 22, y + 55, 13.5f, t.dim, "Fares bring in " + money(b.fares()) + " an hour. Buses cost " + money(b.buses() * Budget::kBusCost) + ".");
+    float cy = y + 72; bool room = false;
+    for (int i = 0; i < BusLines::kMost; ++i, cy += row) {
+        BusLine& l = b.line[i];
+        f.box(x + 16, cy, w - 32, row - 6, 8, l.stops.empty() ? t.raised.withAlpha(0.45f) : t.raised);
+        f.box(x + 26, cy + 11, 30, 30, 8, palette::hex(BusLines::colour(i)).withAlpha(l.stops.empty() ? 0.35f : 1.0f)); f.text(x + 41, cy + 26, 15, palette::hex("FFFFFF"), std::to_string(i + 1), TextAlign::Centre);
+        if (l.stops.empty()) { room = true; f.text(x + 70, cy + 26, 14, t.dim, "Not drawn yet"); continue; }
+        f.text(x + 70, cy + 17, 14.5f, t.ink, std::to_string(l.stops.size()) + (l.stops.size() == 1 ? " stop" : " stops"));
+        f.text(x + 70, cy + 37, 12.5f, t.dim, number(l.riders) + " riders an hour, " + money(l.fares) + " in fares");
+        f.text(x + w - 268, cy + 26, 13, t.dim, "Buses", TextAlign::Right);
+        if (f.button(x + w - 258, cy + 10, 32, 32, "-", false, l.buses > 0, 16)) { --l.buses; ++b.version; }
+        f.text(x + w - 208, cy + 26, 16, t.ink, std::to_string(l.buses), TextAlign::Centre);
+        if (f.button(x + w - 190, cy + 10, 32, 32, "+", false, l.buses < BusLines::kMostBuses, 16)) { ++l.buses; ++b.version; }
+        if (f.button(x + w - 118, cy + 10, 92, 32, "Remove", false, true, 13)) b.remove(i);
+    }
+    if (f.button(x + 16, y + h - 46, 180, 34, "Draw a new line", false, room)) { b.startNew(); f.out.tool = buildingdb::get("bus_line"); window_ = Window::None; }
+    f.text(x + 208, y + h - 29, 12.5f, t.dim, "People use buses that stop near their home and work.");
+}
+
+HudActions Hud::drawPhoto(UiRenderer& ui, CityState& city, const CitySimulation& sim, const BuildingRegistry& registry, const Thumbnails& thumbs, Photo& p, const HudInput& input, float pixelScale) {
+    pointerOverUi_ = false; if (!input.held) dragging_ = -1; if (input.clicked) focus_ = -1; widgets_ = 0;
+    const Theme t = theme();
+    Frame f{*this, ui, city, sim, registry, thumbs, nullptr, 0.0f, input, scale(ui, pixelScale), t, {}};
+    const float w = std::min(f.W() - 16, 860.0f), h = 104, x = (f.W() - w) * 0.5f, y = f.H() - h - 12;
+    f.surface(x, y, w, h, 14);
+    f.text(x + 16, y + 26, 14, t.ink, "Time of day");
+    const int at = int(p.hour * 4.0f + 0.5f); char clock[8]; std::snprintf(clock, sizeof clock, "%02d:%02d", at / 4 % 24, at % 4 * 15);
+    p.hour = float(f.slider(x + 104, y + 10, w * 0.5f - 112, at, 0, 95, 1, 48, clock, t.accent)) / 4.0f;
+    f.text(x + w * 0.5f + 8, y + 26, 14, t.ink, "Lens");
+    static const char* lens[] = {"Wide", "", "Normal", "", "Close"}; const int zoom = std::clamp(int((58.0f - p.lens) / 10.0f + 0.5f), 0, 4);
+    p.lens = 58.0f - 10.0f * float(f.slider(x + w * 0.5f + 52, y + 10, w * 0.5f - 66, zoom, 0, 4, 1, 2, lens[zoom], t.accent));
+    static const char* skies[] = {"As it is", "Clear", "Cloud", "Rain", "Snow", "Fog"};
+    if (f.button(x + 14, y + 54, 150, 38, std::string("Sky: ") + skies[p.sky])) p.sky = (p.sky + 1) % 6;
+    if (f.button(x + 172, y + 54, 150, 38, p.blur ? "Soft focus: on" : "Soft focus: off", p.blur)) p.blur = !p.blur;
+    if (f.button(x + w - 270, y + 54, 150, 38, "Take the picture", true)) p.take = true;
+    if (f.button(x + w - 112, y + 54, 98, 38, "Done  (P)")) p.on = false;
+    if (!note_.empty() && now_ < noteUntil_) { const float nw = f.width(note_, 15) + 32; f.surface((f.W() - nw) * 0.5f, y - 46, nw, 36, 9); f.text(f.W() * 0.5f, y - 28, 15, t.ink, note_, TextAlign::Centre); }
+    return f.out;
 }
 
 HudActions Hud::draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
@@ -927,22 +1106,8 @@ HudActions Hud::draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
                             : (focus_ + (input.next ? 1 : widgets_ - 1)) % widgets_;
     widgets_ = 0;
 
-    Theme t{palette::hex("F7F9FB"), palette::hex("E8EDF2"), palette::hex("C6D0DA"), palette::hex("17222E"),
-            palette::hex("4A5866"), palette::hex("0F6FAE"), palette::hex("FFFFFF"), palette::hex("1E7A3E"),
-            palette::hex("B3261E"), palette::hex("CDD6DF"), palette::hex("E07A00")};
-    t.panel.a = 0.97f;
-    if (settings_.highContrast)
-        t = {palette::hex("000000"), palette::hex("1A1A1A"), palette::hex("FFFFFF").shaded(0.55f), palette::hex("FFFFFF"),
-             palette::hex("DADADA"), palette::hex("FFD400"), palette::hex("000000"), palette::hex("6CFF8E"),
-             palette::hex("FF8A80"), palette::hex("4A4A4A"), palette::hex("00E5FF")};
-    if (settings_.colourSafe) {
-        t.good = palette::hex(settings_.highContrast ? "7CC4FF" : "0B5FA5");
-        t.bad  = palette::hex(settings_.highContrast ? "FFB066" : "A84300");
-    }
-
-    // One unit is a pixel at 900 lines; taller screens get larger everything.
-    const float base = clampf(float(ui.screenHeight()) / pixelScale / 900.0f, 0.8f, 3.0f);
-    const float S = base * pixelScale * float(settings_.textPercent) / 100.0f;
+    const Theme t = theme();
+    const float S = scale(ui, pixelScale);
     Frame f{*this, ui, city, sim, registry, thumbs, tool, gameSpeed, input, S, t, {}};
     drawPins(f);
     drawBar(f);
@@ -963,6 +1128,8 @@ HudActions Hud::draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
     else if (window_ == Window::Building) drawBuilding(f);
     else if (window_ == Window::Bands)    drawBands(f);
     else if (window_ == Window::Travel)   drawTravel(f);
+    else if (window_ == Window::Districts) drawDistricts(f);
+    else if (window_ == Window::Lines)    drawLines(f);
     if (focus_ >= widgets_) focus_ = -1;
     return f.out;
 }

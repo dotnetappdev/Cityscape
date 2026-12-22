@@ -7,6 +7,8 @@
 // ---------------------------------------------------------------------------
 #pragma once
 
+#include "sim/bus_lines.h"
+#include "sim/districts.h"
 #include "buildings/building_registry.h"
 #include "buildings/road_network.h"
 #include "world/grid.h"
@@ -27,6 +29,8 @@ struct TownReport {
     Coord centre       = Coord::invalid();
 };
 
+// Districts with rules of their own, and two bus lines, for a town this made.
+void planTown(const WorldGrid& grid, const RoadNetwork& roads, Coord centre, Districts& districts, BusLines& lines);
 TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& registry,
                      Coord centre, int32_t seed, int radius = 29);
 

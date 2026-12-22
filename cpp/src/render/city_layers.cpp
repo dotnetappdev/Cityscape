@@ -9,14 +9,14 @@ namespace cityscape {
 
 const char* CityLayers::name(CityLayer l) {
     static const char* names[] = {"Normal view", "Water pipes", "Sewers", "Power cables", "Police", "Fire cover", "Health",
-                                  "Schools", "Parks and fun", "Land value", "Pollution", "Traffic"};
+                                  "Schools", "Parks and fun", "Land value", "Pollution", "Traffic", "Districts"};
     return names[int(l)];
 }
 const char* CityLayers::about(CityLayer l) {
     static const char* text[] = {"", "Blue pipes have water in them. Grey ones are dry.", "Green sewers drain to a works. Grey ones go nowhere.",
                                  "Yellow cables are live. Grey ones are dead.", "Where the police can get to.", "Where a fire engine can get to.",
                                  "How near a doctor is.", "How near a school is.", "How near there is something to do.",
-                                 "What people would pay to live there.", "Smoke and dirt in the air.", "How busy each street is."};
+                                 "What people would pay to live there.", "Smoke and dirt in the air.", "How busy each street is.", "Parts of the city with their own rules."};
     return text[int(l)];
 }
 
@@ -83,7 +83,8 @@ void CityLayers::buildPipes(CityLayer layer, const WorldGrid& grid, const RoadNe
     mb_.toMesh(pipes_, true);
 }
 
-void CityLayers::buildMap(CityLayer layer, const WorldGrid& grid, const RoadNetwork& roads, const CoverageFields& f) {
+void CityLayers::buildMap(CityLayer layer, const WorldGrid& grid, const RoadNetwork& roads, const CoverageFields& f, const Districts& districts) {
+    coloured_ = layer == CityLayer::Districts;
     const int w = grid.width(), d = grid.depth();
     const bool fresh = texture_ == 0 || w != width_ || d != depth_;
     width_ = w; depth_ = d;
@@ -104,6 +105,15 @@ void CityLayers::buildMap(CityLayer layer, const WorldGrid& grid, const RoadNetw
                 default: show = 0.0f; break;
             }
             uint8_t* p = &pixels_[(size_t(z) * size_t(w) + size_t(x)) * 4];
+            if (coloured_) {
+                const int which = districts.at(c);
+                if (which < 0) continue;
+                bool edge = false;
+                for (const Coord& s : gridmath::kNeighbours4) edge |= districts.at(c + s) != which;
+                const Color k = palette::hex(Districts::colour(which)); const float dim = edge ? 1.0f : 0.72f;
+                p[0] = uint8_t(k.r * 255 * dim); p[1] = uint8_t(k.g * 255 * dim); p[2] = uint8_t(k.b * 255 * dim); p[3] = edge ? 255 : 170;
+                continue;
+            }
             p[0] = uint8_t(saturate(v) * 255.0f);
             p[1] = uint8_t(show * 255.0f);
         }
@@ -124,6 +134,7 @@ void CityLayers::applyMap(const Shader& shader, float strength, bool safe, const
     shader.set("uFieldMap", 6);
     shader.set("uFieldScale", Vec2{1.0f / float(grid.width()), 1.0f / float(grid.depth())});
     shader.set("uFieldStrength", texture_ == 0 ? 0.0f : strength);
+    shader.set("uFieldColoured", coloured_ ? 1.0f : 0.0f);
     shader.set("uFieldSafe", safe ? 1.0f : 0.0f);
     if (texture_ == 0) return;
     gl::ActiveTexture(gl::TEXTURE0 + 6);

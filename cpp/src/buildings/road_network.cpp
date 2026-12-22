@@ -768,6 +768,7 @@ void RoadNetwork::buildBend(Coord c, RoadClass rc, int d0, int d1,
 
     addArcBand(pivot, a0, a1, rIn, rOut, 0.0f, surface);
 
+    if (hasCycleLane(c)) for (float r : {0.5f - half + 0.066f, 0.5f + half - 0.066f}) addArcBand(pivot, a0, a1, r - 0.056f, r + 0.056f, 0.010f, palette::hex("3E8E5A"));
     // Lane markings follow the curve rather than cutting the corner.
     if (rc != RoadClass::Footpath && rc != RoadClass::Dirt) {
         for (int i = 0; i < 3; ++i) {
@@ -883,6 +884,13 @@ void RoadNetwork::buildTile(const WorldGrid& grid, Coord c, RoadClass rc,
     if (lampAt(c, lamp, facing)) addStreetLamp(lamp, facing);
 }
 
+void RoadNetwork::setCycleLanes(const std::vector<uint8_t>& lanes) {
+    if (lanes == cycle_) return;
+    const size_t n = class_.size();
+    for (size_t i = 0; i < n; ++i) if ((i < lanes.size() && lanes[i]) != (i < cycle_.size() && cycle_[i])) markDirty({int(i) % width_, int(i) / width_});
+    cycle_ = lanes;
+}
+
 void RoadNetwork::buildMarkings(Coord c, RoadClass rc, uint8_t mask,
                                 const Vec3& centre, float width) {
     (void)c;
@@ -921,8 +929,22 @@ void RoadNetwork::buildMarkings(Coord c, RoadClass rc, uint8_t mask,
                       drape(p + left * in  + dir * 0.03f, kMarkLift), paint);
     }
 
-    // Dashed centre line along the road's axis.
     const bool alongX = ew;
+    if (hasCycleLane(c) && rc != RoadClass::Highway) {
+        const float mid = width * 0.5f - 0.066f, wide = 0.112f;
+        for (float side : {-1.0f, 1.0f}) {
+            const float o = side * mid, l = side * (mid - wide * 0.5f - 0.008f);
+            addDrapedRect(centre.x + (alongX ? 0.0f : o), centre.z + (alongX ? o : 0.0f), alongX ? 1.0f : wide, alongX ? wide : 1.0f, 0.010f, palette::hex("3E8E5A"));
+            for (float d : {-0.32f, 0.0f, 0.32f}) addDrapedRect(centre.x + (alongX ? d : l), centre.z + (alongX ? l : d), alongX ? 0.2f : 0.016f, alongX ? 0.016f : 0.2f, 0.014f, paint);
+            if ((c.x + c.z) % 4 == 0) {
+                // A bicycle, more or less: two wheels and a frame.
+                const auto dot = [&](float a, float b, float sa, float sb) { addDrapedRect(centre.x + (alongX ? a : o + b), centre.z + (alongX ? o + b : a), alongX ? sa : sb, alongX ? sb : sa, 0.016f, paint); };
+                for (float a : {-0.07f, 0.07f}) { dot(a, -0.02f, 0.05f, 0.008f); dot(a, 0.02f, 0.05f, 0.008f); dot(a - 0.024f, 0.0f, 0.008f, 0.04f); dot(a + 0.024f, 0.0f, 0.008f, 0.04f); }
+                dot(0.0f, 0.0f, 0.1f, 0.009f); dot(0.03f, 0.0f, 0.009f, 0.05f);
+            }
+        }
+    }
+    // Dashed centre line along the road's axis.
     const int dashes = rc == RoadClass::Highway ? 3 : rc == RoadClass::Avenue ? 0 : 2;
     const float dashLen = 0.9f / (float(std::max(1, dashes)) * 2.0f);
 

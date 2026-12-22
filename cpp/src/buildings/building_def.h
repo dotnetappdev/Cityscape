@@ -94,6 +94,7 @@ struct BuildingDef {
     float maxSlope               = 1.2f;
     bool  rotatable              = true;
     bool  isZoneTool             = false;
+    bool  isCityTool             = false;   // paints, draws or moves; builds nothing
     bool  isRoadTool             = false;
 
     // Terraforming. These tools do not place anything: they push the

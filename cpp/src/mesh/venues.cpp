@@ -1,3 +1,4 @@
+#include "mesh/funfair_mesh.h"
 #include "mesh/venues.h"
 #include "mesh/citizen_mesh.h"
 #include "mesh/nature.h"
@@ -36,10 +37,13 @@ void mown(MeshBuilder& mb, float w, float d, int stripes) {
     mb.popSurface();
 }
 
-// Raked seating that looks towards +Z. Some of the seats have people in.
+// Filled in with every seat while somebody is asking where they are.
+thread_local std::vector<Seat>* counting = nullptr;
+
+// Raked seating that looks towards +Z.
 void stand(MeshBuilder& mb, Rng& rng, const Vec3& at, float facing, float length, int rows, const Color& seat, bool roof) {
     constexpr float deep = 0.15f, tall = 0.105f;
-    const Color people[] = {palette::hex("D8D2C4"), palette::hex("2D4F86"), palette::hex("B23A32"), palette::hex("E0B63C"), palette::hex("3A3E46")};
+    (void)rng;
     mb.pushMatrix();
     mb.translate(at);
     mb.rotateY(facing);
@@ -49,8 +53,7 @@ void stand(MeshBuilder& mb, Rng& rng, const Vec3& at, float facing, float length
         mb.addGroundedBox({0.0f, 0.0f, z}, {length, top, deep}, palette::hex("A9A69D"));
         mb.popSurface();
         mb.addBox({0.0f, top + 0.018f, z - 0.03f}, {length * 0.985f, 0.036f, 0.055f}, seat);
-        for (float x = -length * 0.48f; x < length * 0.48f; x += 0.17f)
-            if (rng.chance(0.36f)) mb.addBox({x + rng.range(-0.03f, 0.03f), top + 0.075f, z - 0.02f}, {0.055f, 0.1f, 0.05f}, people[rng.range(0, 5)]);
+        if (counting) { const float a = facing * kDeg2Rad; for (float x = -length * 0.48f; x < length * 0.48f; x += 0.105f) { const Vec3 p{x, top + 0.036f, z - 0.035f}; counting->push_back({at + Vec3{p.x * std::cos(a) + p.z * std::sin(a), p.y, -p.x * std::sin(a) + p.z * std::cos(a)}, facing}); } }
     }
     const float back = -deep * float(rows), h = 0.16f + tall * float(rows);
     mb.pushSurface(surfaces::Stone);
@@ -336,13 +339,6 @@ void baseball(MeshBuilder& mb, const Vec3& f, Rng& rng) {
         mb.addGroundedBox(d, side ? Vec3{0.7f, 0.16f, 0.13f} : Vec3{0.13f, 0.16f, 0.7f}, palette::hex("2C3A33"));
         mb.addBox(d + Vec3{0, 0.17f, 0}, side ? Vec3{0.76f, 0.03f, 0.2f} : Vec3{0.2f, 0.03f, 0.76f}, seat);
     }
-    const Vec3 fielders[] = {mid, first + Vec3{-0.05f, 0, -0.16f}, second + Vec3{0.14f, 0, 0.12f}, third + Vec3{0.12f, 0, 0.05f},
-                             home + Vec3{R * 0.62f, 0, -R * 0.2f}, home + Vec3{R * 0.54f, 0, -R * 0.54f}, home + Vec3{R * 0.2f, 0, -R * 0.62f}};
-    for (const Vec3& p : fielders) {
-        mb.addGroundedBox(p, {0.05f, 0.13f, 0.04f}, palette::hex("ECEAE2"));
-        mb.addGroundedBox(p + Vec3{0, 0.13f, 0}, {0.065f, 0.11f, 0.045f}, palette::hex("F4F2EA"));
-        mb.addFacetedSphere(p + Vec3{0, 0.275f, 0}, {0.032f, 0.036f, 0.032f}, 3, 8, palette::hex("9E2B2B"));
-    }
     // Scoreboard beyond centre field.
     const float c = R * 1.1f * 0.7071f;
     mb.pushMatrix();
@@ -429,6 +425,39 @@ Vec3 trackPoint(const Vec3& f, float t, float across) {
 }
 
 // Nine greens worked in round a lake, with bunkers to catch the careless.
+static void iceRink(MeshBuilder& mb, const Vec3& f, Rng& rng) {
+    const float L = f.x * 0.62f, W = L * 0.46f, r = W * 0.30f;
+    mb.pushSurface(surfaces::Asphalt); pad(mb, 0, 0, f.x * 0.98f, f.z * 0.98f, palette::hex("77787A"), -2); mb.popSurface();
+    const Color ice = palette::hex("E6F1F6"), red = palette::hex("C5303A"), blue = palette::hex("2B5FA8"), board = palette::hex("F4F5F4");
+    // The ice, with rounded corners.
+    std::vector<Vec3> edge;
+    for (int q = 0; q < 4; ++q) { const float cx = (q == 0 || q == 3 ? 1.0f : -1.0f) * (L * 0.5f - r), cz = (q < 2 ? 1.0f : -1.0f) * (W * 0.5f - r); for (int i = 0; i <= 8; ++i) { const float a = (float(q) + float(i) / 8.0f) * kPi * 0.5f; edge.push_back({cx + std::cos(a) * r, 0.03f, cz + std::sin(a) * r}); } }
+    mb.pushSurface(surfaces::Glass);
+    for (size_t i = 0; i < edge.size(); ++i) mb.addTriangle({0, 0.03f, 0}, edge[(i + 1) % edge.size()], edge[i], ice);
+    mb.popSurface();
+    pad(mb, 0, 0, 0.035f, W * 0.985f, red, 1); for (float e : {-1.0f, 1.0f}) { pad(mb, e * L * 0.15f, 0, 0.045f, W * 0.985f, blue, 1); pad(mb, e * L * 0.42f, 0, 0.018f, W * 0.86f, red, 1); for (float z : {-1.0f, 1.0f}) { arc(mb, e * L * 0.31f, z * W * 0.25f, W * 0.135f, W * 0.147f, 0, kTwoPi, red, 1); arc(mb, e * L * 0.31f, z * W * 0.25f, 0, W * 0.016f, 0, kTwoPi, red, 1); } arc(mb, e * L * 0.42f, 0, 0, W * 0.09f, e > 0 ? kPi * 0.5f : -kPi * 0.5f, e > 0 ? kPi * 1.5f : kPi * 0.5f, palette::hex("8FC0DE"), 1); }
+    arc(mb, 0, 0, W * 0.14f, W * 0.152f, 0, kTwoPi, blue, 1);
+    for (float e : {-1.0f, 1.0f}) { const float x = e * L * 0.42f; for (float z : {-0.11f, 0.11f}) mb.addCylinder({x, 0.03f, z}, 0.009f, 0.009f, 0.15f, 6, red, false); mb.addBox({x, 0.18f, 0}, {0.018f, 0.018f, 0.235f}, red); mb.addBox({x + e * 0.075f, 0.09f, 0}, {0.006f, 0.12f, 0.2f}, palette::hex("D7DEE2")); for (float z : {-0.105f, 0.105f}) mb.addBox({x + e * 0.04f, 0.09f, z}, {0.075f, 0.12f, 0.005f}, palette::hex("D7DEE2")); }
+    // Boards with a yellow kick strip, and glass on top.
+    for (size_t i = 0; i < edge.size(); ++i) {
+        const Vec3 a = edge[i], b = edge[(i + 1) % edge.size()], d = b - a; const float len = d.length(); if (len < 1e-4f) continue;
+        mb.pushMatrix(); mb.translate((a + b) * 0.5f); mb.rotateY(std::atan2(d.x, d.z) * kRad2Deg);
+        mb.addBox({0, 0.09f, 0}, {0.035f, 0.16f, len + 0.02f}, board); mb.addBox({0, 0.025f, 0}, {0.04f, 0.03f, len + 0.02f}, palette::hex("E5B92E")); mb.addBox({0, 0.175f, 0}, {0.042f, 0.014f, len + 0.02f}, blue);
+        const int posts = std::max(1, int(len / 0.3f)); for (int k = 0; k < posts; ++k) mb.addBox({0, 0.25f, (float(k) / float(posts) - 0.5f) * len}, {0.01f, 0.16f, 0.01f}, kSteel); mb.addBox({0, 0.33f, 0}, {0.008f, 0.008f, len}, kSteel);
+        mb.popMatrix();
+    }
+    const Color seat = palette::hex("B3262E"); const int rows = std::max(4, int((f.z * 0.5f - W * 0.5f - 0.5f) / 0.15f));
+    stand(mb, rng, {0, 0, -W * 0.5f - 0.24f}, 0, L * 0.98f, rows, seat, true); stand(mb, rng, {0, 0, W * 0.5f + 0.24f}, 180, L * 0.98f, rows, seat, true);
+    // A scoreboard over the middle, hung from a truss.
+    for (float z : {-1.0f, 1.0f}) mb.addGroundedBox({0, 0, z * (W * 0.5f + 0.14f)}, {0.07f, 1.95f, 0.07f}, kSteel);
+    for (float y : {1.8f, 1.95f}) mb.addBox({0, y, 0}, {0.05f, 0.04f, W + 0.34f}, kSteel); for (int i = 0; i < 9; ++i) mb.addBox({0, 1.875f, (float(i) / 8.0f - 0.5f) * W}, {0.03f, 0.13f, 0.03f}, kSteel);
+    mb.addBox({0, 1.5f, 0}, {0.46f, 0.36f, 0.46f}, palette::hex("191C22")); for (float e : {-1.0f, 1.0f}) { mb.addBox({e * 0.235f, 1.52f, 0}, {0.008f, 0.22f, 0.38f}, palette::hex("FF5A4A").withAlpha(0.05f)); mb.addBox({0, 1.52f, e * 0.235f}, {0.38f, 0.22f, 0.008f}, palette::hex("FFD25A").withAlpha(0.05f)); }
+    // Where the ice machine lives, and the way in.
+    pavilion(mb, {-f.x * 0.41f, 0, 0}, {0.95f, 0.62f, 1.5f}, palette::hex("8FA3B2"), blue); pavilion(mb, {f.x * 0.42f, 0, f.z * 0.05f}, {0.8f, 0.5f, 1.2f}, palette::hex("D6D3C9"), seat);
+    mb.addGroundedBox({-L * 0.5f - 0.28f, 0.03f, -W * 0.38f}, {0.34f, 0.13f, 0.18f}, board); mb.addGroundedBox({-L * 0.5f - 0.34f, 0.15f, -W * 0.38f}, {0.13f, 0.1f, 0.16f}, blue);
+    for (float x : {-1.0f, 1.0f}) for (float z : {-1.0f, 1.0f}) floodlight(mb, x * L * 0.55f, z * f.z * 0.46f, 3.0f, z > 0 ? 180.0f : 0.0f);
+}
+
 static void golf(MeshBuilder& mb, const Vec3& f, Rng& rng) {
     const Color rough = palette::hex("557F3C"), fair = palette::hex("6FA04A"), fair2 = palette::hex("7AAB52"), green = palette::hex("8CC25C"), sand = palette::hex("E3D3A0"), fringe = palette::hex("629347");
     const auto layer = [&](float x, float z, float rx, float rz, float turn, const Color& c, int level, float wobble, int seed) {
@@ -489,9 +518,19 @@ bool build(MeshBuilder& mb, const std::string& id, const Vec3& foot, Rng& rng) {
     else if (id == "swimming_pool")     pool(mb, foot, rng);
     else if (id == "baseball_park")     baseball(mb, foot, rng);
     else if (id == "race_track")        circuit(mb, foot, rng);
+    else if (id == "ice_rink")          iceRink(mb, foot, rng);
+    else if (id == "amusement_park")    funfair::park(mb, foot, true, rng);
+    else if (id == "funfair")           funfair::park(mb, foot, false, rng);
     else if (id == "golf_course")       golf(mb, foot, rng);
     else return false;
     return true;
+}
+
+std::vector<Seat> seats(const std::string& id, const Vec3& foot) {
+    std::vector<Seat> out; MeshBuilder mb; Rng rng(1);
+    if (id == "golf_course" || id == "amusement_park" || id == "funfair") return out;
+    counting = &out; build(mb, id, foot, rng); counting = nullptr;
+    return out;
 }
 
 } // namespace cityscape::venues

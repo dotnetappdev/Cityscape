@@ -203,6 +203,7 @@ constexpr GLenum UNPACK_ALIGNMENT             = 0x0CF5;
     X(void,           TexParameteri,        (GLenum, GLenum, GLint))                              \
     X(void,           TexImage2D,           (GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*)) \
     X(void,           TexSubImage2D,        (GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void*)) \
+    X(void,           CopyTexImage2D,       (GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint)) \
     X(void,           GenerateMipmap,       (GLenum))                                             \
     /* framebuffers */                                                                            \
     X(void,           GenFramebuffers,      (GLsizei, GLuint*))                                   \

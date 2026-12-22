@@ -7,7 +7,7 @@ namespace cityscape {
 
 void Listener::hear(Sound& sound, const Camera& camera, const WorldGrid& grid, const RoadNetwork& roads, const BuildingRegistry& buildings,
                     const CitySimulation& sim, const CityState& city, const AgentManager& agents, const Movers& movers, const Boats& boats,
-                    const Crowds& crowds, const Rockets& rockets, const WeatherState& sky, float day, bool inMenu, bool running, float effects, float music, float dt) {
+                    const Crowds& crowds, const Rockets& rockets, const Rides& rides, const MatchDay& matchDay, const WeatherState& sky, float day, bool inMenu, bool running, float effects, float music, float dt) {
     const Vec3 ear = camera.focus(), eye = camera.eye();
     Vec3 ahead = ear - eye; ahead.y = 0.0f; ahead = ahead.length() > 0.01f ? ahead.normalised() : Vec3{0, 0, 1};
     const Vec3 right{-ahead.z, 0, ahead.x};
@@ -83,6 +83,14 @@ void Listener::hear(Sound& sound, const Camera& camera, const WorldGrid& grid, c
             // Two cracks as the booster comes down through the speed of sound.
             for (float t : {SpaceProgram::kDown - 7.0f, SpaceProgram::kDown - 6.65f}) if (lastFlight_ < t && city.space.flight >= t && lastFlight_ > 0.0f) sound.play(Sfx::Boom, 0.9f * effects);
             lastFlight_ = city.space.flight;
+            if (const Rides::Noise& n = rides.noise(); n.any) {
+                const float g = gain(n.at, 9.0f); s.fair = g * 0.7f; s.fairPan = pan(n.at); s.fairRush = g * n.rush; s.crowd = std::max(s.crowd, std::min(0.8f, g * 0.7f));
+                if (n.screams) sound.play(Sfx::Scream, 0.8f * g * effects, s.fairPan);
+            }
+            if (const MatchDay::Noise& n = matchDay.noise(); n.level > 0.02f) {
+                const float g = gain(n.at, 13.0f) * std::min(1.0f, n.level * 1.6f); s.crowd = std::max(s.crowd, g * 0.85f);
+                if (n.cheer) { sound.play(Sfx::Cheer, g * effects, pan(n.at)); sound.play(Sfx::Applause, g * 0.7f * effects, pan(n.at)); }
+            }
             s.plane *= 0.75f; s.train *= 0.8f; s.siren *= 0.8f;
         }
         const MusicScene& m = city.music;
@@ -120,7 +128,7 @@ void Listener::hear(Sound& sound, const Camera& camera, const WorldGrid& grid, c
             }
             if (sky.kind == WeatherKind::Storm && (thunder_ -= dt) < 0.0f) { thunder_ = rng_.range(7.0f, 22.0f); sound.play(Sfx::Thunder, rng_.range(0.35f, 1.0f) * effects, rng_.range(-0.7f, 0.7f)); }
         }
-        for (float* v : {&s.wind, &s.rain, &s.sea, &s.birds, &s.crickets, &s.traffic, &s.crowd, &s.siren, &s.helicopter, &s.plane, &s.train, &s.rocket, &s.racing, &s.works, &s.concert, &s.concertCrowd}) *v *= effects;
+        for (float* v : {&s.wind, &s.rain, &s.sea, &s.birds, &s.crickets, &s.traffic, &s.crowd, &s.siren, &s.helicopter, &s.plane, &s.train, &s.rocket, &s.fair, &s.fairRush, &s.racing, &s.works, &s.concert, &s.concertCrowd}) *v *= effects;
     }
     sound.set(s);
 }

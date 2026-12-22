@@ -46,16 +46,26 @@ struct HudActions {
     bool  save = false, load = false, mainMenu = false;
     bool  goTo = false;                     // move the camera to `place`
     Vec3  place{};
+    bool  followPerson = false;             // the one in the window
+    int   ride = -1;                        // take a seat on this ride
+    int32_t rideAt = -1;
+    bool  photo = false;
 };
 
 class Hud {
 public:
-    enum class Window { None, Budget, Settings, Building, People, Person, Menu, Bands, Travel };
+    enum class Window { None, Budget, Settings, Building, People, Person, Menu, Bands, Travel, Districts, Lines };
 
     HudActions draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
                     const BuildingRegistry& registry, const Thumbnails& thumbs,
                     const BuildingDef* tool, float gameSpeed, const HudInput& input,
                     float pixelScale);
+
+    // Setting up a picture, with everything else put away.
+    struct Photo { bool on = false, blur = true, take = false; float hour = 12.0f, lens = 38.0f; int sky = 0; };
+    HudActions drawPhoto(UiRenderer& ui, CityState& city, const CitySimulation& sim, const BuildingRegistry& registry, const Thumbnails& thumbs, Photo& photo, const HudInput& input, float pixelScale);
+    const std::string& citizenName() const { return citizen_.name; }
+    uint32_t citizenSeed() const { return citizen_.seed; }
 
     void openCategory(BuildCategory c) { category_ = c; page_ = 0; window_ = Window::None; }
     void closeCategory() { category_ = BuildCategory::Count; }
@@ -78,8 +88,9 @@ public:
     void setClock(double now) { now_ = now; }
     void reset() { category_ = BuildCategory::Count; window_ = Window::None; inspected_ = -1; dismissedBefore_ = -1.0; guideHidden_ = false; layer_ = CityLayer::Normal; layersOpen_ = false; pins_.clear(); status_.clear(); }
     // Someone in the street, and what they have to say.
-    struct Citizen { std::string gift, band; int age = 0; std::string name, job, says; int32_t home = -1; float stars = 0.0f; Topic worst = Topic::Power; };
+    struct Citizen { uint32_t seed = 0; std::string doing, thought, likes; float need[4] = {}; std::string gift, band; int age = 0; std::string name, job, says; int32_t home = -1; float stars = 0.0f; Topic worst = Topic::Power; };
     void meet(Citizen c) { citizen_ = std::move(c); window_ = Window::Person; }
+    void think(const std::string& doing, const std::string& thought, const std::string& likes, const float* need) { citizen_.doing = doing; citizen_.thought = thought; citizen_.likes = likes; for (int i = 0; i < 4; ++i) citizen_.need[i] = need[i]; }
     void setStatusLine(const std::string& s) { status_ = s; }
     bool pointerOverUi() const { return pointerOverUi_; }
     UiSettings& settings() { return settings_; }
@@ -104,6 +115,10 @@ private:
     void drawBands(Frame& f);
     void drawTravel(Frame& f);
     void drawMenu(Frame& f);
+    void drawDistricts(Frame& f);
+    void drawLines(Frame& f);
+    Theme theme() const;
+    float scale(const UiRenderer& ui, float pixelScale) const;
     void drawGuide(Frame& f);
     void drawLayers(Frame& f);
     CityLayer layer_ = CityLayer::Normal;

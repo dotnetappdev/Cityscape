@@ -75,6 +75,11 @@ void CitySimulation::update(WorldGrid& grid, RoadNetwork& roads, BuildingRegistr
         alerts_.back().hasPlace = true;
         alerts_.back().place = buildings.buildings()[size_t(city.space.centre)].worldCentre;
     }
+    city.matches.update(clock, city.population, buildings);
+    if (city.matches.finished >= 0) {
+        const Matches::Game& g = city.matches.games[size_t(city.matches.finished)];
+        if (g.seats >= 100) { post(city, Matches::homeName(g.sport, city.name) + " " + std::to_string(g.score[0]) + ", " + Matches::awayName(g) + " " + std::to_string(g.score[1]), std::to_string(g.crowd) + " people watched the " + (g.sport == Sport::Football ? "football" : g.sport == Sport::American ? "American football" : g.sport == Sport::Baseball ? "baseball" : "ice hockey"), 0); alerts_.back().hasPlace = true; alerts_.back().place = buildings.buildings()[size_t(g.venue)].worldCentre; }
+    }
     city.travel.update(city.population, city.happiness, city.hour, days, buildings);
     city.music.update(city.population, city.happiness, clock, buildings);
     if (city.music.finished) {
@@ -106,7 +111,9 @@ void CitySimulation::tickDay(WorldGrid& grid, RoadNetwork& roads, BuildingRegist
     utilities_.setConditions(city.sunlight, 0.9f + 0.2f * evening - 0.25f * asleep,
                              float(roadTiles_) * 0.03f * (1.0f - sky.day));
     city.solarNow = utilities_.solarNow();
+    utilities_.savesEnergy = [&city](Coord c) { return city.districts.has(c, Policy::SaveEnergy); };
     utilities_.recalculate(grid, roads, buildings);
+    utilities_.savesEnergy = nullptr;
     const Budget& plan = city.budget;
     fields_.funding = [&plan](ServiceKind k) {
         Department d = Department::Leisure;
@@ -139,6 +146,9 @@ void CitySimulation::tickDay(WorldGrid& grid, RoadNetwork& roads, BuildingRegist
     farms_.refresh(grid);
 
     updatePopulation(buildings, city, days);
+    city.districts.tally(roads, buildings);
+    city.lines.tally(buildings, city.hour);
+    city.fair.tally(city.population, city.happiness, city.hour, days, buildings);
     updateShopping(buildings, city, days);
     updateEconomy(buildings, city, days);
     updateDemand(city);
@@ -158,11 +168,12 @@ void CitySimulation::tickDay(WorldGrid& grid, RoadNetwork& roads, BuildingRegist
     // actually having the services the zone needs.
     zones_.demandProvider = [this](ZoneType z) { return demandFor(z); };
     zones_.landValueProvider = [this](Coord c) { return fields_.landValue(c); };
-    zones_.serviceCheck = [this](Coord c, ZoneType zone) {
+    zones_.serviceCheck = [this, &city](Coord c, ZoneType zone) {
         // Low density will grow on a bare road; anything denser wants mains.
         const bool dense = zone == ZoneType::ResidentialHigh ||
                            zone == ZoneType::CommercialHigh ||
                            zone == ZoneType::Office;
+        if (dense && city.districts.has(c, Policy::LowRise)) return false;
         if (!utilities_.isPowered(c)) return false;
         if (dense && !utilities_.isWatered(c)) return false;
         return true;
@@ -371,7 +382,8 @@ void CitySimulation::updateEconomy(const BuildingRegistry& buildings, CityState&
     Budget& book = city.budget;
     float cost[int(Department::Count)] = {};
     float utilities = 0.0f, otherCost = 0.0f;
-    float commercialStaff = 0.0f, industrialStaff = 0.0f;
+    // Counted against the tax each district pays on top of the city's own.
+    float commercialStaff = 0.0f, industrialStaff = 0.0f, homeTax = 0.0f, tradeTax = 0.0f, worksTax = 0.0f;
 
     for (const BuildingInstance& b : buildings.buildings()) {
         if (!b.def) continue;
@@ -388,6 +400,10 @@ void CitySimulation::updateEconomy(const BuildingRegistry& buildings, CityState&
         // Only businesses pay business tax: the city's own staff are a cost.
         const bool trade = b.def->growsIn == ZoneType::CommercialLow || b.def->growsIn == ZoneType::CommercialHigh || b.isShop() ||
                            (b.def->isGrowable && !industry && b.def->residents == 0);
+        const float shift = float(city.districts.taxShift(b.origin)) / float(Budget::kNeutralTax);
+        homeTax += float(b.occupants) * shift;
+        if (industry) worksTax += float(b.staffedJobs) * (shift - (city.districts.has(b.origin, Policy::NoLorries) ? 0.08f : 0.0f));
+        else if (trade) tradeTax += float(b.staffedJobs) * shift;
         if (industry)   industrialStaff += float(b.staffedJobs);
         else if (trade) commercialStaff += float(b.staffedJobs);
     }
@@ -396,16 +412,16 @@ void CitySimulation::updateEconomy(const BuildingRegistry& buildings, CityState&
     // people employed should run a modest surplus at the usual tax rate.
     const float prosperity = 0.7f + city.happiness * 0.7f;
     auto rate = [](int tax) { return float(tax) / float(Budget::kNeutralTax); };
-    book.inResidential = int(float(city.population) * 1.0f * prosperity * rate(book.taxResidential));
-    book.inCommercial  = int(commercialStaff * 1.2f * prosperity * rate(book.taxCommercial));
-    book.inIndustrial  = int(industrialStaff * 1.8f * prosperity * rate(book.taxIndustrial));
+    book.inResidential = int((float(city.population) * rate(book.taxResidential) + homeTax) * prosperity);
+    book.inCommercial  = int((commercialStaff * rate(book.taxCommercial) + tradeTax) * 1.2f * prosperity);
+    book.inIndustrial  = int((industrialStaff * rate(book.taxIndustrial) + worksTax) * 1.8f * prosperity);
     book.inSales       = int(float(city.shoppingDone) * float(book.taxCommercial) / 100.0f);
     // Gate money and fares: the big venues, the railway and the airport earn
     // some of their keep, as far as they are staffed.
     int stations = 0; bool runway = false, control = false; float gate = 0.0f, flights = 0.0f;
     for (const BuildingInstance& b : buildings.buildings()) {
         if (!b.def || !b.isComplete()) continue;
-        if (b.def->archetype == BuildingArchetype::Stadium && !MusicScene::seats(b)) gate += float(b.staffedJobs) * 1.7f;
+        if (b.def->archetype == BuildingArchetype::Stadium && !MusicScene::seats(b) && !Funfair::holds(b) && !Matches::seats(b)) gate += float(b.staffedJobs) * 1.7f;
         stations += b.def->id == "train_station";
         runway |= b.def->isRunway();
         control |= b.def->id == "control_tower" && b.staffedJobs > 0;
@@ -416,7 +432,7 @@ void CitySimulation::updateEconomy(const BuildingRegistry& buildings, CityState&
 
     int upkeep = 0;
     for (int d = 0; d < int(Department::Count); ++d) {
-        if (d == int(Department::Roads)) cost[d] += float(roadTiles_) * 0.6f;   // upkeep of every tile
+        if (d == int(Department::Roads)) cost[d] += float(roadTiles_) * 0.45f + float(city.lines.buses() * Budget::kBusCost);   // upkeep of every tile
         if (d == int(Department::Roads))     cost[d] += float(book.cityBuses * Budget::kBusCost);
         if (d == int(Department::Education)) cost[d] += float(book.schoolBuses * Budget::kBusCost);
         book.out[d] = int(cost[d] * float(book.funding[d]) / 100.0f + 0.5f);
@@ -428,13 +444,17 @@ void CitySimulation::updateEconomy(const BuildingRegistry& buildings, CityState&
     const float heads = float(city.population);
     book.outOther     = int(otherCost + heads * (0.12f + std::min(0.45f, heads / 9000.0f)));
     book.outLoans     = book.loanCount() * Budget::kLoanPayment;
-    upkeep += book.outUtilities + book.outOther + book.outLoans;
+    book.outPolicies  = int(city.districts.cost() + 0.5f);
+    upkeep += book.outUtilities + book.outOther + book.outLoans + book.outPolicies;
 
     book.inTickets = city.music.perHour;
+    book.inBuses   = city.lines.fares();
+    book.inMatches = city.matches.perHour;
+    book.inRides   = city.fair.perHour;
     book.inTravel  = city.travel.perHour;
     book.inSpace   = city.space.perHour();
-    book.inDefence = int(float(city.forces.total()) * 1.6f);        // the government pays its way
-    city.incomePerDay = book.inResidential + book.inCommercial + book.inIndustrial + book.inSales + book.inTickets + book.inTravel + book.inDefence + book.inSpace;
+    book.inDefence = int(float(city.forces.total()) * 2.2f);        // the government pays its way
+    city.incomePerDay = book.inResidential + book.inCommercial + book.inIndustrial + book.inSales + book.inTickets + book.inTravel + book.inDefence + book.inSpace + book.inBuses + book.inRides + book.inMatches;
     city.upkeepPerDay = upkeep;
 
     // Loans run down by whole days.

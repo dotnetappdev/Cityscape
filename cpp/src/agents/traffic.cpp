@@ -20,6 +20,21 @@ int waysOf(uint8_t m) { return int(m & 1u) + int((m >> 1) & 1u) + int((m >> 2) &
 
 } // namespace
 
+// The way round an island is longer than the tile it is on, so there the ends
+// of a long vehicle are closer together in steps of the route.
+static float axleOn(const RoadNetwork& roads, const std::vector<Coord>& path, float s, float axle) {
+    const int k = std::clamp(int(std::floor(s + 0.5f)), 0, int(path.size()) - 1);
+    float shrink = 1.0f;
+    for (int i = std::max(1, k - 1); i <= std::min(k + 1, int(path.size()) - 2); ++i) {
+        if (!roads.isRoundabout(path[size_t(i)])) continue;
+        const Vec3 in = dirOf(path[size_t(i - 1)], path[size_t(i)]), out = dirOf(path[size_t(i)], path[size_t(i + 1)]);
+        const float side = dot2(leftOf(in), out); if (side > 0.5f) continue;
+        const float target = side < -0.5f ? 0.40f : 0.62f, off = std::fabs(s - float(i));
+        shrink = std::min(shrink, lerpf(target, 1.0f, smoothstepf(0.35f, 0.8f, off)));
+    }
+    return axle * shrink;
+}
+
 void Traffic::initialise(const WorldGrid& grid, int32_t seed) {
     rng_.reseed(seed);
     pathfinder_.initialise(grid.width(), grid.depth());
@@ -38,7 +53,8 @@ Vec3 Traffic::lanePoint(const RoadNetwork& roads, const std::vector<Coord>& path
     const Vec3 enter = c - in * 0.5f + leftOf(in) * lane, leave = c + out * 0.5f + leftOf(out) * lane;
     const float turn = in.x * out.z - in.z * out.x;       // not zero on a corner
 
-    if (roads.isRoundabout(path[size_t(k)])) {
+    // First exit off a roundabout is just a left turn.
+    if (roads.isRoundabout(path[size_t(k)]) && dot2(leftOf(in), out) < 0.5f) {
         // Clockwise from where we came in to where we go out, seen from above.
         const Vec3 a = enter - c, b = leave - c;
         float a0 = std::atan2(a.z, a.x), a1 = std::atan2(b.z, b.x);
@@ -100,16 +116,38 @@ void Traffic::follow(const WorldGrid& grid, const RoadNetwork& roads, const Traf
 
     // Buses take cars off the road.
     int ordinary = std::min({180, int(drivable_.size()) / 10, plan.people / 4});
-    ordinary = int(float(ordinary) * std::max(0.6f, 1.0f - float(plan.cityBuses) * 0.03f));
+    districts_ = plan.districts;
+    float lanes = 0.0f;
+    if (districts_ && !drivable_.empty()) { for (const Coord& c : drivable_) lanes += districts_->has(c, Policy::CycleLanes); lanes /= float(drivable_.size()); }
+    const int lineBuses = plan.lines ? plan.lines->buses() : 0;
+    ordinary = int(float(ordinary) * std::max(0.5f, 1.0f - float(plan.cityBuses) * 0.03f - float(lineBuses) * 0.03f) * (1.0f - 0.3f * lanes));
+    if (plan.lines) {
+        const bool redrawn = plan.lines->version != linesVersion_;
+        linesVersion_ = plan.lines->version;
+        for (int l = 0; l < BusLines::kMost; ++l) {
+            const BusLine& line = plan.lines->line[l];
+            stops_[size_t(l)] = line.runs() && plan.lines->drawing != l ? line.stops : std::vector<Coord>{};
+            const int want = stops_[size_t(l)].empty() ? 0 : std::min(int(line.buses), std::max(1, int(drivable_.size()) / 14));
+            int have = 0;
+            for (Car& c : cars_) if (c.line == l && !c.leaving) { if (++have > want) c.leaving = true; else if (redrawn) { c.path.clear(); c.leg = c.leg % stops_[size_t(l)].size(); } }
+            for (int i = have; i < want; ++i) {
+                Car c; c.id = nextId_++; c.kind = VehicleKind::Bus; c.line = l; c.variant = l % kVariants;
+                c.top = 2.4f; c.length = vehiclemesh::length(c.kind); c.retry = float(i) * 1.5f;
+                c.leg = size_t(i) * stops_[size_t(l)].size() / size_t(want);
+                cars_.push_back(std::move(c));
+            }
+        }
+    }
     if (drivable_.size() < 6) ordinary = 0;
     const int most = int(drivable_.size()) / 14;
     int want[3] = {ordinary, std::min(plan.cityBuses, most), plan.schoolRun ? std::min(plan.schoolBuses, most) : 0};
     auto sort = [](const Car& c) { return c.kind == VehicleKind::Bus ? 1 : c.kind == VehicleKind::SchoolBus ? 2 : 0; };
     int have[3] = {};
-    for (Car& c : cars_) if (!c.leaving && ++have[sort(c)] > want[sort(c)]) c.leaving = true;
+    for (Car& c : cars_) if (!c.leaving && c.line < 0 && ++have[sort(c)] > want[sort(c)]) c.leaving = true;
     for (int k = 0; k < 3; ++k)
         for (int i = have[k]; i < want[k]; ++i) {
             Car c = make(plan);
+            c.id = nextId_++;
             if (k == 1) { c.kind = VehicleKind::Bus; c.tows = VehicleKind::Count; }
             if (k == 2) { c.kind = VehicleKind::SchoolBus; c.tows = VehicleKind::Count; }
             c.variant = rng_.range(0, kVariants);
@@ -131,6 +169,7 @@ bool Traffic::route(const RoadNetwork& roads, Car& car, bool fresh) {
         if (gridmath::manhattan(from, to) < 6) continue;
         std::vector<Coord> found;
         if (!pathfinder_.find(roads, from, to, false, found) || found.size() < 4) continue;
+        if (districts_ && isLorry(car.kind) && std::any_of(found.begin(), found.end(), [&](Coord c) { return districts_->has(c, Policy::NoLorries); })) continue;
         if (cont) {
             // Nobody turns round in the street.
             if (found[1] == car.path[car.path.size() - 2]) continue;
@@ -154,6 +193,53 @@ bool Traffic::route(const RoadNetwork& roads, Car& car, bool fresh) {
         return true;
     }
     return false;
+}
+
+// From the stop it is at, on to the next one.
+bool Traffic::nextLeg(const RoadNetwork& roads, Car& car) {
+    const auto& stops = stops_[size_t(car.line)];
+    if (stops.size() < 2) { car.leaving = true; return false; }
+    const bool on = car.path.size() >= 2;
+    const Coord from = on ? car.path.back() : stops[car.leg % stops.size()];
+    const size_t next = (car.leg + 1) % stops.size();
+    if (!roads.isDrivable(from) || !roads.isDrivable(stops[next])) return false;
+    std::vector<Coord> found;
+    bool ok = pathfinder_.find(roads, from, stops[next], false, found) && found.size() >= 2;
+    if (ok && on && found[1] == car.path[car.path.size() - 2]) {
+        // It would have to turn round: go round the block instead.
+        ok = false;
+        for (const Coord& step : gridmath::kNeighbours4) {
+            const Coord n = from + step; std::vector<Coord> round;
+            if (n == car.path[car.path.size() - 2] || !roads.isDrivable(n)) continue;
+            if (!pathfinder_.find(roads, n, stops[next], false, round) || (round.size() > 1 && round[1] == from) || round.size() > 60) continue;
+            found.assign(1, from); found.insert(found.end(), round.begin(), round.end()); ok = true; break;
+        }
+    }
+    if (!ok && on) { car.path.clear(); car.size = 0.0f; car.retry = 0.3f; return false; }     // turns in a yard, out of sight
+    if (!ok) { car.leg = next; return false; }
+    if (on) {
+        const size_t keep = std::min<size_t>(car.path.size(), 6);
+        std::vector<Coord> joined(car.path.end() - std::ptrdiff_t(keep), car.path.end());
+        car.s -= float(car.path.size() - keep);
+        joined.insert(joined.end(), found.begin() + 1, found.end());
+        car.path = std::move(joined);
+    } else {
+        for (size_t i = 0; i < std::min<size_t>(2, found.size()); ++i) if (const auto it = byTile_.find(key(found[i])); it != byTile_.end() && !it->second.empty()) return false;
+        car.path = std::move(found); car.s = 0.5f; car.speed = 0.0f; car.size = 0.0f; car.waiting = 0.0f;
+    }
+    car.leg = next; car.dwell = 0.0f;
+    return true;
+}
+
+std::vector<Traffic::Sighting> Traffic::sightings() const {
+    std::vector<Sighting> out;
+    for (const Car& c : cars_) if (c.path.size() >= 2 && c.size > 0.5f) out.push_back({c.id, c.kind, c.line, c.at, c.heading, c.speed});
+    return out;
+}
+int Traffic::lorriesWhereBanned() const {
+    int n = 0;
+    for (const Car& c : cars_) if (districts_ && isLorry(c.kind) && c.path.size() >= 2) n += districts_->has({int(c.at.x), int(c.at.z)}, Policy::NoLorries);
+    return n;
 }
 
 void Traffic::detour(const RoadNetwork& roads, Car& car) {
@@ -289,12 +375,16 @@ void Traffic::update(const RoadNetwork& roads, float dt) {
         Car& c = cars_[i];
         if (c.path.size() < 2) {
             c.retry -= dt;
-            if (c.retry <= 0.0f && !c.leaving && !route(roads, c, true)) c.retry = rng_.range(0.4f, 2.0f);
+            if (c.line >= 0) { if (c.retry <= 0.0f && !c.leaving && !nextLeg(roads, c)) c.retry = 0.7f; }
+            else if (c.retry <= 0.0f && !c.leaving && !route(roads, c, true)) c.retry = rng_.range(0.4f, 2.0f);
             if (c.path.size() < 2) continue;
         }
         c.size = std::clamp(c.size + (c.leaving ? -dt : dt) * 2.5f, 0.0f, 1.0f);
         const float end = float(c.path.size()) - 1.0f;
-        if (c.s > end - 1.6f && !c.leaving && !route(roads, c, false)) {
+        if (c.line >= 0) {
+            // Doors open for a while at every stop.
+            if (c.s > end - 0.75f && c.speed < 0.08f && !c.leaving) { c.dwell += dt; c.fed = 0.0f; if (c.dwell > 2.6f && !nextLeg(roads, c)) continue; }
+        } else if (c.s > end - 1.6f && !c.leaving && !route(roads, c, false)) {
             // Journey's end somewhere it cannot turn: it parks, and somebody
             // else sets out from another street.
             if (c.s > end - 0.7f) { c.path.clear(); c.retry = rng_.range(0.2f, 1.5f); continue; }
@@ -312,14 +402,14 @@ void Traffic::update(const RoadNetwork& roads, float dt) {
         c.fed = c.speed < 0.3f ? c.fed + dt : std::max(0.0f, c.fed - dt * 2.0f);
         // Fed up with the queue: try another way from the next junction. If
         // even that is hopeless, they give up on the car altogether.
-        if (c.fed > 16.0f && !c.rerouted) { c.rerouted = true; detour(roads, c); }
+        if (c.fed > 16.0f && !c.rerouted && c.line < 0) { c.rerouted = true; detour(roads, c); }
         if (c.fed > 45.0f && c.kind != VehicleKind::Bus && c.kind != VehicleKind::SchoolBus) c.leaving = true;
         if (c.fed <= 0.0f) c.rerouted = false;
         const Vec3 was = c.at;
         c.s += std::min(c.speed * dt, std::max(0.0f, clear));
 
         // Both ends of the wheelbase sit on the lane.
-        const float axle = c.length * 0.32f;
+        const float axle = axleOn(roads, c.path, c.s, c.length * 0.32f);
         const Vec3 f = lanePoint(roads, c.path, c.s + axle), b = lanePoint(roads, c.path, c.s - axle);
         c.at = (f + b) * 0.5f;
         c.at.y = (roads.surfaceYAt(f.x, f.z) + roads.surfaceYAt(b.x, b.z)) * 0.5f;
@@ -336,7 +426,7 @@ void Traffic::update(const RoadNetwork& roads, float dt) {
 
 void Traffic::each(const RoadNetwork& roads, const Emit& emit) const {
     auto place = [&](const Car& c, VehicleKind kind, int variant, float s, float length, bool leads) {
-        const float axle = length * 0.32f;
+        const float axle = axleOn(roads, c.path, s, length * 0.32f);
         const Vec3 f = lanePoint(roads, c.path, s + axle), b = lanePoint(roads, c.path, s - axle);
         const float fy = roads.surfaceYAt(f.x, f.z), by = roads.surfaceYAt(b.x, b.z);
         const float flat = std::max(0.01f, Vec3{f.x - b.x, 0.0f, f.z - b.z}.length());

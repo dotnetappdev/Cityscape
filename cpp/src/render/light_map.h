@@ -15,12 +15,15 @@
 #include "sim/utility_networks.h"
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace cityscape {
 
 class LightMap {
 public:
+    // How brightly somewhere is floodlit, 0 to 1. Asked of every building.
+    std::function<float(const BuildingInstance&)> floodlit;
     static constexpr int kPerTile = 4;
 
     void rebuild(const WorldGrid& grid, const RoadNetwork& roads,

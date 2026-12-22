@@ -1,3 +1,5 @@
+#include "sim/funfair.h"
+#include "sim/matches.h"
 #include "sim/utility_networks.h"
 #include "world/gridmath.h"
 
@@ -53,7 +55,7 @@ void UtilityNetworks::recalculate(const WorldGrid& grid, const RoadNetwork& road
         powerSupply_    += def.powerProduced * (solar ? solarNow() : 1.0f);
         waterSupply_    += def.waterProduced;
         sewageCapacity_ += def.sewageCapacity;
-        powerDemand_    += def.powerDemand * use_;
+        powerDemand_    += def.powerDemand * use_ * (savesEnergy && savesEnergy(b.origin) ? 0.84f : 1.0f);
         waterDemand_    += def.waterDemand;
         sewageOutput_   += def.sewageOutput;
 
@@ -95,6 +97,8 @@ void UtilityNetworks::recalculate(const WorldGrid& grid, const RoadNetwork& road
                            b.def->service == ServiceKind::Health;
         b.hasPower  = poweredByNetwork && (b.def->powerDemand  <= 0.01f || (vital && powerRatio > 0.2f) ||
                                            ration(b.id, powerRatio));
+        // Big venues bring their own generators.
+        if (b.isComplete() && (Funfair::holds(b) || Matches::seats(b))) b.hasPower = true;
         b.hasWater  = wateredByNetwork && (b.def->waterDemand  <= 0.01f || ration(b.id, waterRatio));
         b.hasSewage = seweredByNetwork && (b.def->sewageOutput <= 0.01f || ration(b.id, sewageRatio));
 
