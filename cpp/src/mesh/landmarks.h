@@ -22,6 +22,9 @@ void runway(MeshBuilder& mb, const Vec3& foot);
 void apron(MeshBuilder& mb, const Vec3& foot, int32_t seed);
 // Which side of the middle the free stand is: -1 or 1, and how far out.
 inline float freeStand(int32_t seed) { return (seed & 1) ? -1.45f : 1.45f; }
+void departures(MeshBuilder& mb, const Vec3& foot, Rng& rng);
+void ferryTerminal(MeshBuilder& mb, const Vec3& foot, Rng& rng);
+void harbour(MeshBuilder& mb, const Vec3& foot, Rng& rng);
 void terminal(MeshBuilder& mb, const Vec3& foot, Rng& rng);
 void hangar(MeshBuilder& mb, const Vec3& foot, Rng& rng);
 void controlTower(MeshBuilder& mb, const Vec3& foot, Rng& rng);

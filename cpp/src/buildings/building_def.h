@@ -77,8 +77,9 @@ struct BuildingDef {
     float pollutionPerDay = 0.0f;
     float noisePerDay     = 0.0f;
     bool isRunway()    const { return id.rfind("runway", 0) == 0; }
+    bool isLoud()      const { return isRunway() || id == "air_base"; }        // nobody lives beside one
     // Everything that belongs beside a runway.
-    bool isAirside()   const { return id == "airport_terminal" || id == "airport_apron" || id == "airport_hotel" || id == "hangar" || id == "control_tower"; }
+    bool isAirside()   const { return id == "airport_terminal" || id == "airport_pier" || id == "airport_apron" || id == "airport_hotel" || id == "hangar" || id == "control_tower"; }
     float landValueBonus  = 0.0f;
 
     // ---- food ----

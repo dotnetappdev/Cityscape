@@ -127,8 +127,8 @@ AgentManager::Person AgentManager::person(int index) const {
     if (index < 0 || index >= int(agents_.size())) return p;
     const Agent& a = agents_[size_t(index)];
     if (!a.onFoot || a.path.empty() || a.errand == Agent::Errand::Inside) return p;
-    static const char* jobs[] = {"Resident", "Builder", "Farmer", "Child", "Police officer", "Firefighter", "Nurse", "Out shopping", "Student"};
-    p.job = jobs[std::clamp(a.templateIndex / kLooks, 0, 8)];
+    static const char* jobs[] = {"Resident", "Builder", "Farmer", "Child", "Police officer", "Firefighter", "Nurse", "Out shopping", "Student", "Soldier", "Sailor", "Pilot"};
+    p.job = jobs[std::clamp(a.templateIndex / kLooks, 0, 11)];
     p.home = a.homeId;
     p.seed = personSeed(index);
     p.at = a.position;

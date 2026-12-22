@@ -20,7 +20,8 @@ enum class VehicleKind : uint8_t {
 
 namespace vehiclemesh {
 
-void build(MeshBuilder& mb, VehicleKind kind, int32_t seed);
+// `detail` 0 is for vehicles that are part of a building, parked for good.
+void build(MeshBuilder& mb, VehicleKind kind, int32_t seed, int detail = 1);
 
 // Rough length in world units, for spacing agents along a road.
 float length(VehicleKind kind);

@@ -14,7 +14,7 @@ namespace cityscape {
 
 enum class CitizenRole : uint8_t {
     Resident = 0, Worker, Farmer, Child, Officer,
-    Firefighter, Medic, Shopper, Student, Count
+    Firefighter, Medic, Shopper, Student, Soldier, Sailor, Pilot, Count
 };
 
 namespace citizenmesh {

@@ -1,6 +1,7 @@
 #include "mesh/building_mesh.h"
 #include "mesh/citizen_mesh.h"
 #include "mesh/landmarks.h"
+#include "mesh/military_mesh.h"
 #include "mesh/nature.h"
 #include "mesh/venues.h"
 
@@ -1368,41 +1369,6 @@ void railwayStation(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
 
 
 
-void dock(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
-    const Color timber = palette::jitter(palette::Timber, rng, 0.06f);
-
-    // Decking out over the water on piles.
-    mb.addBox({0.0f, 0.22f, 0.0f}, {foot.x * 0.94f, 0.14f, foot.z * 0.94f},
-              timber, palette::tint(timber, 0.08f));
-
-    const int pilesX = std::max(2, int(foot.x / 1.2f + 0.5f));
-    const int pilesZ = std::max(2, int(foot.z / 1.2f + 0.5f));
-    for (int i = 0; i < pilesX; ++i)
-        for (int j = 0; j < pilesZ; ++j) {
-            const float x = -foot.x * 0.42f +
-                            foot.x * 0.84f * float(i) / float(std::max(1, pilesX - 1));
-            const float z = -foot.z * 0.42f +
-                            foot.z * 0.84f * float(j) / float(std::max(1, pilesZ - 1));
-            mb.addCylinder({x, -1.2f, z}, 0.09f, 0.09f, 1.45f, 6,
-                           palette::shade(timber, 0.3f), false);
-        }
-
-    // Warehouse shed and a crane.
-    mb.addGroundedBox({-foot.x * 0.22f, 0.29f, 0.0f},
-                      {foot.x * 0.42f, 1.1f, foot.z * 0.62f}, palette::MetalSteel);
-    mb.addCylinder({foot.x * 0.3f, 0.29f, 0.0f}, 0.12f, 0.1f, 2.2f, 6,
-                   palette::MetalRust, false);
-    mb.pushMatrix();
-    mb.translate({foot.x * 0.3f, 2.4f, 0.0f});
-    mb.rotateZ(-14.0f);
-    mb.addBox({0.9f, 0.0f, 0.0f}, {1.9f, 0.1f, 0.12f}, palette::MetalRust);
-    mb.popMatrix();
-
-    // Bollards.
-    for (int i = 0; i < 3; ++i)
-        mb.addCylinder({-foot.x * 0.3f + float(i) * foot.x * 0.3f, 0.29f, foot.z * 0.42f},
-                       0.07f, 0.06f, 0.2f, 6, palette::hex("2E2E33"), true);
-}
 
 // --- open space -----------------------------------------------------------
 
@@ -1675,10 +1641,10 @@ void build(MeshBuilder& mb, const BuildingDef& def, int32_t seed) {
         case BuildingArchetype::PoliceStation:  landmarks::policeStation(mb, foot, def.floors, rng); break;
         case BuildingArchetype::FireStation:    landmarks::fireStation(mb, foot, rng); break;
         case BuildingArchetype::Stadium:        if (def.id == "concert_arena") landmarks::concertArena(mb, foot, rng); else if (def.id == "bandstand") landmarks::bandstand(mb, foot, rng); else if (!venues::build(mb, def.id, foot, rng)) park(mb, foot, rng); break;
-        case BuildingArchetype::Terminal:       if (def.id == "train_station") railwayStation(mb, foot, rng); else landmarks::terminal(mb, foot, rng); break;
-        case BuildingArchetype::Hangar:         if (def.id.rfind("runway", 0) == 0) landmarks::runway(mb, foot); else if (def.id == "airport_apron") landmarks::apron(mb, foot, seed); else if (def.id == "helipad") heliport(mb, foot); else landmarks::hangar(mb, foot, rng); break;
+        case BuildingArchetype::Terminal:       if (def.id == "train_station") railwayStation(mb, foot, rng); else if (def.id == "airport_pier") landmarks::departures(mb, foot, rng); else landmarks::terminal(mb, foot, rng); break;
+        case BuildingArchetype::Hangar:         if (def.id.rfind("runway", 0) == 0) landmarks::runway(mb, foot); else if (def.id == "airport_apron") landmarks::apron(mb, foot, seed); else if (def.id == "helipad") heliport(mb, foot); else if (def.id == "army_base") militarymesh::armyBase(mb, foot, rng); else if (def.id == "air_base") militarymesh::airBase(mb, foot, rng); else if (def.id == "naval_yard") militarymesh::navalYard(mb, foot, rng); else landmarks::hangar(mb, foot, rng); break;
         case BuildingArchetype::ControlTower:   landmarks::controlTower(mb, foot, rng); break;
-        case BuildingArchetype::Dock:           dock(mb, foot, rng); break;
+        case BuildingArchetype::Dock:           if (def.id == "ferry_terminal") landmarks::ferryTerminal(mb, foot, rng); else landmarks::harbour(mb, foot, rng); break;
         case BuildingArchetype::Park:           park(mb, foot, rng); break;
         case BuildingArchetype::Plaza:          if (def.id == "car_park") landmarks::carPark(mb, foot, rng); else plaza(mb, foot, rng); break;
         case BuildingArchetype::Playground:     playground(mb, foot, rng); break;

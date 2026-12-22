@@ -128,7 +128,7 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
     Rng rng(seed);
     const bool child = role == CitizenRole::Child || (role == CitizenRole::Student && rng.chance(0.5f));
     const bool woman = rng.chance(0.5f);
-    const bool uniform = role == CitizenRole::Officer || role == CitizenRole::Firefighter || role == CitizenRole::Medic || role == CitizenRole::Worker;
+    const bool uniform = role == CitizenRole::Officer || role == CitizenRole::Firefighter || role == CitizenRole::Medic || role == CitizenRole::Worker || role >= CitizenRole::Soldier;
     const float tall = (child ? kChildHeight * rng.range(0.9f, 1.12f) : kAdultHeight * (woman ? rng.range(0.92f, 0.99f) : rng.range(0.97f, 1.06f)));
     const float wide = rng.range(0.93f, 1.17f);
     const int sides = detail > 0 ? 12 : 6, limbSides = detail > 0 ? 9 : 5;
@@ -157,6 +157,9 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
         case CitizenRole::Firefighter: top = palette::hex("A8824C"); legs = palette::hex("A8824C"); shoe = palette::hex("1C1C1E"); upper = Shirt; vest = true; break;
         case CitizenRole::Medic:       top = palette::hex("2C6B4F"); legs = palette::hex("24563F"); shoe = palette::hex("1C1C1E"); upper = Shirt; vest = true; break;
         case CitizenRole::Worker:      top = rng.chance(0.5f) ? palette::hex("E2702A") : palette::hex("C9D62E"); legs = palette::hex("333C4C"); shoe = palette::hex("7A5230"); upper = Shirt; vest = true; break;
+        case CitizenRole::Soldier:     top = palette::hex("5B6140"); legs = palette::hex("535839"); shoe = palette::hex("3A2E22"); upper = Shirt; break;
+        case CitizenRole::Sailor:      top = palette::hex("F0F1F2"); legs = palette::hex("1B2540"); shoe = palette::hex("15161A"); upper = Shirt; break;
+        case CitizenRole::Pilot:       top = palette::hex("4C5A48"); legs = palette::hex("4C5A48"); shoe = palette::hex("1C1C1E"); upper = Shirt; break;
         case CitizenRole::Farmer:      upper = Shirt; legs = palette::hex("4A5F80"); shoe = palette::hex("3E4A34"); break;
         case CitizenRole::Student:     if (child) { top = palette::hex("27406B"); upper = Shirt; legs = palette::hex("4B4E55"); if (lower == Dress) lower = Skirt; } break;
         default: break;
@@ -293,7 +296,7 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
     for (const Outline& o : kHead)
         if (detail > 0 || &o - kHead != 1) skull.push_back({hd.at + Vec3{0, o.y * hd.h, o.z * hd.d}, o.w * hd.w, o.d * hd.d, skinTone});
     skin(mb, skull, sides);
-    const bool hatted = role == CitizenRole::Officer || role == CitizenRole::Firefighter || role == CitizenRole::Worker || role == CitizenRole::Farmer;
+    const bool hatted = role == CitizenRole::Officer || role == CitizenRole::Firefighter || role == CitizenRole::Worker || role == CitizenRole::Farmer || role >= CitizenRole::Soldier;
     Hair style;
     if (woman) { const Hair s[] = {Hair::Long, Hair::Bob, Hair::Bun, Hair::Tail, Hair::Long}; style = s[rng.range(0, 5)]; if (dark && rng.chance(0.4f)) style = Hair::Curly; }
     else style = rng.chance(0.14f) && !child ? Hair::Bald : dark && rng.chance(0.3f) ? Hair::Curly : rng.chance(0.5f) ? Hair::Short : Hair::Side;
@@ -319,6 +322,18 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
             hat({crown(0.36f, 1.42f, role == CitizenRole::Worker ? 1.5f : 1.65f), crown(0.42f, 1.2f, 1.2f), crown(0.75f, 1.14f, 1.14f), crown(1.05f, 0.88f, 0.9f), crown(1.22f, 0.5f, 0.52f), crown(1.27f, 0.02f, 0.02f)}, shell);
             break;
         }
+        case CitizenRole::Soldier:      // a beret, pulled to one side
+            hat({crown(0.42f, 1.12f, 1.14f), crown(0.6f, 1.14f, 1.16f)}, palette::hex("2A2D22"));
+            skin(mb, {{hd.at + Vec3{0.0f, hd.h * 0.58f, 0}, hd.w * 1.14f, hd.d * 1.14f, palette::hex("7A2B2B")}, {hd.at + Vec3{hd.w * 0.22f, hd.h * 0.86f, 0}, hd.w * 1.26f, hd.d * 1.22f, palette::hex("7A2B2B")}, {hd.at + Vec3{hd.w * 0.3f, hd.h * 1.0f, 0}, hd.w * 0.9f, hd.d * 0.9f, palette::hex("7A2B2B")}, {hd.at + Vec3{hd.w * 0.3f, hd.h * 1.04f, 0}, 0.001f, 0.001f, palette::hex("7A2B2B")}}, sides);
+            break;
+        case CitizenRole::Sailor:       // a flat white cap with a dark band
+            hat({crown(0.44f, 1.14f, 1.14f), crown(0.66f, 1.14f, 1.14f)}, palette::hex("1B2540"));
+            hat({crown(0.66f, 1.14f, 1.14f), crown(0.8f, 1.4f, 1.38f), crown(0.96f, 1.36f, 1.34f), crown(1.0f, 0.02f, 0.02f)}, palette::hex("F4F5F6"));
+            break;
+        case CitizenRole::Pilot:        // helmet with its visor up
+            hat({crown(-0.2f, 1.2f, 1.1f), crown(0.3f, 1.3f, 1.28f), crown(0.8f, 1.12f, 1.12f), crown(1.12f, 0.6f, 0.62f), crown(1.2f, 0.02f, 0.02f)}, palette::hex("D9DCDD"));
+            skin(mb, {{hd.at + Vec3{0, hd.h * 0.42f, hd.d * 0.62f}, hd.w * 0.95f, hd.d * 0.7f, palette::hex("1C2328")}, {hd.at + Vec3{0, hd.h * 0.8f, hd.d * 0.5f}, hd.w * 0.9f, hd.d * 0.68f, palette::hex("1C2328")}}, sides);
+            break;
         case CitizenRole::Officer: {
             const Color cloth = palette::hex("171D2B");
             hat({crown(0.44f, 1.15f, 1.15f), crown(0.6f, 1.16f, 1.16f), crown(0.62f, 1.1f, 1.1f)}, palette::hex("E8EAEC"));

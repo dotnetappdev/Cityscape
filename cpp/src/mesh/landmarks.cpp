@@ -21,7 +21,7 @@ void letters(MeshBuilder& mb, const Vec3& centre, float height, const char* text
     static const struct { char ch; const char* rows; } kFont[] = {
         {'A', "010101111101101"}, {'C', "011100100100011"}, {'D', "110101101101110"}, {'E', "111100110100111"}, {'F', "111100110100100"},
         {'G', "011100101101011"}, {'H', "101101111101101"}, {'I', "111010010010111"}, {'L', "100100100100111"}, {'N', "110101101101101"}, {'O', "010101101101010"},
-        {'P', "110101110100100"}, {'R', "110101110101101"}, {'S', "011100010001110"}, {'T', "111010010010010"}, {'U', "101101101101111"}, {'K', "101110100110101"}, {'M', "101111111101101"}, {'B', "110101110101110"}};
+        {'P', "110101110100100"}, {'R', "110101110101101"}, {'S', "011100010001110"}, {'T', "111010010010010"}, {'U', "101101101101111"}, {'K', "101110100110101"}, {'M', "101111111101101"}, {'B', "110101110101110"}, {'Y', "101101010010010"}, {'V', "101101101101010"}, {'W', "101101111111101"}};
     const float cell = height / 5.0f, step = cell * 4.0f;
     float x = centre.x - step * float(std::strlen(text)) * 0.5f + cell * 0.5f;
     for (const char* p = text; *p; ++p, x += step)
@@ -103,7 +103,7 @@ void stripe(MeshBuilder& mb, const Vec3& at, float w, float d, const Color& c = 
     mb.pushSurface(surfaces::RoadPaint); mb.addFlatQuad(at, w, d, c); mb.popSurface();
 }
 void parked(MeshBuilder& mb, VehicleKind kind, float x, float z, float turn, int32_t seed, float y = 0.03f) {
-    mb.pushMatrix(); mb.translate({x, y, z}); mb.rotateY(turn); vehiclemesh::build(mb, kind, seed); mb.popMatrix();
+    mb.pushMatrix(); mb.translate({x, y, z}); mb.rotateY(turn); vehiclemesh::build(mb, kind, seed, 0); mb.popMatrix();
 }
 VehicleKind someCar(Rng& rng) {
     const VehicleKind k[] = {VehicleKind::Car, VehicleKind::Hatchback, VehicleKind::Estate, VehicleKind::Suv, VehicleKind::Car, VehicleKind::Pickup};
@@ -131,6 +131,9 @@ void stack(MeshBuilder& mb, const Vec3& at, float r, float h, const Color& c, co
 }
 
 } // namespace
+
+static void airBridge(MeshBuilder& mb, float stand, float wall, float edge);
+static void walkway(MeshBuilder& mb, float x, float z0, float z1);
 
 // --- the airport ------------------------------------------------------------
 
@@ -174,10 +177,16 @@ void apron(MeshBuilder& mb, const Vec3& foot, int32_t seed) {
         stripe(mb, {x - 1.3f, 0.034f, 0.45f}, 0.03f, foot.z - 1.3f, palette::hex("C8352C"));
     }
     stripe(mb, {2.75f, 0.034f, 0.45f}, 0.03f, foot.z - 1.3f, palette::hex("C8352C"));
+    // Out to the back door of each plane, for those who are not using a bridge.
+    for (float x : {-1.45f, 1.45f}) { walkway(mb, x - 0.72f, foot.z * 0.5f + 0.05f, -0.42f); stripe(mb, {x - 0.45f, 0.037f, -0.42f}, 0.5f, 0.26f, palette::hex("3F8F5A")); }
     const char* airlines[] = {"B8322B", "1D5C93", "2E7D5B", "D0862A", "5A3F86"};
     const float taken = -freeStand(seed);
     mb.pushMatrix(); mb.translate({taken, 0.035f, 0.2f});
     aircraftmesh::airliner(mb, palette::hex(airlines[rng.range(0, 5)]));
+    mb.popMatrix();
+    mb.pushMatrix(); mb.translate({taken - 0.3f, 0.035f, -0.42f});
+    for (int i = 0; i < 6; ++i) mb.addGroundedBox({-0.12f + 0.045f * float(i), 0, 0}, {0.046f, 0.05f + 0.045f * float(i), 0.16f}, palette::hex("D8DBDD"));
+    for (float e : {-0.085f, 0.085f}) { mb.pushMatrix(); mb.translate({-0.01f, 0.3f, e}); mb.rotateZ(45.0f); mb.addBox(Vec3{}, {0.36f, 0.012f, 0.012f}, palette::hex("E0B32C")); mb.popMatrix(); }
     mb.popMatrix();
     // Ground crew's kit: a baggage train, steps and a bowser.
     const float g = taken + 0.62f;
@@ -185,8 +194,109 @@ void apron(MeshBuilder& mb, const Vec3& foot, int32_t seed) {
         mb.addBox({g, 0.1f, 0.25f - float(i) * 0.2f}, {0.1f, i ? 0.03f : 0.1f, 0.16f}, i ? palette::hex("6E7378") : palette::hex("E0B32C"));
         if (i) mb.addBox({g, 0.15f, 0.25f - float(i) * 0.2f}, {0.09f, 0.08f, 0.13f}, palette::jitter(palette::hex("5C6A78"), rng, 0.16f));
     }
-    parked(mb, VehicleKind::Tanker, taken - 0.7f, 0.2f, 0.0f, seed, 0.035f);
+    parked(mb, VehicleKind::Tanker, taken + 0.95f, -0.1f, 0.0f, seed, 0.035f);
     lampPost(mb, {0.0f, 0.0f, foot.z * 0.5f - 0.05f}, 1.5f);
+}
+
+// A walkway from the lounge to an aircraft's door: a fixed tunnel, a sloping
+// telescopic one, and the cab that meets the plane. `stand` is where the nose
+// line of the aircraft is, `wall` the terminal's back wall and `edge` the end
+// of its plot; the stands lie just beyond.
+static void airBridge(MeshBuilder& mb, float stand, float wall, float edge) {
+    const Color skin = palette::hex("DDE1E3"), glass = palette::hex("4F6B80"), dark = palette::hex("3E454B");
+    const float bend = edge - 0.42f, door = edge - 0.72f, x = stand + 0.56f;
+    const auto tunnel = [&](const Vec3& a, const Vec3& b, float w) {
+        const Vec3 run = b - a; const float len = run.length();
+        mb.pushMatrix(); mb.translate((a + b) * 0.5f); mb.rotateY(std::atan2(run.x, run.z) * kRad2Deg); mb.rotateX(-std::asin(run.y / len) * kRad2Deg);
+        mb.addBox(Vec3{}, {w, 0.24f, len}, skin); mb.pushSurface(surfaces::Glass); mb.addBox({0, 0.02f, 0}, {w + 0.008f, 0.09f, len * 0.92f}, glass.withAlpha(0.06f)); mb.popSurface();
+        const int ribs = std::max(2, int(len / 0.16f)); for (int i = 0; i <= ribs; ++i) mb.addBox({0, 0, (float(i) / float(ribs) - 0.5f) * len}, {w + 0.02f, 0.255f, 0.014f}, palette::hex("AEB6BB"));
+        mb.popMatrix();
+    };
+    tunnel({x, 0.6f, wall + 0.05f}, {x, 0.56f, bend}, 0.24f);
+    mb.addCylinder({x, 0.42f, bend}, 0.17f, 0.17f, 0.27f, 16, skin, true, true);
+    mb.addCylinder({x, 0, bend}, 0.045f, 0.045f, 0.42f, 10, palette::hex("7B8288"), false);
+    tunnel({x, 0.55f, bend}, {stand + 0.24f, 0.42f, door}, 0.2f);
+    mb.addBox({stand + 0.19f, 0.4f, door - 0.01f}, {0.16f, 0.26f, 0.2f}, dark); mb.addBox({stand + 0.12f, 0.4f, door - 0.01f}, {0.03f, 0.29f, 0.23f}, palette::hex("1B1D20"));
+    for (float e : {-0.05f, 0.05f}) mb.addCylinder({stand + 0.34f + e, 0, (bend + door) * 0.5f}, 0.018f, 0.018f, 0.34f, 8, dark, false);
+    mb.addBox({stand + 0.34f, 0.04f, (bend + door) * 0.5f}, {0.18f, 0.08f, 0.08f}, dark);
+}
+
+// The painted path for passengers who walk out to their plane.
+static void walkway(MeshBuilder& mb, float x, float z0, float z1) {
+    stripe(mb, {x, 0.036f, (z0 + z1) * 0.5f}, 0.3f, std::fabs(z1 - z0), palette::hex("3F8F5A"));
+    for (float e : {-0.16f, 0.16f}) stripe(mb, {x + e, 0.04f, (z0 + z1) * 0.5f}, 0.022f, std::fabs(z1 - z0));
+    for (float z = std::min(z0, z1) + 0.1f; z < std::max(z0, z1); z += 0.2f) stripe(mb, {x, 0.041f, z}, 0.2f, 0.05f);
+}
+
+// Check-in below, lounges above, and gates numbered along the back.
+void departures(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
+    const Color frame = palette::hex("E6E9EA"), stone = palette::jitter(palette::hex("BDB6A8"), rng, 0.02f), blue = palette::hex("1F5F8B"), yellow = palette::hex("F2C230");
+    const float w = foot.x * 0.96f, d = foot.z * 0.5f, z = -foot.z * 0.17f, back = z - d * 0.5f, front = z + d * 0.5f;
+    tarmac(mb, {0, 0.03f, foot.z * 0.34f}, foot.x, foot.z * 0.32f);
+    mb.addGroundedBox({0, 0, z}, {w, 0.12f, d}, palette::shade(stone, 0.3f));
+    parts::glassBlock(mb, {0, 0.12f, z}, {w * 0.97f, 0.72f, d * 0.96f}, palette::GlassDay, frame);
+    mb.addBox({0, 0.88f, z}, {w, 0.12f, d}, stone);
+    parts::glassBlock(mb, {0, 0.94f, z - d * 0.06f}, {w * 0.92f, 0.6f, d * 0.8f}, palette::GlassDay, frame);
+    mb.pushMatrix(); mb.translate({0, 1.63f, z - d * 0.04f}); mb.rotateX(4.0f); mb.addBox(Vec3{}, {w * 1.02f, 0.07f, d * 1.12f}, frame); mb.popMatrix();
+    mb.addBox({0, 0.99f, front + 0.02f}, {w * 0.5f, 0.24f, 0.06f}, blue); letters(mb, {0, 0.99f, front + 0.05f}, 0.16f, "DEPARTURES", lit(kWhite));
+    for (float x : {-w * 0.3f, 0.0f, w * 0.3f}) glazing(mb, {x, 0.42f, d * 0.48f + z + 0.03f}, 0.5f, 0.54f, 4, 1, shopLit(palette::GlassDay), palette::hex("3C4248"));
+    mb.addBox({0, 0.78f, front + 0.24f}, {w * 0.9f, 0.04f, 0.46f}, frame); for (int i = 0; i < 6; ++i) mb.addCylinder({-w * 0.42f + w * 0.84f * float(i) / 5.0f, 0, front + 0.42f}, 0.02f, 0.02f, 0.77f, 8, frame, false);
+    // Gate signs on the side that faces the planes, and both bridges.
+    for (int i = 0; i < 2; ++i) {
+        const float x = i ? 1.45f : -1.45f;
+        airBridge(mb, x, back, -foot.z * 0.5f);
+        mb.pushMatrix(); mb.translate({x - 0.1f, 1.16f, back + d * 0.04f - 0.05f}); mb.rotateY(180.0f); mb.addBox(Vec3{}, {0.5f, 0.26f, 0.04f}, yellow.withAlpha(0.0f)); letters(mb, {0, 0, 0.02f}, 0.15f, "GATE", palette::hex("22242A")); mb.popMatrix();
+    }
+    // Trolleys, and people being dropped off.
+    for (int i = 0; i < 9; ++i) { const float x = -w * 0.44f + 0.05f * float(i); mb.addBox({x, 0.1f, front + 0.12f}, {0.03f, 0.02f, 0.12f}, palette::hex("AEB6BB")); mb.addBox({x, 0.14f, front + 0.17f}, {0.03f, 0.08f, 0.012f}, palette::hex("AEB6BB")); }
+    for (int i = 0; i < 4; ++i) parked(mb, i % 2 ? VehicleKind::Taxi : someCar(rng), -w * 0.36f + w * 0.24f * float(i), foot.z * 0.43f, 90.0f, rng.range(0, 9999));
+}
+
+// Tickets and a waiting room on the quay, a covered way down to the berth.
+void ferryTerminal(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
+    const Color blue = palette::hex("1F5F8B"), white = palette::hex("EEF0F0"), timber = palette::hex("8A6C4A");
+    mb.pushSurface(surfaces::Stone); mb.addGroundedBox({0, -2.4f, 0}, {foot.x + 0.06f, 2.43f, foot.z + 0.06f}, palette::hex("99968C")); mb.popSurface();
+    mb.pushSurface(surfaces::Paving); mb.addFlatQuad({0, 0.036f, 0}, foot.x, foot.z, palette::hex("ABA698")); mb.popSurface();
+    parts::block(mb, {-foot.x * 0.14f, 0.03f, foot.z * 0.02f}, {foot.x * 0.56f, 1.05f, foot.z * 0.4f}, 0, white, 1.0f, false);
+    mb.pushSurface(surfaces::Metal); mb.addHipRoof({-foot.x * 0.14f, 1.08f, foot.z * 0.02f}, {foot.x * 0.62f, 0, foot.z * 0.48f}, 0.42f, blue); mb.popSurface();
+    const float fz = foot.z * 0.22f;
+    for (int i = 0; i < 4; ++i) { const Vec3 w{-foot.x * 0.14f + (float(i) - 1.5f) * 0.5f, 0.5f, fz + 0.004f}; glazing(mb, w, 0.34f, 0.44f, 2, 2, shopLit(palette::GlassDay), blue); mb.addBox(w + Vec3{0, -0.26f, 0.05f}, {0.4f, 0.025f, 0.1f}, timber); }
+    mb.addBox({-foot.x * 0.14f, 0.92f, fz + 0.03f}, {foot.x * 0.5f, 0.2f, 0.05f}, blue); letters(mb, {-foot.x * 0.14f, 0.92f, fz + 0.055f}, 0.13f, "FERRY TICKETS", lit(kWhite));
+    // Clock turret, so nobody misses the boat.
+    mb.addGroundedBox({-foot.x * 0.14f, 1.3f, foot.z * 0.02f}, {0.34f, 0.5f, 0.34f}, white); mb.addPyramid({-foot.x * 0.14f, 1.8f, foot.z * 0.02f}, {0.44f, 0, 0.44f}, 0.32f, blue);
+    mb.addBox({-foot.x * 0.14f, 1.57f, foot.z * 0.02f + 0.176f}, {0.24f, 0.24f, 0.01f}, lit(palette::hex("F6F2DC"))); mb.addBox({-foot.x * 0.14f, 1.61f, foot.z * 0.02f + 0.184f}, {0.016f, 0.1f, 0.006f}, palette::hex("22242A")); mb.addBox({-foot.x * 0.14f + 0.03f, 1.57f, foot.z * 0.02f + 0.184f}, {0.07f, 0.016f, 0.006f}, palette::hex("22242A"));
+    // The pier: decking on piles out over the water, a canopy, a gangway.
+    const float px = foot.x * 0.33f, out = foot.z * 0.5f + 1.7f, mid = -foot.z * 0.5f - 0.85f;
+    mb.addBox({px, 0.0f, mid + 0.4f}, {0.8f, 0.07f, out}, timber);
+    for (int i = 0; i < 5; ++i) for (float e : {-0.34f, 0.34f}) mb.addCylinder({px + e, -2.4f, -foot.z * 0.5f - 0.25f - 0.36f * float(i)}, 0.045f, 0.045f, 2.4f, 8, palette::shade(timber, 0.35f), false);
+    for (float z = -foot.z * 0.5f - 1.6f; z < foot.z * 0.1f; z += 0.55f) for (float e : {-0.36f, 0.36f}) mb.addCylinder({px + e, 0.03f, z}, 0.02f, 0.02f, 0.72f, 8, white, false);
+    vault(mb, {px, 0.75f, mid + 0.55f}, 0.9f, out * 0.86f, 0.16f, blue, nullptr);
+    mb.pushMatrix(); mb.translate({px + 0.62f, 0.02f, -foot.z * 0.5f - 1.3f}); mb.rotateZ(-6.0f); mb.addBox(Vec3{}, {0.5f, 0.03f, 0.24f}, palette::hex("B9BEC2")); mb.popMatrix();
+    for (int i = 0; i < 3; ++i) mb.addBox({-foot.x * 0.4f + 0.42f * float(i), 0.12f, -foot.z * 0.36f}, {0.34f, 0.025f, 0.1f}, timber);
+    lampPost(mb, {foot.x * 0.12f, 0, foot.z * 0.38f}, 0.9f); flag(mb, {foot.x * 0.42f, 0.03f, foot.z * 0.4f}, 1.3f, blue);
+    parked(mb, VehicleKind::Taxi, -foot.x * 0.3f, foot.z * 0.4f, 90.0f, rng.range(0, 999), 0.04f);
+}
+
+// A working quay: a wall down into the water, cranes, containers and sheds.
+void harbour(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
+    const Color steel = palette::hex("6E757B"), red = palette::hex("B5452F");
+    mb.pushSurface(surfaces::Stone); mb.addGroundedBox({0, -2.4f, 0}, {foot.x + 0.06f, 2.43f, foot.z + 0.06f}, palette::hex("8F8C82")); mb.popSurface();
+    tarmac(mb, {0, 0.036f, 0}, foot.x, foot.z, palette::hex("67696B"));
+    ribbedShed(mb, {-foot.x * 0.29f, 0.03f, foot.z * 0.12f}, {foot.x * 0.38f, 0.95f, foot.z * 0.56f}, palette::jitter(palette::hex("7F97A6"), rng, 0.04f));
+    mb.pushSurface(surfaces::Metal); mb.addGableRoof({-foot.x * 0.29f, 0.98f, foot.z * 0.12f}, {foot.x * 0.38f, 0, foot.z * 0.56f}, 0.26f, palette::hex("4F5B64"), true, 0.05f, palette::hex("7F97A6"), surfaces::Metal); mb.popSurface();
+    shutter(mb, {-foot.x * 0.29f, 0.03f, foot.z * 0.4f + 0.02f}, 0.7f, 0.66f, palette::hex("C9CED1"), steel);
+    // A ship-to-shore crane, its boom out over the water at -Z.
+    const float cx = foot.x * 0.2f, cz = -foot.z * 0.24f;
+    for (float x : {-0.36f, 0.36f}) for (float z : {-0.3f, 0.34f}) mb.addGroundedBox({cx + x, 0.03f, cz + z}, {0.07f, 1.7f, 0.07f}, red);
+    for (float z : {-0.3f, 0.34f}) mb.addBox({cx, 0.86f, cz + z}, {0.76f, 0.06f, 0.05f}, red);
+    for (float x : {-0.14f, 0.14f}) mb.addBox({cx + x, 1.74f, cz - 0.5f}, {0.05f, 0.09f, 2.9f}, red);
+    mb.addGroundedBox({cx, 1.74f, cz - 0.1f}, {0.12f, 0.62f, 0.12f}, red); mb.addBox({cx, 1.84f, cz + 0.62f}, {0.36f, 0.2f, 0.4f}, steel);
+    for (float t : {-1.5f, 0.75f}) { const Vec3 a{cx, 2.34f, cz - 0.1f}, b{cx, 1.78f, cz - 0.1f + t}; const Vec3 run = b - a; mb.pushMatrix(); mb.translate((a + b) * 0.5f); mb.rotateX(std::atan2(-run.y, run.z) * kRad2Deg); mb.addBox(Vec3{}, {0.014f, 0.014f, run.length()}, steel); mb.popMatrix(); }
+    mb.addBox({cx, 1.64f, cz - 1.0f}, {0.24f, 0.1f, 0.2f}, steel); mb.addBox({cx, 1.3f, cz - 1.0f}, {0.012f, 0.6f, 0.012f}, steel); mb.addBox({cx, 0.95f, cz - 1.0f}, {0.21f, 0.14f, 0.4f}, palette::hex("2F6B9E"));
+    const Color boxes[] = {palette::hex("B5452F"), palette::hex("2F6B9E"), palette::hex("3E7F55"), palette::hex("D39A2B"), palette::hex("8B8F94")};
+    for (int i = 0; i < 4; ++i) for (int k = 0; k < 2; ++k) for (int y = 0; y < 1 + rng.range(0, 3); ++y) mb.addGroundedBox({foot.x * 0.08f + 0.27f * float(i), 0.03f + 0.15f * float(y), foot.z * (0.16f + 0.18f * float(k))}, {0.24f, 0.145f, 0.44f}, palette::jitter(boxes[rng.range(0, 5)], rng, 0.05f));
+    for (float x = -foot.x * 0.46f; x < foot.x * 0.48f; x += 0.6f) { mb.addCylinder({x, 0.03f, -foot.z * 0.47f}, 0.045f, 0.035f, 0.12f, 10, palette::hex("22252A"), true); mb.addCylinder({x + 0.25f, -0.32f, -foot.z * 0.5f - 0.05f}, 0.05f, 0.05f, 0.22f, 10, palette::hex("1B1C1F"), true, true); }
+    parked(mb, VehicleKind::Tipper, foot.x * 0.38f, -foot.z * 0.05f, 0.0f, rng.range(0, 999), 0.04f);
 }
 
 void terminal(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
@@ -208,14 +318,7 @@ void terminal(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     for (int i = 0; i < 6; ++i) mb.addCylinder({-w * 0.36f + w * 0.72f * float(i) / 5.0f, 0.0f, z + d * 0.5f + 0.68f}, 0.024f, 0.024f, 0.85f, 8, steel, false);
     letters(mb, {0, 1.08f, z + d * 0.5f + 0.72f}, 0.34f, "AIRPORT", lit(palette::hex("2B6CB0")));
     for (float x : {-w * 0.25f, 0.0f, w * 0.25f}) glazing(mb, {x, 0.44f, z + d * 0.46f + 0.03f}, 0.62f, 0.56f, 4, 1, shopLit(palette::GlassDay), palette::hex("3C4248"));
-    // Air bridges out to the stands.
-    for (float x : {-1.45f, 1.45f}) {
-        const float back = z - d * 0.5f;
-        mb.addBox({x + 0.36f, 0.62f, back - 0.16f}, {0.3f, 0.3f, 0.5f}, steel);
-        mb.addBox({x + 0.36f, 0.63f, back - 0.16f}, {0.31f, 0.1f, 0.42f}, palette::hex("4F6B80"));
-        mb.addCylinder({x + 0.36f, 0.0f, back - 0.3f}, 0.05f, 0.05f, 0.5f, 10, palette::hex("7B8288"), false);
-        mb.addBox({x + 0.36f, 0.62f, back - 0.45f}, {0.36f, 0.34f, 0.12f}, palette::hex("3E454B"));
-    }
+    for (float x : {-1.45f, 1.45f}) airBridge(mb, x, z - d * 0.5f, -foot.z * 0.5f);
     for (int i = 0; i < 3; ++i) parked(mb, i == 1 ? VehicleKind::Taxi : i == 2 ? VehicleKind::Bus : VehicleKind::Taxi, -1.9f + float(i) * 1.5f, foot.z * 0.42f, 90.0f, rng.range(0, 9999));
 }
 

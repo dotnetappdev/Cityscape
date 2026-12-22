@@ -40,7 +40,7 @@ void BuildingRegistry::initialise(const WorldGrid& grid, const RoadNetwork& road
 
 PlacementResult BuildingRegistry::airportRules(const BuildingDef& def, Coord origin, int sx, int sz) const {
     constexpr int kQuiet = 10, kBeside = 12;    // tiles of clear ground round a runway; how far an airport spreads
-    const bool strip = def.isRunway(), home = def.residents > 0;
+    const bool strip = def.isLoud(), home = def.residents > 0;
     if (!strip && !home && !def.isAirside()) return PlacementResult::Ok;
     int homes = 0; bool runway = false;
     for (const BuildingInstance& b : instances_) {
@@ -50,10 +50,8 @@ PlacementResult BuildingRegistry::airportRules(const BuildingDef& def, Coord ori
         const int gz = std::max({0, origin.z - (b.origin.z + b.sizeZ()), b.origin.z - (origin.z + sz)});
         const int gap = std::max(gx, gz);
         if (strip && b.def->residents > 0 && gap < kQuiet) ++homes;
-        if (b.def->isRunway()) {
-            if (home && gap < kQuiet - 2) return PlacementResult::TooNoisy;
-            runway |= gap <= kBeside;
-        }
+        if (b.def->isLoud() && home && gap < kQuiet - 2) return PlacementResult::TooNoisy;
+        if (b.def->isRunway()) runway |= gap <= kBeside;
     }
     // A farmhouse or two can be lived with. A street cannot.
     if (strip && homes > 2) return PlacementResult::TooNearHomes;

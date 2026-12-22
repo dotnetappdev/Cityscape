@@ -1112,6 +1112,7 @@ void buildPlaceables() {
             {"american_football", "American football stadium", 8, 6, 3800, 70, 60, 5, 40.0f, 1.80f, 26.0f, 14.0f, "8E1F2D", "A hundred yards, two end zones and a very big screen."},
             {"bandstand",         "Bandstand",                 3, 3,  240,  4,  2, 1, 12.0f, 0.70f,  1.0f,  4.0f, "2E5B45", "A small stage in the park. Local bands play every evening and sell tickets."},
             {"concert_arena",     "Concert arena",             8, 7, 3200, 60, 45, 3, 40.0f, 1.90f, 28.0f, 18.0f, "6A2C91", "Screens, lights and room for hundreds. Set the ticket price and pick who plays."},
+            {"golf_course",       "Golf course",              14,10, 2600, 34, 16, 2, 30.0f, 1.20f,  4.0f,  0.0f, "4C8C3A", "Nine greens, bunkers, a lake to lose balls in, and a clubhouse."},
             {"race_track",        "Racing circuit",           10, 7, 4400, 75, 45, 6, 38.0f, 1.70f, 18.0f, 20.0f, "C8232B", "Cars race here day and night. Loud: keep it away from bedrooms."},
         };
         for (const Venue& v : all) {
@@ -1322,6 +1323,65 @@ void buildPlaceables() {
         d.iconColor      = palette::hex("44484E");
         d.description    = "Room for the big jets. Keep it well away from homes, with the sea or a lake off the end.";
         add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id = "airport_pier"; d.displayName = "Departures pier";
+        d.category = BuildCategory::Transport;
+        d.archetype = BuildingArchetype::Terminal;
+        d.sizeX = 6; d.sizeZ = 4; d.cost = 2400; d.upkeepPerDay = 45; d.jobs = 60;
+        d.powerDemand = 18.0f; d.waterDemand = 14.0f; d.sewageOutput = 12.0f; d.noisePerDay = 6.0f;
+        d.requiredLevel = 5; d.xpReward = 260;
+        d.iconColor = palette::hex("4F7C93");
+        d.description = "Check-in, lounges and two more gates with bridges to the planes. Goes beside a terminal, backing on to the stands.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id = "ferry_terminal"; d.displayName = "Ferry terminal";
+        d.category = BuildCategory::Transport;
+        d.archetype = BuildingArchetype::Dock;
+        d.sizeX = 4; d.sizeZ = 3; d.cost = 1100; d.upkeepPerDay = 24; d.jobs = 24;
+        d.powerDemand = 6.0f; d.waterDemand = 5.0f; d.sewageOutput = 4.0f;
+        d.service = ServiceKind::Transit; d.serviceRadius = 20.0f; d.serviceStrength = 0.9f;
+        d.requiresWaterAdjacency = true; d.requiresFlat = false;
+        d.requiredLevel = 2; d.xpReward = 140;
+        d.iconColor = palette::hex("1F5F8B");
+        d.description = "Tickets, a waiting room and a berth. Ferries run from here to the islands, and between terminals.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id = "travel_agent"; d.displayName = "Travel agent";
+        d.category = BuildCategory::Transport;
+        d.archetype = BuildingArchetype::Shop;
+        d.sizeX = 2; d.sizeZ = 2; d.floors = 2; d.cost = 380; d.upkeepPerDay = 6; d.jobs = 6;
+        d.powerDemand = 2.0f; d.waterDemand = 1.0f; d.sewageOutput = 1.0f;
+        d.requiredLevel = 1; d.xpReward = 40;
+        d.iconColor = palette::hex("E07A2C");
+        d.description = "Sells train, ferry and plane tickets. Three in ten more people travel with one in town.";
+        add(std::move(d));
+    }
+    {
+        struct Base { const char* id; const char* name; int x, z, cost, upkeep, jobs; bool shore; float noise; const char* colour; const char* about; };
+        const Base bases[] = {
+            {"army_base",  "Army base",      8, 7, 4200, 60, 120, false, 12.0f, "59603C", "Barracks, tanks and two helicopters. People can sign up at 18."},
+            {"air_base",   "Air force base", 12, 6, 6500, 85, 90, false, 22.0f, "5E93C8", "Fighter jets with their own strip. As loud as an airport, so keep it away from homes."},
+            {"naval_yard", "Naval yard",     9, 6, 5600, 75, 110, true,  8.0f,  "33506B", "Dry dock, warships and submarines. Has to be on the shore."}};
+        for (const Base& b : bases) {
+            BuildingDef d;
+            d.id = b.id; d.displayName = b.name;
+            d.category = BuildCategory::Services;
+            d.archetype = BuildingArchetype::Hangar;
+            d.sizeX = b.x; d.sizeZ = b.z; d.cost = b.cost; d.upkeepPerDay = b.upkeep; d.jobs = b.jobs;
+            d.powerDemand = 20.0f; d.waterDemand = 12.0f; d.sewageOutput = 10.0f; d.noisePerDay = b.noise;
+            d.service = ServiceKind::Police; d.serviceRadius = 16.0f; d.serviceStrength = 0.35f;
+            d.requiresWaterAdjacency = b.shore; d.maxSlope = b.shore ? 3.0f : 1.8f;
+            d.landValueBonus = -4.0f; d.requiredLevel = 5; d.xpReward = 400;
+            d.iconColor = palette::hex(b.colour);
+            d.description = b.about;
+            add(std::move(d));
+        }
     }
     {
         BuildingDef d;
