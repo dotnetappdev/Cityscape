@@ -491,12 +491,14 @@ void Hud::drawBuilding(Frame& f) {
     const Theme& t = f.t;
     const int needs = 1 + (b->def->powerDemand > 0.01f) + (b->def->waterDemand > 0.01f) + (b->def->sewageOutput > 0.01f);
     const bool lived = b->occupants > 0;
+    const Household kin = lived ? f.city.families.at(f.registry, b->id, 0, f.city.elapsedDays + f.city.clockOffset) : Household{};
+    const float familyH = lived ? 52.0f + 19.0f * float(std::min<size_t>(6, kin.members.size())) : 0.0f;
     const bool stage = MusicScene::seats(*b) > 0;
     const Service force = Forces::of(*b);
     const bool base = force != Service::Count;
     const std::string& kind = b->def->id;
     const bool goes = kind == "train_station" || kind == "ferry_terminal" || kind == "airport_terminal" || kind == "airport_pier" || kind == "travel_agent";
-    const float w = 320, h = 164.0f + (stage ? 178.0f : 0.0f) + (base ? 118.0f : 0.0f) + (goes ? 76.0f : 0.0f) + (kind == "space_centre" ? 142.0f : 0.0f) + (Funfair::holds(*b) > 0 ? 176.0f : 0.0f) + (Matches::seats(*b) > 0 ? 150.0f : 0.0f) + (lived ? 76.0f : 0.0f) + float(needs) * 25.0f + (b->isShop() ? 74.0f : 0.0f) + 6.0f;
+    const float w = 320, h = 164.0f + (stage ? 178.0f : 0.0f) + (base ? 118.0f : 0.0f) + (goes ? 76.0f : 0.0f) + (kind == "space_centre" ? 142.0f : 0.0f) + (Funfair::holds(*b) > 0 ? 188.0f : 0.0f) + (Matches::seats(*b) > 0 ? 150.0f : 0.0f) + (lived ? 76.0f : 0.0f) + familyH + float(needs) * 25.0f + (b->isShop() ? 74.0f : 0.0f) + 6.0f;
     const float x = f.W() - w - 14, y = 14;
     f.surface(x, y, w, h, 14);
     f.text(x + 16, y + 28, 18, t.ink, b->def->displayName);
@@ -548,6 +550,14 @@ void Hud::drawBuilding(Frame& f) {
         if (f.button(x + 16, cy + 62, w - 32, 36, m.recruiting[k] ? "Recruiting: on" : "Recruiting: off", m.recruiting[k])) m.recruiting[k] = !m.recruiting[k];
         cy += 118;
     }
+    if (lived) {
+        const int more = Families::homesIn(*b) - 1;
+        f.text(x + 16, cy, 15, t.accent, kin.members.size() > 1 ? "The " + kin.surname + " family" : kin.members.empty() ? "Nobody in" : kin.nameOf(0));
+        f.text(x + w - 16, cy, 13, t.dim, more > 0 ? "and " + number(more) + (more == 1 ? " other home" : " other homes") : "", TextAlign::Right);
+        for (size_t i = 0; i < std::min<size_t>(6, kin.members.size()); ++i) { const Member& m = kin.members[i]; f.text(x + 16, cy + 22 + float(i) * 19, 13.5f, t.ink, m.first + ", " + std::to_string(m.age)); f.text(x + 118, cy + 22 + float(i) * 19, 13, t.dim, m.job + (m.wage ? ", " + money(m.wage) + " a week" : "")); }
+        f.text(x + 16, cy + familyH - 28, 13, t.dim, kin.income ? "They bring home " + money(kin.income) + " a week" : "Living on a pension or savings");
+        cy += familyH;
+    }
     if (Matches::seats(*b) > 0) {
         Matches& v = f.city.matches; const Sport sp = Matches::sportAt(*b); const Matches::Game* g = v.at(b->id); const int k = int(sp);
         const std::string home = Matches::homeName(sp, f.city.name);
@@ -582,7 +592,7 @@ void Hud::drawBuilding(Frame& f) {
         f.text(x + 16, cy + 84, 13, t.ink, v.visitors > 0 ? opinions::personName(who) + " is on " + rides[who % (big ? 7u : 3u)] : "The rides are quiet");
         if (f.button(x + 16, cy + 100, w - 32, 32, big ? "Ride the rollercoaster" : "Ride the big wheel", false, Funfair::open(f.city.hour), 14)) { f.out.ride = big ? 0 : 1; f.out.rideAt = b->id; }
         if (big && f.button(x + 16, cy + 136, w - 32, 32, "Ride the big wheel", false, Funfair::open(f.city.hour), 14)) { f.out.ride = 1; f.out.rideAt = b->id; }
-        cy += 176;
+        cy += 188;
     }
     if (kind == "space_centre") {
         SpaceProgram& v = f.city.space;
@@ -935,7 +945,7 @@ void Hud::drawTravel(Frame& f) {
 
 void Hud::drawPerson(Frame& f) {
     const Theme& t = f.t;
-    const float w = 340, mind = citizen_.doing.empty() ? 0.0f : 156.0f, h = (citizen_.gift.empty() ? 206.0f : 250.0f) + mind, x = f.W() - w - 14, y = 14;
+    const float w = 340, mind = citizen_.doing.empty() ? 0.0f : 196.0f, h = (citizen_.gift.empty() ? 206.0f : 250.0f) + mind, x = f.W() - w - 14, y = 14;
     f.surface(x, y, w, h, 14);
     f.text(x + 16, y + 28, 18, t.ink, citizen_.name);
     f.close(x + w - 44, y + 12);
@@ -956,6 +966,8 @@ void Hud::drawPerson(Frame& f) {
             f.text(bx, by, 12.5f, t.dim, what[i]); f.box(bx + 62, by - 4, 78, 8, 4, t.track); f.box(bx + 62, by - 4, std::max(8.0f, 78 * k), 8, 4, k > 0.55f ? t.good : k > 0.28f ? palette::hex("C98A12") : t.bad);
         }
         f.text(x + 16, my + 112, 12.5f, t.dim, citizen_.likes);
+        const auto kin = f.ui.wrap(citizen_.family, 13 * f.S, (w - 32) * f.S);
+        for (size_t i = 0; i < std::min<size_t>(2, kin.size()); ++i) f.text(x + 16, my + 134 + float(i) * 18, 13, t.ink, kin[i]);
     }
     if (!citizen_.gift.empty()) {
         f.text(x + 16, y + 160, 14, t.accent, citizen_.gift);

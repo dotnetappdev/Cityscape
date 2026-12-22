@@ -11,6 +11,7 @@
 #include "agents/mind.h"
 #include "agents/pathfinder.h"
 #include "agents/traffic.h"
+#include "sim/families.h"
 #include "buildings/building_registry.h"
 #include "buildings/road_network.h"
 #include "math/rng.h"
@@ -44,10 +45,10 @@ public:
     std::vector<int> census() const;
     int chats() const { return chats_; }
     // Where the people on the street live, so each speaks for a real home.
-    void setHomes(const BuildingRegistry& registry);
+    void setHomes(const BuildingRegistry& registry, const Families& families, double day);
     // Crews and their vehicles are drawn with the rest of the traffic.
     void setEmergencies(const class Emergencies* e) { emergencies_ = e; }
-    struct Person { int32_t home = -1; uint32_t seed = 0; Vec3 at{}; const char* job = ""; bool valid = false, inside = false; const Mind* mind = nullptr; };
+    struct Person { int32_t home = -1; uint32_t seed = 0; Vec3 at{}; const char* job = ""; bool valid = false, inside = false; const Mind* mind = nullptr; std::string name, work, family; int age = 0; };
     // Where the camera is, so people near it get the detailed models.
     void setViewer(const Vec3& eye) { viewer_ = eye; }
     int  personCount() const { return int(agents_.size()); }
@@ -99,6 +100,8 @@ private:
         float  bagHours = 1.0f;  // how long this visit is
         float  bag = 0.0f;       // seconds left carrying the shopping
         Mind   mind;
+        std::string name, title, family; int age = 0, flat = 0;
+        int    with = -1;         // a child out with this person
     };
 
     Agent makePedestrian();

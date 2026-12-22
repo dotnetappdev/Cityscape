@@ -768,7 +768,7 @@ void RoadNetwork::buildBend(Coord c, RoadClass rc, int d0, int d1,
 
     addArcBand(pivot, a0, a1, rIn, rOut, 0.0f, surface);
 
-    if (hasCycleLane(c)) for (float r : {0.5f - half + 0.066f, 0.5f + half - 0.066f}) addArcBand(pivot, a0, a1, r - 0.056f, r + 0.056f, 0.010f, palette::hex("3E8E5A"));
+    if (hasCycleLane(c)) for (float r : {0.5f - half + 0.066f, 0.5f + half - 0.066f}) addArcBand(pivot, a0, a1, r - 0.056f, r + 0.056f, 0.010f, palette::hex("3A7A52"));
     // Lane markings follow the curve rather than cutting the corner.
     if (rc != RoadClass::Footpath && rc != RoadClass::Dirt) {
         for (int i = 0; i < 3; ++i) {
@@ -934,7 +934,7 @@ void RoadNetwork::buildMarkings(Coord c, RoadClass rc, uint8_t mask,
         const float mid = width * 0.5f - 0.066f, wide = 0.112f;
         for (float side : {-1.0f, 1.0f}) {
             const float o = side * mid, l = side * (mid - wide * 0.5f - 0.008f);
-            addDrapedRect(centre.x + (alongX ? 0.0f : o), centre.z + (alongX ? o : 0.0f), alongX ? 1.0f : wide, alongX ? wide : 1.0f, 0.010f, palette::hex("3E8E5A"));
+            addDrapedRect(centre.x + (alongX ? 0.0f : o), centre.z + (alongX ? o : 0.0f), alongX ? 1.0f : wide, alongX ? wide : 1.0f, 0.010f, palette::hex("3A7A52"));
             for (float d : {-0.32f, 0.0f, 0.32f}) addDrapedRect(centre.x + (alongX ? d : l), centre.z + (alongX ? l : d), alongX ? 0.2f : 0.016f, alongX ? 0.016f : 0.2f, 0.014f, paint);
             if ((c.x + c.z) % 4 == 0) {
                 // A bicycle, more or less: two wheels and a frame.

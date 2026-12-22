@@ -106,21 +106,41 @@ std::vector<int> AgentManager::census() const {
     return n;
 }
 
-void AgentManager::setHomes(const BuildingRegistry& registry) {
+void AgentManager::setHomes(const BuildingRegistry& registry, const Families& families, double day) {
     homes_.clear();
     for (const BuildingInstance& b : registry.buildings())
         if (b.def && b.occupants > 0) homes_.push_back(b.id);
     if (homes_.empty()) return;
+    const auto settle = [&](Agent& a, const Household& h, size_t me) {
+        const Member& m = h.members[me];
+        a.name = h.nameOf(me); a.age = m.age; a.mind.work = m.work;
+        a.title = m.job; if (m.work >= 0) { std::string where = registry.buildings()[size_t(m.work)].def->displayName; if (!where.empty()) where[0] = char(std::tolower(where[0])); a.title += " at the " + where; }
+        a.family.clear();
+        for (size_t k = 0; k < h.members.size(); ++k) if (k != me) a.family += (a.family.empty() ? "Lives with " : ", ") + h.members[k].first + " (" + h.relation(me, k) + ")";
+        if (a.family.empty()) a.family = "Lives alone";
+    };
     for (size_t i = 0; i < agents_.size(); ++i) {
         Agent& a = agents_[i];
-        if (!a.onFoot || std::find(homes_.begin(), homes_.end(), a.homeId) != homes_.end()) continue;
+        if (!a.onFoot || (!a.name.empty() && std::binary_search(homes_.begin(), homes_.end(), a.homeId))) continue;
         a.homeId = homes_[size_t(rng_.range(0, int(homes_.size())))];
-        const uint32_t seed = personSeed(int(i));
-        a.mind.born(seed, CitizenRole(a.templateIndex / kLooks));
-        // A job not too far from home, for most of them.
-        const auto& jobs = places_.of[size_t(Want::Work)]; const BuildingInstance& home = registry.buildings()[size_t(a.homeId)];
-        a.mind.work = -1; float best = 1e9f;
-        if (seed % 5u != 0) for (int k = 0; k < 6 && !jobs.empty(); ++k) { const Spot& p = jobs[size_t(rng_.range(0, int(jobs.size())))]; const float d = (p.door - home.worldCentre).length() / p.pull; if (d < best) { best = d; a.mind.work = p.id; } }
+        const uint32_t seed = personSeed(int(i)); const CitizenRole role = CitizenRole(a.templateIndex / kLooks);
+        a.mind.born(seed, role); a.with = -1;
+        a.flat = int(seed % uint32_t(std::max(1, Families::homesIn(registry.buildings()[size_t(a.homeId)]))));
+        const bool young = role == CitizenRole::Child;
+        if (young) {
+            // Out with a parent, if one of the grown-ups about has children.
+            for (int tries = 0; tries < 24 && a.with < 0; ++tries) {
+                const int k = rng_.range(0, int(agents_.size())); const Agent& g = agents_[size_t(k)];
+                if (size_t(k) == i || !g.onFoot || g.with >= 0 || g.name.empty() || g.templateIndex / kLooks == int(CitizenRole::Child) || std::any_of(agents_.begin(), agents_.end(), [&](const Agent& o) { return o.with == k; })) continue;
+                const Household h = families.at(registry, g.homeId, g.flat, day);
+                for (size_t m = 0; m < h.members.size(); ++m) if (h.members[m].child && h.members[m].age > 2 && h.members[m].age < 13) { a.homeId = g.homeId; a.flat = g.flat; a.with = k; settle(a, h, m); break; }
+            }
+            if (a.with >= 0) continue;
+        }
+        const Household h = families.at(registry, a.homeId, a.flat, day);
+        size_t me = size_t(h.members.size()); for (size_t m = 0; m < h.members.size(); ++m) if (h.members[m].child == young && (me == h.members.size() || rng_.chance(0.5f))) me = m;
+        if (me == h.members.size()) me = 0;
+        if (!h.members.empty()) settle(a, h, me);
     }
 }
 
@@ -134,9 +154,10 @@ AgentManager::Person AgentManager::person(int index) const {
     p.home = a.homeId;
     p.seed = personSeed(index);
     p.at = a.position;
+    p.name = a.name; p.work = a.title; p.family = a.family; p.age = a.age;
     p.mind = &a.mind;
     p.inside = a.errand == Agent::Errand::Inside;
-    p.valid = !a.path.empty() && !p.inside;
+    p.valid = (!a.path.empty() || a.with >= 0) && !p.inside && (a.position.x != 0.0f || a.position.z != 0.0f);
     return p;
 }
 
@@ -196,7 +217,7 @@ void AgentManager::meetOthers() {
     const auto key = [](const Vec3& p) { return (int64_t(std::floor(p.x)) << 32) ^ uint32_t(int(std::floor(p.z))); };
     for (size_t i = 0; i < agents_.size(); ++i) {
         Agent& a = agents_[i];
-        if (!a.onFoot || a.path.size() < 2 || a.errand == Agent::Errand::Inside || a.errand == Agent::Errand::ToDoor || a.errand == Agent::Errand::Leaving || a.mind.chatting > 0.0f || a.mind.notAgain > 0.0f) continue;
+        if (!a.onFoot || a.with >= 0 || a.path.size() < 2 || a.errand == Agent::Errand::Inside || a.errand == Agent::Errand::ToDoor || a.errand == Agent::Errand::Leaving || a.mind.chatting > 0.0f || a.mind.notAgain > 0.0f) continue;
         auto& cell = near[key(a.position)];
         for (int k : cell) {
             Agent& b = agents_[size_t(k)];
@@ -204,7 +225,7 @@ void AgentManager::meetOthers() {
             if (b.mind.chatting > 0.0f || far > 0.6f || a.mind.need[3] + b.mind.need[3] < 0.75f) continue;
             const float t = rng_.range(3.5f, 9.0f);
             a.mind.chatting = b.mind.chatting = t; a.mind.notAgain = b.mind.notAgain = 5.0f;
-            a.mind.friendName = opinions::personName(personSeed(k)); b.mind.friendName = opinions::personName(personSeed(int(i)));
+            a.mind.friendName = b.name; b.mind.friendName = a.name;
             a.mind.need[3] *= 0.35f; b.mind.need[3] *= 0.35f;
             a.heading = std::atan2(d.x, d.z) * kRad2Deg; b.heading = a.heading + 180.0f; ++chats_;
             break;
@@ -344,6 +365,21 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
         if (agent.onFoot) {
             agent.bag = std::max(0.0f, agent.bag - dt);
             agent.mind.pass(dt / 7.5f);
+            if (agent.with >= int(agents_.size())) agent.with = -1;
+            if (agent.with >= 0) {
+                // Trotting along beside whoever they are out with. In school
+                // hours they are at school.
+                const Agent& big = agents_[size_t(agent.with)];
+                const bool lessons = hour_ > 8.7f && hour_ < 15.2f && agent.age > 4 && !places_.of[size_t(Want::Learn)].empty();
+                agent.errand = lessons || big.errand == Agent::Errand::Inside ? Agent::Errand::Inside : Agent::Errand::None;
+                agent.mind.want = lessons ? Want::Learn : big.mind.want; agent.mind.where = lessons ? "school" : big.mind.where; agent.mind.going = big.mind.going;
+                if (agent.errand == Agent::Errand::Inside) { ++inside_; agent.position = big.position; continue; }
+                const float h = big.heading * kDeg2Rad; Vec3 to = big.position + Vec3{std::cos(h) * 0.125f, 0, -std::sin(h) * 0.125f}; to.y = roads.walkYAt(to.x, to.z);
+                Vec3 step = to - agent.position; step.y = 0; const float far = step.length(), go = far > 1.5f ? far : std::min(far, dt * (big.speed + far * 3.0f));
+                if (far > 1e-4f) agent.position += step * (go / far); agent.position.y = std::max(roads.walkYAt(agent.position.x, agent.position.z), grid.sampleHeight(agent.position.x, agent.position.z));
+                agent.heading += shortestTurn(agent.heading, big.heading) * std::min(1.0f, dt * 8.0f); agent.bobPhase += go / (citizenmesh::kStride * 0.68f) * kTwoPi;
+                drawWalker(agent, go > 0.02f * dt * 10.0f); continue;
+            }
             if (agent.mind.chatting > 0.0f) { agent.mind.chatting -= dt; drawWalker(agent, false); continue; }
             if (runErrand(roads, agent, dt)) continue;
         }

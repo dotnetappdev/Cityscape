@@ -80,6 +80,8 @@ void CitySimulation::update(WorldGrid& grid, RoadNetwork& roads, BuildingRegistr
         const Matches::Game& g = city.matches.games[size_t(city.matches.finished)];
         if (g.seats >= 100) { post(city, Matches::homeName(g.sport, city.name) + " " + std::to_string(g.score[0]) + ", " + Matches::awayName(g) + " " + std::to_string(g.score[1]), std::to_string(g.crowd) + " people watched the " + (g.sport == Sport::Football ? "football" : g.sport == Sport::American ? "American football" : g.sport == Sport::Baseball ? "baseball" : "ice hockey"), 0); alerts_.back().hasPlace = true; alerts_.back().place = buildings.buildings()[size_t(g.venue)].worldCentre; }
     }
+    city.families.update(clock, days, city.population, buildings);
+    if (!city.families.news.empty()) { post(city, city.families.news, city.families.detail, 0); alerts_.back().hasPlace = true; alerts_.back().place = city.families.place; }
     city.travel.update(city.population, city.happiness, city.hour, days, buildings);
     city.music.update(city.population, city.happiness, clock, buildings);
     if (city.music.finished) {

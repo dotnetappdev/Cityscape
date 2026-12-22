@@ -3,8 +3,8 @@
 A city building game in C++ — farmland, roads, zoning, utilities, services and
 traffic, in the spirit of SimCity and Manor Lords.
 
-The trees, buildings, vehicles, people and textures are all built in code at
-runtime. The one imported asset is the Inter typeface. There is no sound yet.
+The trees, buildings, vehicles, people, textures and sounds are all made in code
+as the game runs. The one imported asset is the Inter typeface.
 
 ![The city](docs/images/town.jpg)
 
@@ -72,6 +72,10 @@ You may need the usual SDL2 build dependencies (`libx11-dev`, `libxext-dev`,
 | `F12` | Screenshot (written beside the executable) |
 | `1`–`9`, `0`, `-`, `=` | Open a toolbox: zones, roads, buildings and so on |
 | `B` | Bulldoze |
+| `N` | Districts: paint part of the city and give it its own rules and tax |
+| `L` | Bus lines: draw your own, stop by stop |
+| `P` | Photo mode: time of day, sky, lens and soft focus |
+| Click a person, car or bike | Meet them, or ride along with them |
 | `V` | Layers: pipes, sewers and cables under the streets, and maps of each service |
 | `Ctrl`+`S` | Save the city |
 | `[` `]` | Previous or next item in the open toolbox |
@@ -94,6 +98,24 @@ seconds at normal speed. The speeds are pause, 1x, 3x and 10x.
   pollution or traffic.
 - **Ratings.** People rate the city out of five and say what is wrong. Click the
   face in the bottom bar.
+- **Districts** (`N`) can have cycle lanes, a lorry ban, recycling, smoke alarms,
+  a neighbourhood watch, a height limit or an energy scheme, and their own tax.
+- **Bus lines** (`L`). Pick Draw a new line and click streets in turn. Click the
+  first stop again to finish.
+- **Move a building** is in the Bulldoze toolbox. It costs a tenth of the price.
+- **People** have a home, a family and usually a job. They get hungry, tired,
+  bored and lonely, and decide where to go next from that, the time, the weather,
+  how far it is and whether they liked it last time. Click one to see what they
+  are doing and thinking, or to follow them.
+- **Match days.** Football, American football, baseball and ice hockey are played
+  every day with live scores. Click the ground to set the ticket price. The rink
+  is open for skating before the evening match.
+- **The amusement park** has a rollercoaster, a big wheel and five more rides.
+  Click it to set the price, or to take a seat yourself.
+- **Concerts** happen every evening at the bandstand and the arena.
+- **The space centre** launches a satellite every three days and lands the
+  booster. Each satellite earns money. Launch one yourself from its window.
+- **Bases.** People can join the army, air force or navy from 18.
 - **Railways** are in the Transport toolbox. Drag track past a station on each
   side; a train starts by itself, and barriers close where track crosses a road.
 - **Buses.** The number of school and city buses is set in the Schools and
@@ -120,10 +142,13 @@ Useful while developing, and for reproducing a particular view.
 | `--new`, `--starter`, `--load PATH` | Start an empty city, a small one, or a saved one |
 | `--menu` | Start at the title screen, which is also what no flags does |
 | `--time H` | Hour of the day, 0 to 24 |
-| `--layer N` | Open a layer: 1 water, 2 sewers, 3 power, 4 to 11 the maps |
+| `--layer N` | Open a layer: 1 water, 2 sewers, 3 power, 4 to 12 the maps |
 | `--settle S` | Let the streets run for S seconds before a screenshot |
 | `--incident NAME` | Set off a `fire`, `crime` or `medical` call |
 | `--shot PATH` | Write a PNG and exit |
+| `--film PATH`, `--film-seconds N` | Record raw video (`PATH.rgb`) and sound (`PATH.f32`) for ffmpeg |
+| `--film-shot T X Z DIST PITCH YAW HEIGHT` | A camera position at time T. Repeat to move between them |
+| `--film-follow bus`, `--film-ride 0` | Film from a bus, car, bike or person, or from a ride |
 | `--fullscreen`, `--no-vsync` | As they sound |
 
 ## How it is laid out

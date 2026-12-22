@@ -17,7 +17,7 @@ namespace cityscape {
 
 // Everything here is either a plain number or a run of them, written low byte
 // first on every machine the game runs on.
-constexpr uint32_t kSaveVersion = 7;      // 2: buses. 3: railways. 4: bands. 5: travel, forces. 6: space. 7: districts, bus lines, funfair, matches
+constexpr uint32_t kSaveVersion = 7;      // 2: buses. 3: railways. 4: bands. 5: travel, forces. 6: space. 7: districts, bus lines, funfair, matches, families
 
 struct SaveAccess {
     struct Out {
@@ -126,6 +126,7 @@ struct SaveAccess {
         for (const BusLine& l : p.city.lines.line) { o.put(l.buses); o.put(uint32_t(l.stops.size())); for (const Coord& c : l.stops) o.put(c); }
         o.put(p.city.fair.price); o.put(p.city.fair.total);
         o.put(p.city.matches.price); for (int i = 0; i < Matches::kSports; ++i) { o.put(p.city.matches.won[i]); o.put(p.city.matches.drawn[i]); o.put(p.city.matches.lost[i]); }
+        o.put(p.city.families.weddings); o.put(p.city.families.births); o.put(uint32_t(p.city.families.babies.size())); for (const auto& v : p.city.families.babies) { o.put(v.home); o.put(v.day); }
         for (const Band& b : m.bands) { o.put(b.seed); o.put(b.genre); o.put(b.fame); o.put(b.gigs); o.run(b.members); }
     }
 
@@ -209,7 +210,9 @@ struct SaveAccess {
                     for (Coord& c : l.stops) { in.get(c); if (c.x < 0 || c.z < 0 || c.x >= w || c.z >= d) return false; }
                 }
                 city.lines.version = 1; in.get(city.fair.price); in.get(city.fair.total); city.fair.price = std::clamp(city.fair.price, Funfair::kCheapest, Funfair::kDearest);
+                const auto readFamilies = [&] { Families& fm = city.families; uint32_t many = 0; in.get(fm.weddings); in.get(fm.births); in.get(many); if (many > 200) { in.ok = false; return; } fm.babies.resize(many); for (auto& v : fm.babies) { in.get(v.home); in.get(v.day); } };
                 Matches& mt = city.matches; in.get(mt.price); mt.price = std::clamp(mt.price, Matches::kCheapest, Matches::kDearest); for (int i = 0; i < Matches::kSports; ++i) { in.get(mt.won[i]); in.get(mt.drawn[i]); in.get(mt.lost[i]); }
+                readFamilies();
             }
             m.bands.resize(bands);
             for (Band& b : m.bands) {

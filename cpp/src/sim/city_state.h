@@ -5,6 +5,7 @@
 
 #include "sim/bus_lines.h"
 #include "sim/districts.h"
+#include "sim/families.h"
 #include "sim/funfair.h"
 #include "sim/matches.h"
 #include "sim/music_scene.h"
@@ -91,6 +92,7 @@ struct CityState {
     BusLines lines;
     Funfair fair;
     Matches matches;
+    Families families;
 
     // ---- networks ----
     // Share of the buildings that need each service and have it. This is the

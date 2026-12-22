@@ -22,6 +22,7 @@ public:
     void effects(Particles& p, float night) const;
     // A seat on the coaster or the wheel, for the camera.
     bool seat(int32_t building, int kind, Vec3& eye, Vec3& forward, Vec3& up) const;
+    void skip(float seconds) { clock_ += seconds; }
     int  riding() const { return riding_; }
     // For the ears: the nearest park, how fast the coaster is going, and
     // whether it has just gone over the top.

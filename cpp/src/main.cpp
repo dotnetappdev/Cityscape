@@ -131,6 +131,7 @@ void applyLighting(const Shader& shader, const Lighting& light, const Camera& ca
 } // namespace
 
 int main(int argc, char** argv) {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);      // so a slow start can be watched
     WindowConfig cfg;
     cfg.title = "Cityscape";
 
@@ -154,6 +155,7 @@ int main(int argc, char** argv) {
     int forcedLayer = 0;
     float forcedFlight = SpaceProgram::kIdle;
     std::string filmPath, filmFollow; float filmSeconds = 10.0f, filmSpeed = 1.0f; int filmRate = 24, filmRide = -1; bool forcedPhoto = false;
+    float rideClock = 0.0f;
     std::vector<std::vector<float>> filmShots;      // seconds, x, z, distance, pitch, yaw, height
     bool scratchTest = false, startNew = false;
     float settleSeconds = 0.0f;      // let the streets run this long before the first frame
@@ -202,6 +204,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--film-speed") && i + 1 < argc) filmSpeed = float(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--film-follow") && i + 1 < argc) filmFollow = argv[++i];
         else if (!std::strcmp(a, "--film-ride") && i + 1 < argc) filmRide = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--ride-clock") && i + 1 < argc) rideClock = float(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--photo")) forcedPhoto = true;
         else if (!std::strcmp(a, "--film-shot") && i + 7 < argc) { std::vector<float> v; for (int k = 0; k < 7; ++k) v.push_back(float(std::atof(argv[++i]))); filmShots.push_back(std::move(v)); }
         else if (!std::strcmp(a, "--flight") && i + 1 < argc) forcedFlight = float(std::atof(argv[++i]));
@@ -392,7 +395,7 @@ int main(int argc, char** argv) {
 
     CityState city;
     if (demoTown) demo::planTown(*grid, roads, report.startingSite, city.districts, city.lines);
-    city.name = "RIVERMOUTH";
+    city.name = "Rivermouth";
 
     CitySimulation sim;
     sim.initialise(*grid, roads, terrainSettings.seed ^ 0x51A7);
@@ -687,7 +690,7 @@ int main(int argc, char** argv) {
     if (settleSeconds > 0.0f) {
         agents.setPlaces(registry, city.matches, city.music, city.hour);
         agents.follow(*grid, roads, trafficPlan());
-        agents.setHomes(registry);
+        agents.setHomes(registry, city.families, city.elapsedDays + city.clockOffset);
         movers.follow(*grid, roads, registry);
         boats.follow(*grid, registry); street.follow(*grid, roads, city.districts, city.lines, city.population);
         farms.follow(*grid, registry);
@@ -835,6 +838,7 @@ int main(int argc, char** argv) {
     if (filmFollow == "bike" && !street.riders().empty()) { follow.kind = Follow::Bike; follow.id = street.riders()[0].id; }
     if (filmFollow == "person") for (int i = 0; i < agents.personCount(); ++i) if (agents.person(i).valid) { follow.kind = Follow::Person; follow.id = agents.person(i).seed; break; }
     if (follow.kind != Follow::None) camera.setDistance(6.0f);
+    rides.skip(rideClock);
     if (filmRide >= 0) for (const BuildingInstance& b : registry.buildings()) if (Funfair::holds(b) && (rideKind < 0)) { rideKind = filmRide; rideAt = b.id; }
     std::FILE *filmPictures = nullptr, *filmSound = nullptr;
     std::vector<uint8_t> filmFrame; std::vector<float> filmAudio; int filmed = 0; double filmHeard = 0.0;
@@ -936,7 +940,9 @@ int main(int argc, char** argv) {
             // Along the shots in order, easing in and out of each.
             size_t k = 0; while (k + 1 < filmShots.size() && filmShots[k + 1][0] <= float(current)) ++k;
             const auto& a = filmShots[k]; const auto& b = filmShots[std::min(k + 1, filmShots.size() - 1)];
-            const float u = b[0] > a[0] ? smoothstepf(0.0f, 1.0f, (float(current) - a[0]) / (b[0] - a[0])) : 0.0f; const auto v = [&](int i) { return lerpf(a[size_t(i)], b[size_t(i)], u); };
+            const float u = b[0] > a[0] ? clampf((float(current) - a[0]) / (b[0] - a[0]), 0.0f, 1.0f) : 0.0f; const auto& p = filmShots[k > 0 ? k - 1 : k]; const auto& q = filmShots[std::min(k + 2, filmShots.size() - 1)];
+            // One unbroken curve through every position.
+            const auto v = [&](int n) { const size_t i = size_t(n); const float ma = k > 0 ? (b[i] - p[i]) / (b[0] - p[0]) * (b[0] - a[0]) : b[i] - a[i], mb = k + 2 < filmShots.size() ? (q[i] - a[i]) / (q[0] - a[0]) * (b[0] - a[0]) : b[i] - a[i], u2 = u * u, u3 = u2 * u; return a[i] * (2 * u3 - 3 * u2 + 1) + ma * (u3 - 2 * u2 + u) + b[i] * (3 * u2 - 2 * u3) + mb * (u3 - u2); };
             const float gx = v(1), gz = v(2); camera.setFocus({gx, grid->sampleHeight(gx, gz) + 0.4f + (a.size() > 6 ? v(6) : 0.0f), gz}); camera.setDistance(v(3)); camera.setPitch(v(4)); camera.setYaw(v(5));
         }
         camera.clampFocus(0.0f, float(grid->width()), 0.0f, float(grid->depth()));
@@ -969,7 +975,7 @@ int main(int argc, char** argv) {
                 shopsAt = city.elapsedDays;
                 agents.setPlaces(registry, city.matches, city.music, city.hour);
                 agents.follow(*grid, roads, trafficPlan());
-                agents.setHomes(registry);
+                agents.setHomes(registry, city.families, city.elapsedDays + city.clockOffset);
                 movers.follow(*grid, roads, registry);
                 boats.follow(*grid, registry); street.follow(*grid, roads, city.districts, city.lines, city.population);
                 farms.follow(*grid, registry);
@@ -1315,6 +1321,7 @@ int main(int argc, char** argv) {
                 }
                 c.gift = giftText(giftOf(p.seed));
                 for (const Band& b : city.music.bands) if (std::find(b.members.begin(), b.members.end(), p.seed) != b.members.end()) c.band = b.name();
+                if (!p.name.empty()) { c.name = p.name; c.age = p.age; if (c.job == "Resident" || c.job == "Out shopping" || c.job == "Student" || c.job == "Child") c.job = p.work; c.family = p.family; }
                 c.home = p.home;
                 const auto& all = registry.buildings();
                 if (p.home >= 0 && size_t(p.home) < all.size() && all[size_t(p.home)].def) {
@@ -1326,7 +1333,7 @@ int main(int argc, char** argv) {
                     c.stars = o.stars();
                     c.worst = about;
                     c.says = o.score[int(about)] < opinions::kComplainAt ? opinions::complaint(about, p.seed) : opinions::praise(p.seed);
-                    c.job += ", lives in a " + all[size_t(p.home)].def->displayName;
+                    if (c.family.empty()) c.job += ", lives in a " + all[size_t(p.home)].def->displayName;
                 } else { c.stars = 1.0f; c.says = "I haven't got anywhere to live."; }
                 hud.meet(std::move(c));
             };

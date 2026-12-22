@@ -88,7 +88,7 @@ public:
     void setClock(double now) { now_ = now; }
     void reset() { category_ = BuildCategory::Count; window_ = Window::None; inspected_ = -1; dismissedBefore_ = -1.0; guideHidden_ = false; layer_ = CityLayer::Normal; layersOpen_ = false; pins_.clear(); status_.clear(); }
     // Someone in the street, and what they have to say.
-    struct Citizen { uint32_t seed = 0; std::string doing, thought, likes; float need[4] = {}; std::string gift, band; int age = 0; std::string name, job, says; int32_t home = -1; float stars = 0.0f; Topic worst = Topic::Power; };
+    struct Citizen { uint32_t seed = 0; std::string family, doing, thought, likes; float need[4] = {}; std::string gift, band; int age = 0; std::string name, job, says; int32_t home = -1; float stars = 0.0f; Topic worst = Topic::Power; };
     void meet(Citizen c) { citizen_ = std::move(c); window_ = Window::Person; }
     void think(const std::string& doing, const std::string& thought, const std::string& likes, const float* need) { citizen_.doing = doing; citizen_.thought = thought; citizen_.likes = likes; for (int i = 0; i < 4; ++i) citizen_.need[i] = need[i]; }
     void setStatusLine(const std::string& s) { status_ = s; }
