@@ -79,7 +79,7 @@ const Player::Shell& Player::shell(const BuildingInstance& b) {
     if (shells_.size() > 220) { shells_.clear(); shellOf_.clear(); }
     MeshBuilder mb; buildingmesh::build(mb, *b.def, b.seed);
     Shell s; s.w = b.def->sizeX * kCells; s.d = b.def->sizeZ * kCells;
-    const size_t n = size_t(s.w) * size_t(s.d); s.wall.assign(n, 0); s.low.assign(n, 0.0f); s.high.assign(n, 0.0f);
+    const size_t n = size_t(s.w) * size_t(s.d); s.wall.assign(n, 0); s.tall.assign(n, 0); s.low.assign(n, 0.0f); s.high.assign(n, 0.0f);
     const auto& v = mb.vertices(); const auto& idx = mb.indices(); const float hx = float(b.def->sizeX) * 0.5f, hz = float(b.def->sizeZ) * 0.5f;
     for (size_t i = 0; i + 2 < idx.size(); i += 3) {
         const Vec3 p = v[idx[i]].position, q = v[idx[i + 1]].position, r = v[idx[i + 2]].position;
@@ -89,6 +89,7 @@ const Player::Shell& Player::shell(const BuildingInstance& b) {
             const int x = int((at.x + hx) * kCells), z = int((at.z + hz) * kCells); if (x < 0 || z < 0 || x >= s.w || z >= s.d) continue;
             const size_t cell = size_t(z * s.w + x); s.high[cell] = std::max(s.high[cell], at.y);
             if (at.y < kStep) s.low[cell] = std::max(s.low[cell], at.y); else if (at.y < 0.32f) s.wall[cell] = 1;
+            if (at.y > 0.28f && at.y < 0.62f) s.tall[cell] = 1;
         }
     }
     shellOf_[b.id] = which; return shells_[b.id] = std::move(s);
@@ -319,7 +320,7 @@ void Player::pilot(World& w, const Controls& c, float dt) {
         const float pull = clampf(c.look * 0.5f + (c.up ? 1.0f : 0) - (c.down ? 1.0f : 0), -1.6f, 1.6f);
         r.speed += (r.throttle * top - r.speed) * (r.craft == Craft::Jet ? (r.airborne ? 0.42f : 0.30f) : 0.5f) * dt - std::sin(r.pitch * kDeg2Rad) * 1.3f * dt; if (!r.airborne && r.throttle < 0.05f) r.speed = glide(r.speed, 0, 1.6f, dt); r.speed = std::max(0.0f, r.speed);
         const float bank = clampf(c.side + c.turn * 0.25f, -1.2f, 1.2f);
-        if (!r.airborne) { r.yaw -= bank * 42 * dt * clampf(r.speed, 0, 1); r.roll = glide(r.roll, 0, 6, dt); r.pitch = r.speed > need * 0.8f ? clampf(r.pitch + pull * 34 * dt, 0, 13) : glide(r.pitch, 0, 4, dt); if (r.speed > need * 1.3f && r.throttle > 0.6f && !c.down) r.pitch = std::min(13.0f, r.pitch + 26 * dt); if (r.speed > need && r.pitch > 3) { r.airborne = true; r.vy = 0; } }
+        if (!r.airborne) { r.yaw -= bank * 42 * dt * clampf(r.speed, 0, 1); r.roll = glide(r.roll, 0, 6, dt); r.pitch = r.speed > need * 0.8f ? clampf(r.pitch + pull * 34 * dt, 0, 13) : glide(r.pitch, 0, 4, dt); if (r.speed > need * 1.1f && r.throttle > 0.6f && !c.down) r.pitch = std::min(13.0f, r.pitch + 26 * dt); if (r.speed > need && r.pitch > 3) { r.airborne = true; r.vy = 0; r.air = 0; } }
         else {
             const float most = r.craft == Craft::Jet ? 72.0f : 42.0f; r.roll = glide(r.roll, bank * most, 2.4f, dt); r.pitch = clampf(r.pitch + pull * (r.craft == Craft::Jet ? 58.0f : 38.0f) * dt, -55, 60); if (std::fabs(pull) < 0.05f) r.pitch = glide(r.pitch, 0, 0.45f, dt);
             r.yaw -= std::sin(r.roll * kDeg2Rad) * (r.craft == Craft::Jet ? 66.0f : 50.0f) * dt;
@@ -327,6 +328,11 @@ void Player::pilot(World& w, const Controls& c, float dt) {
             const float stall = clampf((need * 0.9f - r.speed) / need, 0, 1); r.pitch -= stall * 60 * dt; r.vy = glide(r.vy, -stall * 3.2f, 2, dt); if (stall > 0.05f) view_.goal = "Too slow. Nose down, throttle up.";
         }
         const float p = r.pitch * kDeg2Rad; move = r.airborne ? facing(r.yaw) * (std::cos(p) * r.speed) + Vec3{0, std::sin(p) * r.speed + r.vy, 0} : facing(r.yaw) * r.speed;
+    }
+    // On the way out, the plane is helped over whatever stands past the runway.
+    if (!heli && r.airborne && (r.air += dt) < 7 && r.throttle > 0.4f) {
+        float top = -9; for (float s = 0; s < std::max(3.0f, r.speed * 1.3f); s += 0.4f) { const Vec3 p = r.at + facing(r.yaw) * s; const Coord q{int(std::floor(p.x)), int(std::floor(p.z))}; if (!w.grid.inBounds(q)) break; const BuildingInstance* o = w.buildings.at(q); top = std::max(top, o && o->def && o->id != r.home ? o->worldCentre.y + std::max(1.5f, buildingmesh::estimateHeight(*o->def)) + 0.9f : w.grid.sampleHeight(p.x, p.z) + 0.9f); }
+        if (r.at.y < top) { move.y = std::max(move.y, std::min(5.0f, 1.2f + (top - r.at.y) * 1.6f)); r.pitch = glide(r.pitch, std::max(r.pitch, 16.0f), 2.5f, dt); }
     }
     const Vec3 next = r.at + move * dt; bool crash = false, sea = false;
     float level = 0; const bool overWater = wet(w, next, level); const Coord cell{int(std::floor(next.x)), int(std::floor(next.z))}; const bool offMap = !w.grid.inBounds(cell);
@@ -622,7 +628,7 @@ void Player::look(Camera& camera, const World& w) {
     else {
         // Step in close when there is a wall behind.
         const Vec3 head = at_ + Vec3{0, 0.36f, 0}; float back = 0.95f;
-        for (float s = 0.12f; s <= 0.95f; s += 0.08f) { const Vec3 q = head - ahead * s; const BuildingInstance* b = w.buildings.at({int(std::floor(q.x)), int(std::floor(q.z))}); if (!b || !b->def) continue; const Shell& sh = shell(*b); const Vec3 l = toLocal(*b, q); const int x = int((l.x + float(b->def->sizeX) * 0.5f) * kCells), z = int((l.z + float(b->def->sizeZ) * 0.5f) * kCells); if (x >= 0 && z >= 0 && x < sh.w && z < sh.d && sh.high[size_t(z * sh.w + x)] > l.y + 0.0f && sh.high[size_t(z * sh.w + x)] > 0.34f) { back = std::max(0.1f, s - 0.1f); break; } }
+        for (float s = 0.12f; s <= 0.95f; s += 0.08f) { const Vec3 q = head - ahead * s; const BuildingInstance* b = w.buildings.at({int(std::floor(q.x)), int(std::floor(q.z))}); if (!b || !b->def) continue; const Shell& sh = shell(*b); const Vec3 l = toLocal(*b, q); const int x = int((l.x + float(b->def->sizeX) * 0.5f) * kCells), z = int((l.z + float(b->def->sizeZ) * 0.5f) * kCells); if (x >= 0 && z >= 0 && x < sh.w && z < sh.d && sh.high[size_t(z * sh.w + x)] > l.y && (l.y > 0.62f || sh.tall[size_t(z * sh.w + x)])) { back = std::max(0.1f, s - 0.1f); break; } }
         eye = head - ahead * back + rightOf(level) * (0.09f * std::min(1.0f, back)) + Vec3{0, 0.05f, 0};
     }
     if (mode_ != Mode::Watch) { float lowest = eye.y; const Coord c{int(std::floor(eye.x)), int(std::floor(eye.z))}; if (w.grid.inBounds(c)) { lowest = w.grid.sampleHeight(eye.x, eye.z) + 0.07f; float level_ = 0; if (wet(w, eye, level_)) lowest = std::max(lowest, level_ + 0.06f); } else lowest = 0.1f; eye.y = std::max(eye.y, lowest); }

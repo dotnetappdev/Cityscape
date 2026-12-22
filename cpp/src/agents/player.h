@@ -78,8 +78,8 @@ public:
     bool work(World w);
 
 private:
-    struct Shell { int w = 0, d = 0; std::vector<uint8_t> wall; std::vector<float> low, high; };
-    struct Ride  { Craft craft = Craft::Car; VehicleKind kind = VehicleKind::Car; int variant = 0; Vec3 at{}; float yaw = 0, pitch = 0, roll = 0, speed = 0, throttle = 0, vy = 0, spin = 0; bool airborne = false; int32_t home = -1; };
+    struct Shell { int w = 0, d = 0; std::vector<uint8_t> wall, tall; std::vector<float> low, high; };
+    struct Ride  { Craft craft = Craft::Car; VehicleKind kind = VehicleKind::Car; int variant = 0; Vec3 at{}; float yaw = 0, pitch = 0, roll = 0, speed = 0, throttle = 0, vy = 0, spin = 0, air = 99; bool airborne = false; int32_t home = -1; };
     struct Choice { std::string text; int what; int cost; };
     enum { kDoctor = 1, kWork, kEat, kClothes, kRest, kClass, kLight, kAirliner, kJet, kHeli, kWatch, kOut, kGame = 40 };
 
