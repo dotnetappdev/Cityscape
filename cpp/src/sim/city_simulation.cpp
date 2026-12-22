@@ -25,6 +25,12 @@ void CitySimulation::initialise(const WorldGrid& grid, const RoadNetwork& roads,
     alerts_.clear();
     accumulatedDays_ = 0.0;
     sinceSlowTick_ = 0.0f;
+    lastLoanDay_ = 0.0;
+    lastTradingDay_ = 0;
+    moneyCarry_ = foodStored_ = foodPerDay_ = 0.0f;
+    walkInSales_ = 0;
+    warnedPower_ = warnedWater_ = warnedFunds_ = false;
+    opinion_ = CityOpinion{};
 }
 
 float CitySimulation::demandFor(ZoneType zone) const {
@@ -65,6 +71,12 @@ void CitySimulation::update(WorldGrid& grid, RoadNetwork& roads, BuildingRegistr
 void CitySimulation::tickDay(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& buildings,
                              CityState& city, float days) {
     roadTiles_ = roads.tileCount();
+    zones_.recountZones(grid);
+    // Farmers are out planting first thing in the morning.
+    if (int(city.elapsedDays) != lastSowDay_ && city.hour >= 6.0f && city.hour < 9.0f) {
+        lastSowDay_ = int(city.elapsedDays);
+        sowFarmland(grid, city, city.level);
+    }
     // Kettles and lights: use peaks in the evening and drops off overnight.
     const Daylight sky = Daylight::at(city.hour, city.season01);
     city.sunlight = sky.day * weatherLight_;
@@ -168,6 +180,23 @@ void CitySimulation::tickDay(WorldGrid& grid, RoadNetwork& roads, BuildingRegist
         post(city, "IN THE RED", "Spending is outrunning income", 3);
         warnedFunds_ = true;
     } else if (!broke) warnedFunds_ = false;
+}
+
+int CitySimulation::sowFarmland(WorldGrid& grid, const CityState& city, int level) {
+    const Season season = cropdb::seasonFor(city.season01);
+    const auto sowable = cropdb::sowableIn(season, level);
+    if (sowable.empty()) return 0;
+    int sown = 0;
+    std::string why;
+    for (int z = 0; z < grid.depth(); ++z)
+        for (int x = 0; x < grid.width(); ++x) {
+            if (grid.at(x, z).zone != ZoneType::Farmland || farms_.isSown({x, z})) continue;
+            // One crop per block, so a field reads as a field and not a
+            // patchwork of single tiles.
+            const CropType crop = sowable[size_t(((x / 5) * 7 + (z / 5) * 13) % int(sowable.size()))]->type;
+            if (farms_.trySow(grid, {x, z}, crop, season, level, why)) ++sown;
+        }
+    return sown;
 }
 
 void CitySimulation::updatePopulation(BuildingRegistry& buildings, CityState& city, float days) {
@@ -356,10 +385,8 @@ void CitySimulation::updateEconomy(const BuildingRegistry& buildings, CityState&
     city.upkeepPerDay = upkeep;
 
     // Loans run down by whole days.
-    static double lastDay = 0.0;
-    if (city.elapsedDays < lastDay) lastDay = city.elapsedDays;
-    while (city.elapsedDays - lastDay >= 1.0) {
-        lastDay += 1.0;
+    while (city.elapsedDays - lastLoanDay_ >= 1.0) {
+        lastLoanDay_ += 1.0;
         for (int& d : book.loanDaysLeft) if (d > 0) --d;
     }
 

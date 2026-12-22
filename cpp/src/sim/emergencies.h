@@ -20,6 +20,7 @@
 #include <vector>
 
 namespace cityscape {
+struct SaveAccess;
 
 enum class Trouble : uint8_t { Crime = 0, Fire, Medical, Count };
 
@@ -49,6 +50,7 @@ struct Responder {
 };
 
 class Emergencies {
+    friend struct SaveAccess;
 public:
     void initialise(const WorldGrid& grid, int32_t seed);
     void update(WorldGrid& grid, const RoadNetwork& roads, BuildingRegistry& buildings,

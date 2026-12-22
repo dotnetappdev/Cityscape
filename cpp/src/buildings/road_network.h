@@ -17,12 +17,14 @@
 #include <vector>
 
 namespace cityscape {
+struct SaveAccess;
 
 enum class RoadClass : uint8_t {
     None = 0, Footpath, Dirt, Street, Avenue, Highway, Bridge, Count
 };
 
 class RoadNetwork {
+    friend struct SaveAccess;
 public:
     static constexpr int   kChunkSize  = 24;
     static constexpr float kSurfaceLift = 0.045f;

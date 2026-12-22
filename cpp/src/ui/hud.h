@@ -40,13 +40,14 @@ struct HudActions {
     float speed = -1.0f;
     bool  quit = false;
     bool  settingsChanged = false;
+    bool  save = false, load = false, mainMenu = false;
     bool  goTo = false;                     // move the camera to `place`
     Vec3  place{};
 };
 
 class Hud {
 public:
-    enum class Window { None, Budget, Settings, Building, People, Person };
+    enum class Window { None, Budget, Settings, Building, People, Person, Menu };
 
     HudActions draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
                     const BuildingRegistry& registry, const Thumbnails& thumbs,
@@ -66,6 +67,10 @@ public:
     void setPins(std::vector<Pin> pins) { pins_ = std::move(pins); }
 
     static constexpr float kClockSpeeds[4] = {0.0f, 1.0f, 3.0f, 10.0f};
+    // A line shown for a few seconds, such as "City saved". `now` is in seconds.
+    void notify(const std::string& s, double now) { note_ = s; noteUntil_ = now + 3.5; }
+    void setClock(double now) { now_ = now; }
+    void reset() { category_ = BuildCategory::Count; window_ = Window::None; inspected_ = -1; dismissedBefore_ = -1.0; guideHidden_ = false; pins_.clear(); status_.clear(); }
     // Someone in the street, and what they have to say.
     struct Citizen { std::string name, job, says; int32_t home = -1; float stars = 0.0f; Topic worst = Topic::Power; };
     void meet(Citizen c) { citizen_ = std::move(c); window_ = Window::Person; }
@@ -90,6 +95,11 @@ private:
     void drawPins(Frame& f);
     void drawPeople(Frame& f);
     void drawPerson(Frame& f);
+    void drawMenu(Frame& f);
+    void drawGuide(Frame& f);
+    bool guideHidden_ = false;
+    std::string note_;
+    double noteUntil_ = 0.0;
     Citizen citizen_;
     std::vector<Pin> pins_;
 
@@ -103,6 +113,7 @@ private:
     double  dismissedBefore_ = -1.0;
     std::string status_;
     bool    pointerOverUi_ = false;
+    double  now_ = 0.0;
 };
 
 } // namespace cityscape

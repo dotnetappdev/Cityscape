@@ -28,7 +28,8 @@ class AgentManager {
 public:
     void initialise(const WorldGrid& grid, const RoadNetwork& roads, int32_t seed);
 
-    void setPopulation(int vehicles, int pedestrians);
+    // Keeps the traffic in step with the streets and the number of people.
+    void follow(const WorldGrid& grid, const RoadNetwork& roads, int people);
     void update(const WorldGrid& grid, const RoadNetwork& roads, float dt);
     // Called as someone leaves a shop with their shopping.
     std::function<void(int32_t buildingId, const Vec3& at)> onPurchase;
@@ -80,6 +81,8 @@ private:
         float  waiting = 0.0f;    // seconds held in a queue or at a light
     };
 
+    Agent makeVehicle();
+    Agent makePedestrian();
     struct Shop { int32_t id; Coord road; Vec3 door; float pull; };
     bool goShopping(const RoadNetwork& roads, Agent& agent);
     bool runErrand(const RoadNetwork& roads, Agent& agent, float dt);

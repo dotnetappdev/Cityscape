@@ -15,8 +15,10 @@
 #include <vector>
 
 namespace cityscape {
+struct SaveAccess;
 
 class CoverageFields {
+    friend struct SaveAccess;
 public:
     void initialise(const WorldGrid& grid);
 

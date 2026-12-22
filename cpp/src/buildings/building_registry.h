@@ -17,6 +17,7 @@
 #include <vector>
 
 namespace cityscape {
+struct SaveAccess;
 
 enum class PlacementResult : uint8_t {
     Ok = 0,
@@ -77,6 +78,7 @@ struct BuildingInstance {
 };
 
 class BuildingRegistry {
+    friend struct SaveAccess;
 public:
     static constexpr int kChunkSize = 24;
 

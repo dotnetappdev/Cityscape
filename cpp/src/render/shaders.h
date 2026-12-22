@@ -565,8 +565,8 @@ void main() {
         bed = toLinear(texture(uScene, bent).rgb) * 0.8;
     }
     // Red is swallowed first, then blue with the silt, then green.
-    vec3 through = exp(-metres * mix(vec3(1.9, 1.05, 1.45), vec3(1.7, 0.62, 0.55), sea));
-    vec3 deep = mix(mix(vec3(0.030, 0.043, 0.032), vec3(0.014, 0.030, 0.026), chart),
+    vec3 through = exp(-metres * mix(vec3(1.9, 1.15, 0.95), vec3(1.7, 0.66, 0.50), sea));
+    vec3 deep = mix(mix(vec3(0.026, 0.037, 0.040), vec3(0.012, 0.024, 0.033), chart),
                     vec3(0.004, 0.020, 0.033), sea);
     float light = 0.30 + 0.95 * max(uSunDirection.y, 0.0);
     vec3 fill = uSunColor * light + uSkyColor * 0.9;

@@ -18,11 +18,14 @@
 #include "agents/agent_manager.h"
 #include "ui/ui_renderer.h"
 #include "ui/hud.h"
+#include "ui/main_menu.h"
+#include "save/save_game.h"
 #include "sim/city_state.h"
 #include "sim/city_simulation.h"
 #include "farming/crop_def.h"
 #include "math/rng.h"
 #include "buildings/placement.h"
+#include "tools/starter.h"
 #include "render/daylight.h"
 #include "render/light_map.h"
 #include "render/particles.h"
@@ -131,6 +134,9 @@ int main(int argc, char** argv) {
     int inspectX = -1, inspectZ = -1, inspectR = 6;
     int forcedMouseX = -1, forcedMouseY = -1;
     bool demoTown = false;
+    bool showMenu = argc <= 1;      // the title screen, unless told what to do
+    std::string forcedMenu, saveTest, loadPath;
+    bool scratchTest = false, startNew = false;
     float settleSeconds = 0.0f;      // let the streets run this long before the first frame
     float forcedHour = -1.0f;        // show the city at this time of day
     bool roadMap = false;
@@ -164,6 +170,12 @@ int main(int argc, char** argv) {
         }
         else if (!std::strcmp(a, "--showcase") && i + 1 < argc) showcaseName = argv[++i];
         else if (!std::strcmp(a, "--town")) demoTown = true;
+        else if (!std::strcmp(a, "--menu")) { showMenu = true; if (i + 1 < argc && argv[i + 1][0] != '-') forcedMenu = argv[++i]; }
+        else if (!std::strcmp(a, "--new"))  startNew = true;
+        else if (!std::strcmp(a, "--load") && i + 1 < argc) loadPath = argv[++i];
+        else if (!std::strcmp(a, "--save-folder") && i + 1 < argc) savegame::setFolder(argv[++i]);
+        else if (!std::strcmp(a, "--save-test") && i + 1 < argc) saveTest = argv[++i];
+        else if (!std::strcmp(a, "--starter")) scratchTest = startNew = true;
         else if (!std::strcmp(a, "--settle") && i + 1 < argc) settleSeconds = float(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--time") && i + 1 < argc) forcedHour = float(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--incident") && i + 1 < argc) {
@@ -197,6 +209,9 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--no-vsync"))   cfg.vsync = false;
         else if (!std::strcmp(a, "--fullscreen")) cfg.fullscreen = true;
     }
+
+    // The title screen has a finished town living its life behind it.
+    if (showMenu) { demoTown = true; if (warmupDays == 0) warmupDays = 12; if (forcedHour < 0.0f) forcedHour = 20.4f; }
 
     std::string error;
     // Render larger than the picture that gets saved: the frame is box
@@ -324,8 +339,7 @@ int main(int argc, char** argv) {
     if (demoTown) {
         // Traffic scales with the size of the network rather than a fixed
         // number, so a hamlet does not get city-centre congestion.
-        agents.setPopulation(std::min(200, roads.tileCount() / 8),
-                             std::min(420, roads.tileCount() / 3));
+        agents.follow(*grid, roads, 700);
     }
 
     CityState city;
@@ -336,28 +350,7 @@ int main(int argc, char** argv) {
     sim.zones().recountZones(*grid);
 
     if (demoTown) {
-        // Sow the farmland the demo zoned, so the fields are not bare earth.
-        // A spread of crops rather than one, since the point is to see them.
-        // Only what will actually take this season, or most of the fields
-        // refuse the sowing and stay bare.
-        const Season sowSeason = cropdb::seasonFor(city.season01);
-        const auto sowable = cropdb::sowableIn(sowSeason, 99);
-        Rng sowRng(terrainSettings.seed ^ 0x7A1F);
-        int sownTiles = 0;
-        std::string why;
-        for (int z = 0; z < grid->depth(); ++z)
-            for (int x = 0; x < grid->width(); ++x) {
-                if (grid->at(x, z).zone != ZoneType::Farmland) continue;
-                // One crop per block, so a field reads as a field rather than
-                // a patchwork of single tiles.
-                if (sowable.empty()) continue;
-                // One crop per block, so a field reads as a field rather than
-                // a patchwork of single tiles.
-                const CropType crop =
-                    sowable[size_t(((x / 5) * 7 + (z / 5) * 13) % sowable.size())]->type;
-                if (sim.farms().trySow(*grid, {x, z}, crop, sowSeason, 99, why))
-                    ++sownTiles;
-            }
+        const int sownTiles = sim.sowFarmland(*grid, city, 99);
         sim.farms().refresh(*grid);
         // The middle of the thickest block of sown tiles, which is where a
         // camera should look. The centroid of the farmland ring is the town.
@@ -457,6 +450,10 @@ int main(int argc, char** argv) {
     }
 
     terrainView.build(*grid);
+
+    if (startNew && !demoTown) { city.name = "New Haven"; city.funds = 30000; }
+    if (scratchTest) starter::build(*grid, roads, registry, city, report.startingSite);
+    if (scratchTest) terrainView.markAllDirty(), terrainView.refresh(*grid);
 
     Camera camera;
     Coord start = report.startingSite;
@@ -627,6 +624,88 @@ int main(int argc, char** argv) {
         registry.refresh(*grid);
     }
 
+    // --- opening cities ---
+    MainMenu menu;
+    CameraPose pose;
+    bool inMenu = showMenu, cityBehind = false;     // a real city is waiting behind the menu
+    bool worthSaving = !showMenu && (startNew || !loadPath.empty());
+    double shopsAt = -1.0, lightsAt = -1.0e9, lastSaved = 0.0;
+    auto parts = [&] {
+        pose = {camera.focus(), camera.distance(), camera.yaw(), camera.pitch()};
+        return savegame::Parts{grid, roads, registry, sim, city, weather, pose};
+    };
+    // Whatever kind of city just arrived, everything that draws it or lives in
+    // it has to be told.
+    auto settleIn = [&] {
+        registry.refresh(*grid);
+        roads.refresh(*grid);
+        sim.farms().refresh(*grid);
+        terrainView.build(*grid);
+        agents.initialise(*grid, roads, grid->seed() ^ 0x4A9E);
+        agents.follow(*grid, roads, city.population);
+        placement.setTool(nullptr);
+        hud.reset();
+        shopsAt = -1.0; lightsAt = -1.0e9;
+        lastSaved = platform->now();
+        inMenu = false; cityBehind = true;
+        platform->setWindowTitle("Cityscape: " + city.name);
+    };
+    auto openLoaded = [&](const std::string& path) {
+        std::string why;
+        savegame::Parts to = parts();
+        if (!savegame::read(path, to, why)) { menu.fail(why); return false; }
+        camera.setFocus(pose.focus); camera.setDistance(pose.distance);
+        camera.setYaw(pose.yaw); camera.setPitch(pose.pitch);
+        settleIn();
+        worthSaving = true;
+        return true;
+    };
+    auto openNew = [&](const TerrainSettings& settings, const std::string& name, int64_t funds) {
+        terrainSettings = settings;
+        GenerationReport made;
+        grid = terrain::generate(settings, &made);
+        roads.initialise(*grid);
+        registry.initialise(*grid, roads);
+        sim.initialise(*grid, roads, settings.seed ^ 0x51A7);
+        city = CityState{};
+        city.name = name;
+        city.funds = funds;
+        weather = WeatherSystem(uint32_t(settings.seed) ^ 0x5A17u);
+        const Coord at = made.startingSite;
+        camera.setFocus({float(at.x) + 0.5f, grid->sampleHeight(float(at.x) + 0.5f, float(at.z) + 0.5f), float(at.z) + 0.5f});
+        camera.setDistance(34.0f); camera.setPitch(38.0f); camera.setYaw(35.0f);
+        settleIn();
+        worthSaving = true;
+    };
+    auto save = [&](bool automatic) {
+        std::string why;
+        const bool ok = savegame::write(savegame::pathFor(city.name, automatic), parts(), automatic, why);
+        if (ok) lastSaved = platform->now();
+        hud.notify(ok ? (automatic ? "Autosaved" : city.name + " saved") : "Could not save. " + why, platform->now());
+        return ok;
+    };
+    if (!loadPath.empty() && !openLoaded(loadPath)) { std::fprintf(stderr, "could not load %s\n", loadPath.c_str()); return 4; }
+    if (!saveTest.empty()) {
+        // Save, load into the same objects, save again: byte for byte the same
+        // apart from the time stamp, or something was left out.
+        std::string why;
+        const std::string a = saveTest + ".a", b = saveTest + ".b";
+        const int people = city.population, live = registry.liveCount();
+        const int64_t money = city.funds;
+        if (!savegame::write(a, parts(), false, why) || !openLoaded(a) || !savegame::write(b, parts(), false, why)) {
+            std::printf("save test: FAILED %s\n", why.c_str());
+            return 5;
+        }
+        std::printf("save test: people %d/%d, buildings %d/%d, money %lld/%lld\n", people, city.population, live,
+                    registry.liveCount(), (long long)money, (long long)city.funds);
+        for (int i = 0; i < 48 * 4; ++i) sim.update(*grid, roads, registry, city, CitySimulation::kSecondsPerDay * 0.25f, 1.0f);
+        std::printf("save test: two days on, people %d, buildings %d, money %lld\n", city.population, registry.liveCount(), (long long)city.funds);
+        return 0;
+    }
+    if (inMenu) menu.open(forcedMenu == "new" ? MainMenu::Screen::NewCity : forcedMenu == "load" ? MainMenu::Screen::Load
+                          : forcedMenu == "settings" ? MainMenu::Screen::Settings : MainMenu::Screen::Title, false);
+    MainMenu::Action pending = MainMenu::Action::None;     // done a frame late, so "one moment" is seen first
+
     InputState input;
     double previous = platform->now();
     float gameSpeed = 1.0f;
@@ -637,15 +716,30 @@ int main(int argc, char** argv) {
         previous = current;
 
         sim.setWeatherLight(0.35f + 0.65f * weather.sunFactor());
-        sim.update(*grid, roads, registry, city, std::min(dt, 0.1f), gameSpeed);
+        sim.update(*grid, roads, registry, city, std::min(dt, 0.1f), inMenu && cityBehind ? 0.0f : gameSpeed);
+
+        if (pending != MainMenu::Action::None) {
+            const MainMenu::Action act = pending;
+            pending = MainMenu::Action::None;
+            if (act == MainMenu::Action::NewCity) openNew(menu.terrain(), menu.cityName(), menu.startingFunds());
+            if (act == MainMenu::Action::LoadCity && !openLoaded(menu.savePath())) {
+                const std::string why = "That city would not load. It may be damaged.";
+                menu.open(MainMenu::Screen::Load, cityBehind);
+                menu.fail(why);
+            }
+        }
+        // Every few minutes, and never while something is half drawn.
+        if (!inMenu && worthSaving && current - lastSaved > 240.0 && shotPath.empty()) save(true);
+        if (!inMenu && worthSaving && input.ctrl() && input.pressed(Key::S)) save(false);
+        if (inMenu && !cityBehind) camera.orbit(dt * 1.6f, 0.0f);
 
         // Escape backs out one step at a time, and only then offers to quit.
-        if (input.pressed(Key::Escape)) {
+        if (!inMenu && input.pressed(Key::Escape)) {
             if (hud.window() != Hud::Window::None) hud.openWindow(Hud::Window::None);
             else if (placement.tool() || hud.category() != BuildCategory::Count) {
                 placement.setTool(nullptr);
                 hud.closeCategory();
-            } else hud.openWindow(Hud::Window::Settings);
+            } else hud.openWindow(Hud::Window::Menu);
         }
         if (input.ctrl() && (input.pressed(Key::Equals) || input.pressed(Key::Minus))) {
             int& size = hud.settings().textPercent;
@@ -654,8 +748,8 @@ int main(int argc, char** argv) {
         }
 
         // Space pauses; comma and period step the speed down and up.
-        if (input.pressed(Key::Space))  gameSpeed = gameSpeed > 0.0f ? 0.0f : 1.0f;
-        if (input.pressed(Key::Comma) || input.pressed(Key::Period)) {
+        if (!inMenu && input.pressed(Key::Space))  gameSpeed = gameSpeed > 0.0f ? 0.0f : 1.0f;
+        if (!inMenu && (input.pressed(Key::Comma) || input.pressed(Key::Period))) {
             int at = 0;
             for (int i = 0; i < 4; ++i) if (gameSpeed >= Hud::kClockSpeeds[i]) at = i;
             gameSpeed = Hud::kClockSpeeds[std::clamp(at + (input.pressed(Key::Period) ? 1 : -1), 0, 3)];
@@ -664,16 +758,18 @@ int main(int argc, char** argv) {
         if (forcedMouseX >= 0) { input.mouseX = forcedMouseX; input.mouseY = forcedMouseY; }
 
         // --- camera controls ---
-        const float panSpeed = 900.0f * dt;
-        if (input.down(Key::W) || input.down(Key::Up))    camera.pan(0.0f,  panSpeed);
-        if (input.down(Key::S) || input.down(Key::Down))  camera.pan(0.0f, -panSpeed);
-        if (input.down(Key::A) || input.down(Key::Left))  camera.pan(-panSpeed, 0.0f);
-        if (input.down(Key::D) || input.down(Key::Right)) camera.pan( panSpeed, 0.0f);
-        if (input.down(Key::Q)) camera.orbit(-90.0f * dt, 0.0f);
-        if (input.down(Key::E)) camera.orbit( 90.0f * dt, 0.0f);
-        if (input.wheel != 0.0f && !hud.pointerOverUi()) camera.zoom(input.wheel);
-        if (input.down(MouseButton::Right))
-            camera.orbit(float(input.mouseDX) * 0.25f, float(-input.mouseDY) * 0.2f);
+        if (!inMenu) {
+            const float panSpeed = 900.0f * dt;
+            if (input.down(Key::W) || input.down(Key::Up))    camera.pan(0.0f,  panSpeed);
+            if (input.down(Key::S) || input.down(Key::Down))  camera.pan(0.0f, -panSpeed);
+            if (input.down(Key::A) || input.down(Key::Left))  camera.pan(-panSpeed, 0.0f);
+            if (input.down(Key::D) || input.down(Key::Right)) camera.pan( panSpeed, 0.0f);
+            if (input.down(Key::Q)) camera.orbit(-90.0f * dt, 0.0f);
+            if (input.down(Key::E)) camera.orbit( 90.0f * dt, 0.0f);
+            if (input.wheel != 0.0f && !hud.pointerOverUi()) camera.zoom(input.wheel);
+            if (input.down(MouseButton::Right))
+                camera.orbit(float(input.mouseDX) * 0.25f, float(-input.mouseDY) * 0.2f);
+        }
         camera.clampFocus(0.0f, float(grid->width()), 0.0f, float(grid->depth()));
         {
             // Ride the ground, and never let a hill come between the lens and
@@ -695,8 +791,12 @@ int main(int argc, char** argv) {
         gl::Viewport(0, 0, w, h);
 
         if (layers & 0x20) {
-            static double shopsAt = -1.0;
-            if (city.elapsedDays - shopsAt > 1.0) { shopsAt = city.elapsedDays; agents.setShops(registry); agents.setHomes(registry); }
+            if (std::fabs(city.elapsedDays - shopsAt) > 1.0) {
+                shopsAt = city.elapsedDays;
+                agents.setShops(registry);
+                agents.follow(*grid, roads, city.population);
+                agents.setHomes(registry);
+            }
             agents.update(*grid, roads, std::min(dt, 0.1f) * std::min(gameSpeed, 3.0f));
         }
 
@@ -737,10 +837,9 @@ int main(int argc, char** argv) {
 
         // The grid's own light is redrawn a couple of times a second at most.
         {
-            static double drawnAt = -1.0e9;
-            if (current - drawnAt > 0.5 || drawnAt > current) {
+            if (current - lightsAt > 0.5) {
                 gridLight.rebuild(*grid, roads, registry, sim.utilities());
-                drawnAt = current;
+                lightsAt = current;
             }
         }
 
@@ -918,7 +1017,7 @@ int main(int argc, char** argv) {
         }
 
         // --- build tools ---
-        {
+        if (!inMenu) {
             const Key categoryKeys[] = {Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5,
                                         Key::Num6, Key::Num7, Key::Num8, Key::Num9, Key::Num0,
                                         Key::Minus, Key::Equals, Key::B};
@@ -1002,7 +1101,22 @@ int main(int argc, char** argv) {
         }
 
         // --- interface ---
-        if (layers & 0x40) {
+        if (inMenu) {
+            ui.begin(w, h);
+            const MainMenu::Action act = menu.draw(ui, input, hud.settings(), float(current), float(superSample));
+            if (act == MainMenu::Action::NewCity || act == MainMenu::Action::LoadCity) {
+                pending = act;
+                MainMenu::drawWait(ui, act == MainMenu::Action::NewCity ? "Shaping the land" : "Opening your city");
+            }
+            ui.end();
+            if (act == MainMenu::Action::Demo || act == MainMenu::Action::Back) {
+                inMenu = false;
+                if (!cityBehind) { hud.reset(); worthSaving = act == MainMenu::Action::Demo; cityBehind = true; lastSaved = current; }
+            }
+            if (act == MainMenu::Action::SettingsChanged) hud.settings().save(kSettingsFile);
+            if (act == MainMenu::Action::Quit) break;
+        } else if (layers & 0x40) {
+            hud.setClock(current);
             HudInput hudInput;
             hudInput.mouseX   = input.mouseX;
             hudInput.mouseY   = input.mouseY;
@@ -1015,6 +1129,7 @@ int main(int argc, char** argv) {
 
             if (!forcedUi.empty()) {
                 if (forcedUi == "budget")   hud.openWindow(Hud::Window::Budget);
+                if (forcedUi == "menu")     hud.openWindow(Hud::Window::Menu);
                 if (forcedUi == "people")   hud.openWindow(Hud::Window::People);
                 if (forcedUi == "home")
                     for (const BuildingInstance& b : registry.buildings())
@@ -1060,7 +1175,13 @@ int main(int argc, char** argv) {
             if (act.tool)        placement.setTool(act.tool);
             if (act.speed >= 0.0f) gameSpeed = act.speed;
             if (act.settingsChanged) hud.settings().save(kSettingsFile);
-            if (act.quit) break;
+            if (act.save) save(false);
+            if (act.load || act.mainMenu) {
+                if (worthSaving) save(true);
+                inMenu = true;
+                menu.open(act.load ? MainMenu::Screen::Load : MainMenu::Screen::Title, true);
+            }
+            if (act.quit) { ui.end(); break; }
             if (act.goTo) { camera.setFocus(act.place); if (camera.distance() > 26.0f) camera.setDistance(26.0f); }
             ui.end();
         }
@@ -1069,6 +1190,9 @@ int main(int argc, char** argv) {
 
         platform->present();
     }
+
+    // Closing the window should never cost anyone their city.
+    if (worthSaving && shotPath.empty() && city.population > 0) save(true);
 
     if (agents.purchases() > 0)
         std::printf("shoppers : %d went in and bought something, %d inside now\n",

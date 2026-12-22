@@ -24,6 +24,7 @@
 #include <vector>
 
 namespace cityscape {
+struct SaveAccess;
 
 struct CityAlert {
     std::string title;
@@ -35,6 +36,7 @@ struct CityAlert {
 };
 
 class CitySimulation {
+    friend struct SaveAccess;
 public:
     // Real seconds in one unit of simulated time, an hour on the city's clock,
     // at normal speed: three minutes from one midnight to the next.
@@ -53,6 +55,10 @@ public:
     const UtilityNetworks& utilities() const { return utilities_; }
     const Emergencies&     emergencies() const { return emergencies_; }
     Emergencies&           emergencies()       { return emergencies_; }
+    // Plants whatever farmland is standing empty with something in season.
+    int sowFarmland(WorldGrid& grid, const CityState& city, int level);
+    int zoneTiles(ZoneType z) const { return zones_.tilesZoned(z); }
+    int roadTiles() const { return roadTiles_; }
     const CityOpinion&     opinion()     const { return opinion_; }
     Opinion opinionOf(const BuildingInstance& home, const CityState& city) const {
         return opinions::of(home, fields_, utilities_, city);
@@ -109,8 +115,10 @@ private:
     float  foodPerDay_ = 0.0f;
     int    lastTradingDay_ = 0;
     int    roadTiles_ = 0;
+    int    lastSowDay_ = -1;
     int    walkInSales_ = 0;      // rung up by visible shoppers since the last tick
     float  moneyCarry_ = 0.0f;
+    double lastLoanDay_ = 0.0;
 };
 
 } // namespace cityscape

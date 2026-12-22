@@ -599,7 +599,7 @@ void buildPlaceables() {
         d.powerDemand   = 1.0f;
         d.waterProduced = 45.0f;
         d.utilityRadius = 22.0f;
-        d.requiredLevel = 1;
+        d.requiredLevel = 0;
         d.xpReward      = 45;
         d.iconColor     = palette::hex("B6B4AC");
         d.description   = "Draws from a borehole and holds pressure. Works anywhere, river or not.";
@@ -645,6 +645,29 @@ void buildPlaceables() {
         d.xpReward               = 40;
         d.iconColor              = palette::hex("7A6A4A");
         d.description            = "Dumps waste straight into the water. Cheap now, costly later.";
+        add(std::move(d));
+    }
+    {
+        // Needs no river, so the first streets of a new city can always drain.
+        BuildingDef d;
+        d.id              = "sewage_septic";
+        d.displayName     = "Septic works";
+        d.category        = BuildCategory::WaterWorks;
+        d.archetype       = BuildingArchetype::TreatmentWorks;
+        d.sizeX           = 3;
+        d.sizeZ           = 2;
+        d.cost            = 420;
+        d.upkeepPerDay    = 9;
+        d.jobs            = 2;
+        d.powerDemand     = 1.0f;
+        d.sewageCapacity  = 45.0f;
+        d.utilityRadius   = 22.0f;
+        d.pollutionPerDay = 3.0f;
+        d.landValueBonus  = -4.0f;
+        d.requiredLevel   = 0;
+        d.xpReward        = 40;
+        d.iconColor       = palette::hex("7E8F5A");
+        d.description     = "Tanks and filter beds for a small town. Goes anywhere beside a street.";
         add(std::move(d));
     }
     {

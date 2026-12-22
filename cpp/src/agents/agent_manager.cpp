@@ -252,44 +252,66 @@ bool AgentManager::runErrand(const RoadNetwork& roads, Agent& agent, float dt) {
     return true;
 }
 
-void AgentManager::setPopulation(int vehicles, int pedestrians) {
-    vehicleCount_    = std::max(0, vehicles);
-    pedestrianCount_ = std::max(0, pedestrians);
+AgentManager::Agent AgentManager::makeVehicle() {
+    Agent a;
+    a.onFoot = false;
+    // Service vehicles and buses are rarer than ordinary traffic.
+    const float roll = rng_.nextFloat();
+    VehicleKind kind = VehicleKind::Car;
+    // Police on patrol; engines and ambulances only come out to calls.
+    if      (roll > 0.97f) kind = VehicleKind::PoliceCar;
+    else if (roll > 0.90f) kind = VehicleKind::Bus;
+    else if (roll > 0.78f) kind = VehicleKind::Truck;
+    else if (roll > 0.70f) kind = VehicleKind::Taxi;
+    else if (roll > 0.60f) kind = VehicleKind::Van;
+    else if (roll > 0.52f) kind = VehicleKind::Pickup;
+    else if (roll > 0.48f) kind = VehicleKind::Tractor;
 
-    agents_.clear();
-    agents_.reserve(size_t(vehicleCount_ + pedestrianCount_));
+    a.templateIndex = int(kind) * 3 + rng_.range(0, 3);
+    a.speed      = rng_.range(2.4f, 4.2f);
+    a.laneOffset = kVehicleLane;
+    return a;
+}
 
-    for (int i = 0; i < vehicleCount_; ++i) {
-        Agent a;
-        a.onFoot = false;
-        // Service vehicles and buses are rarer than ordinary traffic.
-        const float roll = rng_.nextFloat();
-        VehicleKind kind = VehicleKind::Car;
-        // Police on patrol; engines and ambulances only come out to calls.
-        if      (roll > 0.97f) kind = VehicleKind::PoliceCar;
-        else if (roll > 0.90f) kind = VehicleKind::Bus;
-        else if (roll > 0.78f) kind = VehicleKind::Truck;
-        else if (roll > 0.70f) kind = VehicleKind::Taxi;
-        else if (roll > 0.60f) kind = VehicleKind::Van;
-        else if (roll > 0.52f) kind = VehicleKind::Pickup;
-        else if (roll > 0.48f) kind = VehicleKind::Tractor;
+AgentManager::Agent AgentManager::makePedestrian() {
+    Agent a;
+    a.onFoot = true;
+    const CitizenRole role = CitizenRole(rng_.range(0, int(CitizenRole::Count)));
+    a.templateIndex = firstPedestrianTemplate_ + int(role) * 3 + rng_.range(0, 3);
+    a.speed      = rng_.range(0.5f, 0.85f);
+    a.laneOffset = rng_.sign() * kPedestrianLane;
+    a.bobPhase   = rng_.range(0.0f, kTwoPi);
+    return a;
+}
 
-        a.templateIndex = int(kind) * 3 + rng_.range(0, 3);
-        a.speed      = rng_.range(2.4f, 4.2f);
-        a.laneOffset = kVehicleLane;
-        agents_.push_back(std::move(a));
+void AgentManager::follow(const WorldGrid& grid, const RoadNetwork& roads, int people) {
+    // The streets may have changed: index them again, and anyone whose way is
+    // gone thinks of somewhere else to go.
+    drivable_.clear();
+    walkable_.clear();
+    for (int z = 0; z < grid.depth(); ++z)
+        for (int x = 0; x < grid.width(); ++x) {
+            const Coord c{x, z};
+            if (roads.isDrivable(c)) drivable_.push_back(c);
+            if (roads.isWalkable(c)) walkable_.push_back(c);
+        }
+    for (Agent& a : agents_)
+        for (const Coord& c : a.path)
+            if (!roads.hasRoad(c)) { a.path.clear(); a.pathIndex = 0; a.errand = Agent::Errand::None; break; }
+
+    // As busy as the city is big, up to what the streets can hold.
+    vehicleCount_    = std::min({200, roads.tileCount() / 8, people / 3});
+    pedestrianCount_ = std::min({420, roads.tileCount() / 3, people});
+    int cars = 0, walkers = 0;
+    std::vector<Agent> keep;
+    keep.reserve(size_t(vehicleCount_ + pedestrianCount_));
+    for (Agent& a : agents_) {
+        int& n = a.onFoot ? walkers : cars;
+        if (n < (a.onFoot ? pedestrianCount_ : vehicleCount_)) { ++n; keep.push_back(std::move(a)); }
     }
-
-    for (int i = 0; i < pedestrianCount_; ++i) {
-        Agent a;
-        a.onFoot = true;
-        const CitizenRole role = CitizenRole(rng_.range(0, int(CitizenRole::Count)));
-        a.templateIndex = firstPedestrianTemplate_ + int(role) * 3 + rng_.range(0, 3);
-        a.speed      = rng_.range(0.5f, 0.85f);
-        a.laneOffset = rng_.sign() * kPedestrianLane;
-        a.bobPhase   = rng_.range(0.0f, kTwoPi);
-        agents_.push_back(std::move(a));
-    }
+    while (cars++ < vehicleCount_) keep.push_back(makeVehicle());
+    while (walkers++ < pedestrianCount_) keep.push_back(makePedestrian());
+    agents_ = std::move(keep);
 }
 
 void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float dt) {

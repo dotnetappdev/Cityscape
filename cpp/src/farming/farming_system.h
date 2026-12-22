@@ -17,6 +17,7 @@
 #include <vector>
 
 namespace cityscape {
+struct SaveAccess;
 
 struct FarmTile {
     CropType crop = CropType::Fallow;
@@ -37,6 +38,7 @@ struct HarvestReport {
 };
 
 class FarmingSystem {
+    friend struct SaveAccess;
 public:
     // True where a crop is growing on this tile.
     bool isSown(Coord c) const;

@@ -5,6 +5,7 @@
 #include "render/color.h"
 
 namespace cityscape {
+struct SaveAccess;
 
 // What the sky is doing.
 //
@@ -30,6 +31,7 @@ struct WeatherState {
 };
 
 class WeatherSystem {
+    friend struct SaveAccess;
 public:
     explicit WeatherSystem(uint32_t seed = 1u) : rng_(seed) {}
 

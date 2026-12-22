@@ -252,9 +252,9 @@ void Hud::drawBar(Frame& f) {
     f.line(hx, hy + 5 + bend * 0.35f, hx + 6, hy + 5 - bend * 0.35f, 2, t.panel);
     { char s[8]; std::snprintf(s, sizeof s, "%.1f", double(1.0f + 4.0f * mood));
       f.text(hx + 19, hy - 7, 15, t.ink, s); f.text(hx + 19, hy + 10, 10.5f, t.dim, "of 5"); }
-    if (f.button(W - 36, y + 17, 30, 32, "", window_ == Window::Settings))
-        window_ = window_ == Window::Settings ? Window::None : Window::Settings;
-    for (float d : {-6.0f, 0.0f, 6.0f}) f.box(W - 28, y + 32 + d, 14, 2.4f, 1.2f, window_ == Window::Settings ? t.onAccent : t.ink);
+    if (f.button(W - 36, y + 17, 30, 32, "", window_ == Window::Menu))
+        window_ = window_ == Window::Menu ? Window::None : Window::Menu;
+    for (float d : {-6.0f, 0.0f, 6.0f}) f.box(W - 28, y + 32 + d, 14, 2.4f, 1.2f, window_ == Window::Menu ? t.onAccent : t.ink);
 
     // The toolbar.
     float x0, y0; int columns = int(kCategories.size());
@@ -535,9 +535,72 @@ void Hud::drawSettings(Frame& f) {
     };
     toggle(y + 134, "High contrast", "White on black, heavier outlines", settings_.highContrast);
     toggle(y + 188, "Colour-blind friendly", "Blue and orange, not green and red", settings_.colourSafe);
-    if (f.button(x + 22, y + h - 58, w - 44, 38, "Quit the game")) f.out.quit = true;
+    if (f.button(x + 22, y + h - 58, w - 44, 38, "Back")) window_ = Window::Menu;
     f.out.settingsChanged = before.textPercent != settings_.textPercent ||
         before.highContrast != settings_.highContrast || before.colourSafe != settings_.colourSafe;
+}
+
+void Hud::drawMenu(Frame& f) {
+    const Theme& t = f.t;
+    const float w = std::min(360.0f, f.W() - 16), h = 62 + 6 * 44 + 10, x = (f.W() - w) * 0.5f, y = std::max(6.0f, (f.barTop - h) * 0.5f);
+    f.surface(x, y, w, h, 14);
+    f.text(x + 22, y + 31, 21, t.ink, f.city.name);
+    f.close(x + w - 46, y + 15);
+    float cy = y + 60;
+    auto row = [&](const char* label, bool main = false) { const bool used = f.button(x + 22, cy, w - 44, 38, label, main, true, 15); cy += 44; return used; };
+    if (row("Back to the city", true)) window_ = Window::None;
+    if (row("Save  (Ctrl S)"))   { f.out.save = true; window_ = Window::None; }
+    if (row("Load a city"))      f.out.load = true;
+    if (row("Settings"))         window_ = Window::Settings;
+    if (row("Main menu"))        f.out.mainMenu = true;
+    if (row("Quit the game"))    f.out.quit = true;
+}
+
+// What to do first, ticked off as it is done. It goes away by itself.
+void Hud::drawGuide(Frame& f) {
+    if (guideHidden_ || window_ != Window::None || category_ != BuildCategory::Count) return;
+    const Theme& t = f.t;
+    int homes = 0, trade = 0;
+    bool road = false;
+    for (int z = 1; z < int(ZoneType::Count); ++z) {
+        const int n = f.sim.zoneTiles(ZoneType(z));
+        const ZoneType k = ZoneType(z);
+        if (k == ZoneType::ResidentialLow || k == ZoneType::ResidentialMedium || k == ZoneType::ResidentialHigh) homes += n;
+        if (k == ZoneType::CommercialLow || k == ZoneType::CommercialHigh || k == ZoneType::Industrial || k == ZoneType::Office) trade += n;
+    }
+    bool sewage = false, help = false;
+    for (const BuildingInstance& b : f.registry.buildings()) {
+        if (!b.def) continue;
+        sewage |= b.def->sewageCapacity > 0.01f;
+        help |= b.def->service == ServiceKind::Police || b.def->service == ServiceKind::Fire;
+    }
+    road = f.sim.roadTiles() > 5;
+    const struct { const char* what; const char* key; bool done; } steps[] = {
+        {"Draw a street", "2", road},
+        {"Build a coal power station beside it", "5", f.city.powerSupplied > 1.0f},
+        {"Build a water tower or river pump", "6", f.city.waterSupplied > 1.0f},
+        {"Add a septic works for the drains", "6", sewage},
+        {"Paint homes along the street", "1", homes > 3},
+        {"Paint shops and industry for jobs", "1", trade > 3},
+        {"Build a police post and a fire post", "7", help}};
+    int left = 0;
+    for (const auto& s : steps) left += !s.done;
+    if (left == 0) { guideHidden_ = true; return; }
+    const float w = 330, x = 14, y = 14, h = 50 + 7 * 26 + 10;
+    f.surface(x, y, w, h, 12);
+    f.text(x + 16, y + 24, 17, t.ink, "Getting started");
+    if (f.button(x + w - 40, y + 9, 28, 28, "X", false, true, 12)) guideHidden_ = true;
+    bool next = true;
+    for (size_t i = 0; i < std::size(steps); ++i) {
+        const float cy = y + 58 + float(i) * 26;
+        const auto& s = steps[i];
+        f.box(x + 16, cy - 8, 16, 16, 8, s.done ? t.good : t.track);
+        if (s.done) { f.line(x + 20, cy, x + 23, cy + 3.5f, 2, t.panel); f.line(x + 23, cy + 3.5f, x + 28.5f, cy - 3.5f, 2, t.panel); }
+        const bool now = !s.done && next;
+        if (!s.done) next = false;
+        f.text(x + 42, cy, 13.5f, s.done ? t.dim : t.ink, std::string(s.what) + (now ? "  (key " + std::string(s.key) + ")" : ""));
+        if (now) f.outline(x + 13, cy - 11, 22, 22, 11, 2, t.accent);
+    }
 }
 
 void Hud::drawAlerts(Frame& f) {
@@ -695,6 +758,13 @@ HudActions Hud::draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
     drawPins(f);
     drawBar(f);
     drawToolbox(f);
+    if (window_ == Window::Menu) drawMenu(f);
+    drawGuide(f);
+    if (!note_.empty() && now_ < noteUntil_) {
+        const float w = f.width(note_, 16) + 36;
+        f.surface((f.W() - w) * 0.5f, 14, w, 38, 10);
+        f.text(f.W() * 0.5f, 33, 16, f.t.ink, note_, TextAlign::Centre);
+    }
     if (window_ == Window::People) drawPeople(f);
     if (window_ == Window::Person) drawPerson(f);
     drawAlerts(f);

@@ -25,6 +25,8 @@ void Emergencies::initialise(const WorldGrid& grid, int32_t seed) {
     rng_.reseed(seed);
     incidents_.clear();
     responders_.clear();
+    nextId_ = 1;
+    for (int k = 0; k < int(Trouble::Count); ++k) answered_[k] = missed_[k] = 0;
 }
 
 Incident* Emergencies::find(int id) {
