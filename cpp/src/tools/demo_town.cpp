@@ -402,6 +402,20 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
             }
         }
     }
+    // A harbour, wherever a street comes nearest the water: the widest water it
+    // can find, so the ships have somewhere to come from.
+    if (const BuildingDef* def = buildingdb::get("dock")) {
+        Coord spot = Coord::invalid(); int turn = 0; float best = -1.0f;
+        for (int z = centre.z - radius - 14; z <= centre.z + radius + 14; ++z)
+            for (int x = centre.x - radius - 14; x <= centre.x + radius + 14; ++x)
+                for (int r = 0; r < 4; ++r) {
+                    if (registry.validate(*def, {x, z}, r) != PlacementResult::Ok || !frontsRoad(grid, *def, {x, z}, r)) continue;
+                    int wet = 0;
+                    for (int dz = -8; dz <= 8; dz += 2) for (int dx = -8; dx <= 8; dx += 2) wet += grid.inBounds(x + dx, z + dz) && grid.at(x + dx, z + dz).isWater();
+                    if (float(wet) > best) { best = float(wet); spot = {x, z}; turn = r; }
+                }
+        if (spot.valid() && registry.place(grid, *def, spot, turn, 3) >= 0) { ++report.buildings; std::printf("harbour  : dock at %d %d\n", spot.x, spot.z); }
+    }
     report.buildings += buildAirport(grid, roads, registry, centre, radius, bridges);
 
     // Somewhere to play, and the big things that need the room, before the

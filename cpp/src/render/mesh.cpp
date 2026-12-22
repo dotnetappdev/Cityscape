@@ -164,6 +164,14 @@ void MeshBuilder::addSmoothTriangle(const Vec3 (&p)[3], const Vec3 (&n)[3], cons
     }
 }
 
+void MeshBuilder::addCardTriangle(const Vec3 (&p)[3], const Vec3 (&n)[3], const Color (&c)[3], const Surface (&s)[3]) {
+    const uint32_t base = uint32_t(vertices_.size());
+    for (int i = 0; i < 3; ++i) {
+        vertices_.push_back({transformPoint(p[i]), current_.transformDirection(n[i]).normalised(), c[i].packed(), s[i]});
+        indices_.push_back(base + uint32_t(i));
+    }
+}
+
 void MeshBuilder::addGrid(const std::vector<Vec3>& p, const std::vector<Vec3>& n, const std::vector<Color>& c, int columns) {
     const uint32_t base = uint32_t(vertices_.size()), w = uint32_t(columns);
     for (size_t i = 0; i < p.size(); ++i)

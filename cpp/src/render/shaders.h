@@ -17,18 +17,28 @@ inline constexpr const char* kShadowDepthVS = R"GLSL(
 #version 330 core
 
 layout(location = 0) in vec3 aPosition;
+layout(location = 3) in vec4 aSurface;
 
 uniform mat4 uLightViewProjection;
 uniform mat4 uModel;
+out vec4 vSurface;
 
 void main() {
+    vSurface = aSurface;
     gl_Position = uLightViewProjection * uModel * vec4(aPosition, 1.0);
 }
 )GLSL";
 
 inline constexpr const char* kShadowDepthFS = R"GLSL(
 #version 330 core
-void main() {}
+in vec4 vSurface;
+void main() {
+    // Leaves throw a ragged shadow, not a square one.
+    int material = int(vSurface.w * 255.0 + 0.5);
+    vec2 p = vSurface.yz * 2.0 - 1.0;
+    if (material == 14 && (length(p) > 0.9 || fract(p.x * 2.3 + p.y * 1.1) < 0.3)) discard;
+    if (material == 15 && abs(p.y) > (1.0 - p.x) * 0.5) discard;
+}
 )GLSL";
 
 inline constexpr const char* kVertexColorLitVS = R"GLSL(
@@ -380,6 +390,49 @@ void main() {
     // linear: decoding them as well darkened the whole scene twice over.
     int  material = int(vSurface.w * 255.0 + 0.5);
     vec3 albedo = surfaceTexture(material, toLinear(vColor.rgb), vWorldPos, n, roughness);
+    if (material == 14 || material == 15) {
+        // A spray of leaves, or a bough of needles, cut out of a flat card.
+        // The card's own coordinates ride in the metal and specular bytes.
+        vec2 p = vSurface.yz * 2.0 - 1.0;
+        metalness = 0.0;
+        specular = 0.12;
+        float blur = max(fwidth(p.x), fwidth(p.y));
+        float shade = 1.0;
+        if (material == 14) {
+            if (blur > 0.16) {
+                if (length(p) > 0.86) discard;
+            } else {
+                vec2 g = p * 3.3, cell = floor(g);
+                float best = 0.0;
+                for (int y = -1; y <= 1; ++y)
+                    for (int x = -1; x <= 1; ++x) {
+                        vec2 c = cell + vec2(x, y);
+                        vec2 h = fract(sin(vec2(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)))) * 43758.5);
+                        vec2 centre = c + 0.2 + 0.6 * h;
+                        if (length(centre) > 3.0) continue;
+                        // Leaves point away from the twig, more or less.
+                        vec2 dir = normalize(centre + (h.yx - 0.5) * 1.6 + 0.001);
+                        vec2 d = g - centre;
+                        float along = dot(d, dir), across = dot(d, vec2(-dir.y, dir.x));
+                        float w = 0.36 * (1.0 - along * along * 1.7) * (1.0 - along * 0.35);
+                        float inside = w - abs(across);
+                        if (abs(along) < 0.72 && inside > 0.0) {
+                            float order = 0.2 + h.x;
+                            if (order > best) { best = order; shade = 0.78 + 0.38 * h.y + 0.16 * along - (abs(across) < 0.03 ? 0.12 : 0.0); }
+                        }
+                    }
+                if (best == 0.0) discard;
+            }
+        } else {
+            float u = vSurface.y, across = abs(p.y);
+            float edge = (1.0 - u) * (0.35 + 0.65 * smoothstep(0.0, 0.16, u));
+            if (blur < 0.16) edge *= 0.66 + 0.34 * abs(fract(u * 15.0 - across * 3.2) * 2.0 - 1.0);
+            if (across > edge) discard;
+            shade = 0.72 + 0.5 * u + (across < 0.05 ? -0.15 : 0.0);
+        }
+        albedo *= shade;
+        roughness = 0.9;
+    }
     if (material == 10) {
         // Break the outline up: thin foliage at the edge lets the sky through.
         vec2 q = (abs(n.x) > abs(n.z) ? vWorldPos.zy : vWorldPos.xy) + vWorldPos.y * 0.3;

@@ -28,6 +28,10 @@ void buildTree(MeshBuilder& mb, TreeKind kind, int32_t seed, float season01 = 0.
 // Canopy colour for the time of year.
 Color seasonalLeaf(float season01, Rng& rng);
 
+// A mass of leaves: a dark heart with sprays of foliage all over it. `twoSided`
+// where the mesh is drawn with back faces culled, as buildings are.
+void foliage(MeshBuilder& mb, const Vec3& centre, const Vec3& radii, const Color& leaf, Rng& rng, int sprays, bool twoSided = false);
+
 void buildBush(MeshBuilder& mb, int32_t seed);
 void buildRock(MeshBuilder& mb, int32_t seed, float scale = 1.0f);
 void buildFlowerPatch(MeshBuilder& mb, int32_t seed);

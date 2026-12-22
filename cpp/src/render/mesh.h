@@ -34,7 +34,7 @@ struct Surface {
 namespace surfaces {
 // Must match the material switch in kVertexColorLitFS.
 enum Material : uint8_t { Plain = 0, MasonryTex, BrickTex, TileTex, GlassTex,
-                          AsphaltTex, GroundTex, PlasterTex, FeltTex, LampTex, LeafTex, PaveTex, RoadPaintTex, OldConcreteTex };
+                          AsphaltTex, GroundTex, PlasterTex, FeltTex, LampTex, LeafTex, PaveTex, RoadPaintTex, OldConcreteTex, LeafCardTex, NeedleCardTex };
 // The materials a city is actually made of.
 inline constexpr Surface Matt     {245,   0,  28, Plain};   // render, plaster, soil
 inline constexpr Surface Stone    {225,   0,  38, MasonryTex};   // masonry, concrete
@@ -148,6 +148,8 @@ public:
     // break into facets. World space only: normals are not transformed.
     void addSmoothTriangle(const Vec3 (&p)[3], const Vec3 (&n)[3], const Color (&c)[3]);
 
+    // A triangle whose corners each carry their own surface: cut-out leaves.
+    void addCardTriangle(const Vec3 (&p)[3], const Vec3 (&n)[3], const Color (&c)[3], const Surface (&s)[3]);
     // A smooth sheet of shared points, `columns` to a row, front face to the
     // side that rows x columns turn towards.
     void addGrid(const std::vector<Vec3>& p, const std::vector<Vec3>& n, const std::vector<Color>& c, int columns);

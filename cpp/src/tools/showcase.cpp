@@ -1,4 +1,5 @@
 #include "tools/showcase.h"
+#include "agents/boats.h"
 #include "mesh/citizen_mesh.h"
 #include "mesh/vehicle_mesh.h"
 #include "mesh/nature.h"
@@ -167,6 +168,16 @@ bool build(const std::string& name, MeshBuilder& mb, float& widthOut, float& dep
             mb.popMatrix();
         }
         widthOut = 2.3f; depthOut = 1.0f;
+        return true;
+    }
+    if (name == "boats") {
+        float x = 0.5f;
+        for (int k = 0; k < int(BoatKind::Count); ++k) {
+            x += boatmesh::length(BoatKind(k)) * 0.3f + 0.3f;
+            mb.pushMatrix(); mb.translate({x, 0.0f, 2.0f}); mb.rotateY(-42.0f); boatmesh::build(mb, BoatKind(k), 900 + k * 37); mb.popMatrix();
+            x += boatmesh::length(BoatKind(k)) * 0.5f;
+        }
+        widthOut = x + 1.0f; depthOut = 4.0f;
         return true;
     }
     if (name == "trees") {

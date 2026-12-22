@@ -1,6 +1,7 @@
 #include "mesh/building_mesh.h"
 #include "mesh/citizen_mesh.h"
 #include "mesh/landmarks.h"
+#include "mesh/nature.h"
 #include "mesh/venues.h"
 
 #include <algorithm>
@@ -289,7 +290,7 @@ void garden(MeshBuilder& mb, const Vec3& foot, float doorX, Rng& rng) {
         const Vec3 t{foot.x * 0.4f * rng.sign(), 0.0f, -foot.z * 0.4f};
         mb.addCylinder(t, 0.03f, 0.025f, 0.35f, 6, palette::hex("5A4632"), false);
         mb.pushSurface(surfaces::Foliage);
-        mb.pushSurface(surfaces::Leaves); mb.addFacetedSphere(t + Vec3{0.0f, 0.5f, 0.0f}, {0.24f, 0.28f, 0.24f}, 5, 8, hedge, 0.12f, &rng); mb.popSurface();
+        nature::foliage(mb, t + Vec3{0.0f, 0.5f, 0.0f}, {0.27f, 0.3f, 0.27f}, hedge, rng, 13, true);
         mb.popSurface();
     }
 }
@@ -1272,9 +1273,7 @@ void university(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     for (float x : {-1.0f, 1.0f}) for (float z : {-1.0f, 1.0f}) {
         const Vec3 p{x * (w * 0.5f - t * 1.6f), 0.0f, t * 0.35f + z * (d * 0.5f - t * 1.9f)};
         mb.addCylinder(p, 0.05f, 0.04f, 0.5f, 6, palette::TrunkBrown, false);
-        mb.pushSurface(surfaces::Leaves);
-        mb.addFacetedSphere(p + Vec3{0.0f, 0.72f, 0.0f}, {0.34f, 0.38f, 0.34f}, 5, 9, palette::LeafSummer, 0.1f, &rng);
-        mb.popSurface();
+        nature::foliage(mb, p + Vec3{0.0f, 0.72f, 0.0f}, {0.36f, 0.4f, 0.36f}, palette::LeafSummer, rng, 14, true);
     }
 }
 
@@ -1430,8 +1429,7 @@ void park(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
         const Color leaf = palette::jitter(palette::LeafSummer, rng, 0.08f);
 
         mb.addCylinder(p, 0.08f * s, 0.06f * s, 0.9f * s, 5, palette::TrunkBrown, false);
-        mb.pushSurface(surfaces::Leaves); mb.addFacetedSphere(p + Vec3{0.0f, 1.15f * s, 0.0f}, Vec3{0.55f * s}, 3, 6,
-                            leaf, 0.04f, &rng); mb.popSurface();
+        nature::foliage(mb, p + Vec3{0.0f, 1.15f * s, 0.0f}, Vec3{0.58f * s}, leaf, rng, 16, true);
     }
 
     for (int i = 0; i < 2; ++i) {

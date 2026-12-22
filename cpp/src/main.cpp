@@ -19,6 +19,7 @@
 #include "ui/ui_renderer.h"
 #include "ui/hud.h"
 #include "ui/main_menu.h"
+#include "agents/boats.h"
 #include "agents/movers.h"
 #include "save/save_game.h"
 #include "sim/city_state.h"
@@ -306,6 +307,7 @@ int main(int argc, char** argv) {
         gl::Clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
         groundShader.bind();
         applyLighting(groundShader, showcaseLight, showcaseCamera);
+        if (showcaseName == "trees") gl::Disable(gl::CULL_FACE);
         mesh.draw();
         platform->present();
 
@@ -342,7 +344,9 @@ int main(int argc, char** argv) {
     }
 
     AgentManager agents;
+    Boats boats;
     Movers movers;
+    boats.initialise(terrainSettings.seed ^ 0x0A7B);
     movers.initialise(terrainSettings.seed ^ 0x3F1D);
     agents.initialise(*grid, roads, terrainSettings.seed ^ 0x4A9E);
     agents.setShops(registry);
@@ -650,10 +654,12 @@ int main(int argc, char** argv) {
         agents.follow(*grid, roads, trafficPlan());
         agents.setHomes(registry);
         movers.follow(*grid, roads, registry);
+        boats.follow(*grid, registry);
         float slide = 0.0f; int overlaps = 0, stuck = 0, frames = 0;
         for (float t = 0.0f; t < settleSeconds; t += 0.05f) {
             sim.update(*grid, roads, registry, city, 0.05f, 1.0f);
             movers.update(*grid, roads, registry, sim.emergencies(), 0.05f);
+            boats.update(*grid, 0.05f, 0.5f);
             agents.setViewer(camera.eye());
             agents.update(*grid, roads, 0.05f);
             if (int(t) != int(t + 0.05f)) agents.traffic().report(roads);
@@ -669,6 +675,10 @@ int main(int argc, char** argv) {
             for (int k = 0; k < agents.personCount(); ++k) near += agents.person(k).valid && (agents.person(k).at - p.at).length() < 1.6f;
             if (near > most) { most = near; busiest = p.at; }
         }
+        static const char* kBoats[] = {"rowing", "sailing", "narrowboat", "motorboat", "trawler", "ferry", "container"};
+        std::printf("transport: %d boats, %d aground:", boats.count(), boats.aground(*grid));
+        for (const Boats::Sighting& b : boats.sightings()) std::printf(" %s %.0f,%.0f", kBoats[int(b.kind)], double(b.at.x), double(b.at.z));
+        std::printf("\n");
         std::printf("transport: busiest pavement %.1f %.1f, %d people\n", double(busiest.x), double(busiest.z), most);
         registry.refresh(*grid);
         std::printf("transport: %d trains, %d stations, %d runways, %d helicopters\n", movers.trains().count(), movers.trains().stations(), movers.runways(), movers.helicopters());
@@ -695,6 +705,8 @@ int main(int argc, char** argv) {
         terrainView.build(*grid);
         agents.initialise(*grid, roads, grid->seed() ^ 0x4A9E);
         agents.follow(*grid, roads, trafficPlan());
+        boats.initialise(grid->seed() ^ 0x0A7B);
+        boats.follow(*grid, registry);
         movers.initialise(grid->seed() ^ 0x3F1D);
         movers.follow(*grid, roads, registry);
         placement.setTool(nullptr);
@@ -857,6 +869,7 @@ int main(int argc, char** argv) {
                 agents.follow(*grid, roads, trafficPlan());
                 agents.setHomes(registry);
                 movers.follow(*grid, roads, registry);
+                boats.follow(*grid, registry);
             }
             // Long steps are taken in short ones, or fast forward has cars
             // jumping through each other.
@@ -864,6 +877,7 @@ int main(int argc, char** argv) {
             const int pieces = std::max(1, int(std::ceil(span / 0.05f)));
             for (int i = 0; i < pieces; ++i) {
                 movers.update(*grid, roads, registry, sim.emergencies(), span / float(pieces));
+                boats.update(*grid, span / float(pieces), std::min(1.0f, weather.state().wind.length() * 0.8f));
                 agents.setViewer(camera.eye());
                 agents.update(*grid, roads, span / float(pieces));
             }
@@ -940,8 +954,9 @@ int main(int argc, char** argv) {
             if (layers & 0x01) terrainView.drawGround();
             if (layers & 0x02) roads.draw();
             if (layers & 0x04) { registry.draw(); sim.farms().draw(); }
-            if (layers & 0x20) { agents.draw(); movers.draw(); }
-            if (layers & 0x08) terrainView.drawScenery();
+            if (layers & 0x20) { agents.draw(); movers.draw(); boats.draw(); }
+            // Leaves are flat cards, seen from both sides.
+            if (layers & 0x08) { gl::Disable(gl::CULL_FACE); terrainView.drawScenery(); gl::Enable(gl::CULL_FACE); }
         };
 
         // --- shadow pass ---
@@ -1105,6 +1120,7 @@ int main(int argc, char** argv) {
                 }
             }
             movers.lights(particles, 1.0f - lit.sky.day);
+            boats.effects(particles, 1.0f - lit.sky.day);
             if (!particles.empty()) {
                 gl::Enable(gl::BLEND);
                 gl::BlendFunc(gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
