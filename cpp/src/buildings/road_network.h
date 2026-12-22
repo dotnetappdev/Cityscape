@@ -54,6 +54,13 @@ public:
     // Traffic circulates round these instead of stopping at lights, so the
     // agents need to know as well as the mesh builder.
     bool isRoundabout(Coord c) const;
+    // What the player has asked for at a junction, if anything.
+    enum class Junction : uint8_t { Automatic = 0, Lights, Roundabout, GiveWay };
+    struct Control { Junction kind = Junction::Automatic; int favour = 0, length = 0; };    // favour: 1 east-west, 2 north-south. length: 1 quick, 2 long
+    Control controlAt(Coord c) const { const uint8_t v = inBounds(c) && !control_.empty() ? control_[size_t(index(c))] : uint8_t(0); return {Junction(v & 3u), (v >> 2) & 3, (v >> 4) & 3}; }
+    void setControl(Coord c, const Control& to);
+    int  waysAt(Coord c) const { const uint8_t m = maskAt(c); return int(m & 1u) + int((m >> 1) & 1u) + int((m >> 2) & 1u) + int((m >> 3) & 1u); }
+    bool isJunction(Coord c) const { return isDrivable(c) && waysAt(c) >= 3; }
     // A crossroads with lights on it.
     bool isSignalised(Coord c) const;
     bool  isDrivable(Coord c) const;
@@ -176,7 +183,7 @@ private:
     float deckYAt(Coord c, float x, float z) const;
     void  addDrapedPrism(float x0, float z0, float x1, float z1, float lo, float hi,
                          const Color& col);
-    std::vector<uint8_t>   cycle_;
+    std::vector<uint8_t>   cycle_, control_;
     std::vector<uint8_t>   mask_;
     std::vector<float>     wear_;      // 0-1, rises with traffic, drives the worn look
     std::vector<float>     traffic_;   // smoothed volume per tile, for the overlay

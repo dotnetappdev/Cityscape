@@ -76,6 +76,7 @@ You may need the usual SDL2 build dependencies (`libx11-dev`, `libxext-dev`,
 | `B` | Bulldoze |
 | `N` | Districts: paint part of the city and give it its own rules and tax |
 | `L` | Bus lines: draw your own, stop by stop |
+| `X` | Natural disasters: start one, choose how often they happen, rebuild afterwards |
 | `P` | Photo mode: time of day, sky, lens and soft focus |
 | Click a person, car or bike | Meet them, or ride along with them |
 | `V` | Layers: pipes, sewers and cables under the streets, and maps of each service |
@@ -104,6 +105,12 @@ seconds at normal speed. The speeds are pause, 1x, 3x and 10x.
   a neighbourhood watch, a height limit or an energy scheme, and their own tax.
 - **Bus lines** (`L`). Pick Draw a new line and click streets in turn. Click the
   first stop again to finish.
+- **Junctions.** Click one with no tool in hand to make it traffic lights, a
+  roundabout or a give way, and to change how long the lights stay green.
+- **Disasters** (`X`): tornado, earthquake, flood, meteor, lightning and wildfire.
+  A storm shelter gives more warning and keeps people safer. One button rebuilds
+  what was lost at half price. Set them to Never if you would rather not.
+- **Mods.** Add your own buildings with a text file. See [mods/README.md](mods/README.md).
 - **Move a building** is in the Bulldoze toolbox. It costs a tenth of the price.
 - **People** have a home, a family and usually a job. They get hungry, tired,
   bored and lonely, and decide where to go next from that, the time, the weather,
@@ -147,6 +154,7 @@ Useful while developing, and for reproducing a particular view.
 | `--layer N` | Open a layer: 1 water, 2 sewers, 3 power, 4 to 12 the maps |
 | `--settle S` | Let the streets run for S seconds before a screenshot |
 | `--incident NAME` | Set off a `fire`, `crime` or `medical` call |
+| `--disaster NAME`, `--disaster-time S` | Begin with a `tornado`, `earthquake`, `flood`, `meteor`, `lightning` or `wildfire`, S seconds in |
 | `--shot PATH` | Write a PNG and exit |
 | `--film PATH`, `--film-seconds N` | Record raw video (`PATH.rgb`) and sound (`PATH.f32`) for ffmpeg |
 | `--film-shot T X Z DIST PITCH YAW HEIGHT` | A camera position at time T. Repeat to move between them |

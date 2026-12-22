@@ -64,5 +64,6 @@ jobs:
           path: |
             build/bin/**/cityscape*
             build/bin/cityscape*
+            build/bin/**/mods/**
             build/**/SDL2*.dll
             town-*.png

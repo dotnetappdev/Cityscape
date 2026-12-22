@@ -74,12 +74,16 @@ Vec3 Traffic::lanePoint(const RoadNetwork& roads, const std::vector<Coord>& path
     return p + (q - p) * t;
 }
 
-Traffic::Light Traffic::lightAt(Coord c, bool northSouth, float clock) {
-    float t = std::fmod(clock + float((c.x * 7 + c.z * 13) % 13), 13.0f);
-    if (!northSouth) t = std::fmod(t + 6.5f, 13.0f);
-    if (t < 4.7f)  return Light::Green;
-    if (t < 5.6f)  return Light::Amber;
-    if (t > 12.3f) return Light::RedAmber;
+Traffic::Light Traffic::lightAt(const RoadNetwork& roads, Coord c, bool northSouth, float clock) {
+    const RoadNetwork::Control plan = roads.controlAt(c);
+    const float round = plan.length == 1 ? 9.0f : plan.length == 2 ? 20.0f : 13.0f, share = plan.favour == 1 ? 0.33f : plan.favour == 2 ? 0.67f : 0.5f;
+    float t = std::fmod(clock + float((c.x * 7 + c.z * 13) % 13), round);
+    // One way first, then the other, with everybody stopped in between.
+    const float mine = round * (northSouth ? share : 1.0f - share);
+    if (!northSouth) t = std::fmod(t + round * (1.0f - share), round);
+    if (t < mine - 1.8f)   return Light::Green;
+    if (t < mine - 0.9f)   return Light::Amber;
+    if (t > round - 0.7f)  return Light::RedAmber;
     return Light::Red;
 }
 
@@ -287,7 +291,7 @@ float Traffic::room(const RoadNetwork& roads, size_t self) const {
         if ((junction || roads.rails().has(c)) && k > first && before) {
             bool hold = false, patient = true;
             if (roads.isSignalised(c)) {
-                const Light l = lightAt(c, std::fabs(in.z) > 0.5f, clock_);
+                const Light l = lightAt(roads, c, std::fabs(in.z) > 0.5f, clock_);
                 const float stop = me.speed * me.speed / (2.0f * kBrake);
                 hold = l == Light::Red || l == Light::RedAmber || (l == Light::Amber && line - front > stop);
                 patient = !hold;                               // a red light is a red light
@@ -447,7 +451,7 @@ void Traffic::eachLamp(const RoadNetwork& roads, const std::function<void(const 
         for (int d = 0; d < 4; ++d) {
             Vec3 at; float facing;
             if (!roads.signalAt(c, d, at, facing)) continue;
-            const Light l = lightAt(c, d >= 2, clock_);
+            const Light l = lightAt(roads, c, d >= 2, clock_);
             if (l == Light::Red || l == Light::RedAmber) emit(at, facing, 0);
             if (l == Light::Amber || l == Light::RedAmber) emit(at, facing, 1);
             if (l == Light::Green) emit(at, facing, 2);

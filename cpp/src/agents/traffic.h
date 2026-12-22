@@ -67,7 +67,7 @@ public:
     static Vec3 lanePoint(const RoadNetwork& roads, const std::vector<Coord>& path, float s, float lane = 0.17f);
 
     enum class Light { Red, RedAmber, Green, Amber };
-    static Light lightAt(Coord junction, bool northSouth, float clock);
+    static Light lightAt(const RoadNetwork& roads, Coord junction, bool northSouth, float clock);
 
 private:
     struct Car {

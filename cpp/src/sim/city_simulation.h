@@ -80,6 +80,7 @@ public:
     float foodStored()    const { return foodStored_; }
     float foodPerDay()    const { return foodPerDay_; }
 
+    void announce(const CityState& city, const std::string& title, const std::string& detail, int severity, const Vec3& at) { post(city, title, detail, severity); alerts_.back().hasPlace = true; alerts_.back().place = at; }
     const std::vector<CityAlert>& alerts() const { return alerts_; }
     void clearAlerts() { alerts_.clear(); }
 

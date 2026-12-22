@@ -29,6 +29,7 @@ struct SoundScene {
     float train = 0, trainPan = 0;
     float racing = 0, racingPan = 0;
     float rocket = 0, rocketPan = 0;
+    float alarm = 0, rumble = 0;                    // air raid siren, and the ground or the wind
     float fair = 0, fairPan = 0, fairRush = 0;     // organ, and wheels on rails
     float works = 0;                    // factories and building sites
     float concert = 0, concertPan = 0;

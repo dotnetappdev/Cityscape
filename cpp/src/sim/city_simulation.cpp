@@ -62,6 +62,8 @@ void CitySimulation::update(WorldGrid& grid, RoadNetwork& roads, BuildingRegistr
     };
     emergencies_.update(grid, roads, buildings, fields_, city, days);
 
+    city.disasters.update(clock, realSeconds * std::min(speed, 3.0f), city.population, grid, roads, buildings, emergencies_);
+    if (!city.disasters.title.empty()) { post(city, city.disasters.title, city.disasters.detail, city.disasters.severity); alerts_.back().hasPlace = true; alerts_.back().place = city.disasters.kind == Calamity::Tornado && city.disasters.warned() ? city.disasters.from + city.disasters.heading * 14.0f : city.disasters.at; }
     city.space.update(clock, realSeconds * std::min(speed, 3.0f), buildings);
     if (city.space.news != SpaceProgram::News::None && city.space.centre >= 0) {
         const char* title = ""; std::string detail;

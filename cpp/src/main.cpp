@@ -28,6 +28,8 @@
 #include "agents/movers.h"
 #include "agents/rockets.h"
 #include "agents/rides.h"
+#include "agents/catastrophe.h"
+#include "buildings/mods.h"
 #include "agents/match_day.h"
 #include "agents/street_life.h"
 #include "save/save_game.h"
@@ -155,7 +157,8 @@ int main(int argc, char** argv) {
     int forcedLayer = 0;
     float forcedFlight = SpaceProgram::kIdle;
     std::string filmPath, filmFollow; float filmSeconds = 10.0f, filmSpeed = 1.0f; int filmRate = 24, filmRide = -1; bool forcedPhoto = false;
-    float rideClock = 0.0f;
+    bool disastersOften = false, disasterLook = false, disasterRebuild = false;
+    float rideClock = 0.0f, disasterTime = 0.0f; std::string forcedDisaster;
     std::vector<std::vector<float>> filmShots;      // seconds, x, z, distance, pitch, yaw, height
     bool scratchTest = false, startNew = false;
     float settleSeconds = 0.0f;      // let the streets run this long before the first frame
@@ -205,6 +208,11 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--film-follow") && i + 1 < argc) filmFollow = argv[++i];
         else if (!std::strcmp(a, "--film-ride") && i + 1 < argc) filmRide = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--ride-clock") && i + 1 < argc) rideClock = float(std::atof(argv[++i]));
+        else if (!std::strcmp(a, "--disaster") && i + 1 < argc) forcedDisaster = argv[++i];
+        else if (!std::strcmp(a, "--disaster-rebuild")) disasterRebuild = true;
+        else if (!std::strcmp(a, "--disasters-often")) disastersOften = true;
+        else if (!std::strcmp(a, "--disaster-look")) disasterLook = true;
+        else if (!std::strcmp(a, "--disaster-time") && i + 1 < argc) disasterTime = float(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--photo")) forcedPhoto = true;
         else if (!std::strcmp(a, "--film-shot") && i + 7 < argc) { std::vector<float> v; for (int k = 0; k < 7; ++k) v.push_back(float(std::atof(argv[++i]))); filmShots.push_back(std::move(v)); }
         else if (!std::strcmp(a, "--flight") && i + 1 < argc) forcedFlight = float(std::atof(argv[++i]));
@@ -241,6 +249,14 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--layers") && i + 1 < argc) layers = int(std::strtol(argv[++i], nullptr, 0));
         else if (!std::strcmp(a, "--no-vsync"))   cfg.vsync = false;
         else if (!std::strcmp(a, "--fullscreen")) cfg.fullscreen = true;
+    }
+    {
+        // Mods beside the game, in the folder it was started from, and with the saves.
+        std::error_code ec; const std::filesystem::path beside = std::filesystem::path(argc > 0 ? argv[0] : "").parent_path() / "mods", here = "mods", saves = std::filesystem::u8path(savegame::folder()).parent_path() / "mods";
+        std::vector<std::string> folders; std::vector<std::filesystem::path> seen;
+        for (const std::filesystem::path& p : {beside, here, saves}) { if (!std::filesystem::is_directory(p, ec)) continue; const auto full = std::filesystem::canonical(p, ec); if (ec || std::find(seen.begin(), seen.end(), full) != seen.end()) continue; seen.push_back(full); folders.push_back(p.u8string()); if (folders.size() == 1 && p == beside && std::filesystem::is_directory(here, ec)) break; }
+        if (std::filesystem::is_directory(saves, ec) && std::find(folders.begin(), folders.end(), saves.u8string()) == folders.end()) folders.push_back(saves.u8string());
+        mods::setFolders(std::move(folders));
     }
 
     // The title screen has a finished town living its life behind it.
@@ -382,6 +398,7 @@ int main(int argc, char** argv) {
     street.initialise(*grid, terrainSettings.seed ^ 0x51B3);
     Rides rides;
     MatchDay matchDay;
+    Catastrophe catastrophe;
     farms.initialise(terrainSettings.seed ^ 0x77);
     movers.initialise(terrainSettings.seed ^ 0x3F1D);
     agents.initialise(*grid, roads, terrainSettings.seed ^ 0x4A9E);
@@ -394,6 +411,7 @@ int main(int argc, char** argv) {
     }
 
     CityState city;
+    if (disastersOften) city.disasters.often = 2;
     if (demoTown) demo::planTown(*grid, roads, report.startingSite, city.districts, city.lines);
     city.name = "Rivermouth";
 
@@ -700,7 +718,7 @@ int main(int argc, char** argv) {
             movers.update(*grid, roads, registry, sim.emergencies(), 0.05f);
             boats.update(*grid, 0.05f, 0.5f);
             agents.setViewer(camera.eye());
-            agents.setDay(city.hour, weather.state().precipitation > 0.25f);
+            agents.setDay(city.hour, weather.state().precipitation > 0.25f, city.disasters.active() && city.disasters.kind != Calamity::Wildfire);
             agents.update(*grid, roads, 0.05f);
             street.update(roads, agents.traffic().clock(), camera.eye(), 0.05f);
             if (int(t) != int(t + 0.05f)) agents.traffic().report(roads);
@@ -801,6 +819,8 @@ int main(int argc, char** argv) {
         // apart from the time stamp, or something was left out.
         std::string why;
         const std::string a = saveTest + ".a", b = saveTest + ".b";
+        if (!forcedDisaster.empty()) { city.disasters.begin(Calamity::Tornado, *grid, registry, true); for (float t = 0; t < 52.0f; t += 0.05f) sim.update(*grid, roads, registry, city, 0.05f, 1.0f); for (int z = 0, k = 0; z < grid->depth(); ++z) for (int x = 0; x < grid->width(); ++x) if (roads.isJunction({x, z})) roads.setControl({x, z}, {RoadNetwork::Junction(k % 4), k % 3, (k / 3) % 3}), ++k; }
+        const size_t lostBefore = city.disasters.lost.size(), tornBefore = city.disasters.torn.size(); int marked = 0; for (int z = 0; z < grid->depth(); ++z) for (int x = 0; x < grid->width(); ++x) marked += int(roads.controlAt({x, z}).kind);
         const int people = city.population, live = registry.liveCount();
         const int64_t money = city.funds;
         if (!savegame::write(a, parts(), false, why) || !openLoaded(a) || !savegame::write(b, parts(), false, why)) {
@@ -809,6 +829,8 @@ int main(int argc, char** argv) {
         }
         std::printf("save test: people %d/%d, buildings %d/%d, money %lld/%lld\n", people, city.population, live,
                     registry.liveCount(), (long long)money, (long long)city.funds);
+        int still = 0; for (int z = 0; z < grid->depth(); ++z) for (int x = 0; x < grid->width(); ++x) still += int(roads.controlAt({x, z}).kind);
+        std::printf("save test: to rebuild %zu/%zu, roads %zu/%zu, junctions %d/%d\n", lostBefore, city.disasters.lost.size(), tornBefore, city.disasters.torn.size(), marked, still);
         for (int i = 0; i < 48 * 4; ++i) sim.update(*grid, roads, registry, city, CitySimulation::kSecondsPerDay * 0.25f, 1.0f);
         std::printf("save test: two days on, people %d, buildings %d, money %lld\n", city.population, registry.liveCount(), (long long)city.funds);
         return 0;
@@ -820,7 +842,7 @@ int main(int argc, char** argv) {
     InputState input;
     double previous = platform->now();
     float gameSpeed = 1.0f;
-    bool wantPhoto = false;
+    bool wantPhoto = false, sayDisaster = false;
     std::function<void(int)> meet;
 
     hud.setLayer(CityLayer(std::clamp(forcedLayer, 0, int(CityLayer::Count) - 1)));
@@ -839,6 +861,16 @@ int main(int argc, char** argv) {
     if (filmFollow == "person") for (int i = 0; i < agents.personCount(); ++i) if (agents.person(i).valid) { follow.kind = Follow::Person; follow.id = agents.person(i).seed; break; }
     if (follow.kind != Follow::None) camera.setDistance(follow.kind == Follow::Bike || follow.kind == Follow::Person ? 3.0f : 5.0f);
     rides.skip(rideClock);
+    if (!forcedDisaster.empty()) {
+        static const char* kNames[] = {"tornado", "earthquake", "flood", "meteor", "lightning", "wildfire"};
+        for (int k = 0; k < kCalamities; ++k) if (forcedDisaster == kNames[k]) {
+            for (int tries = 0; tries < 9 && !city.disasters.active(); ++tries) city.disasters.begin(Calamity(k), *grid, registry, true);
+            for (float t = 0; t < disasterTime; t += 0.05f) sim.update(*grid, roads, registry, city, 0.05f, 1.0f);
+            const Disasters& d = city.disasters; std::printf("disaster : %s at %.0f %.0f, t %.1f, %d lost, %d damaged, %d hurt, %zu roads, surge %.2f, %zu low tiles, %zu bolts, %zu blazes\n", kNames[k], double(d.at.x), double(d.at.z), double(d.t), d.destroyed, d.damaged, d.hurt, d.torn.size(), double(d.surge), d.low.size(), d.bolts.size(), d.blazes.size());
+            if (disasterRebuild) { const int64_t had = city.funds; const int cost = city.disasters.rebuildCost(), back = city.disasters.rebuild(*grid, roads, registry, city.funds); std::printf("rebuilt  : %d stand again, cost %d, paid %lld, %zu buildings and %zu roads left\n", back, cost, (long long)(had - city.funds), city.disasters.lost.size(), city.disasters.torn.size()); }
+            city.disasters.landChanged = true; if (disasterLook) camera.setFocus(d.at);
+        }
+    }
     if (filmRide >= 0) for (const BuildingInstance& b : registry.buildings()) if (Funfair::holds(b) && (rideKind < 0)) { rideKind = filmRide; rideAt = b.id; }
     std::FILE *filmPictures = nullptr, *filmSound = nullptr;
     std::vector<uint8_t> filmFrame; std::vector<float> filmAudio; int filmed = 0; double filmHeard = 0.0;
@@ -851,6 +883,7 @@ int main(int argc, char** argv) {
         const float dt = filmPictures ? 1.0f / float(filmRate) : float(current - previous);
         previous = current;
 
+        if (sayDisaster) { sayDisaster = false; sim.announce(city, city.disasters.title, city.disasters.detail, city.disasters.severity, city.disasters.at); }
         sim.setWeatherLight(0.35f + 0.65f * weather.sunFactor());
         sim.update(*grid, roads, registry, city, std::min(dt, 0.1f), inMenu && cityBehind ? 0.0f : gameSpeed);
 
@@ -983,7 +1016,7 @@ int main(int argc, char** argv) {
             }
             // Long steps are taken in short ones, or fast forward has cars
             // jumping through each other.
-            agents.setDay(city.hour, weather.state().precipitation > 0.25f);
+            agents.setDay(city.hour, weather.state().precipitation > 0.25f, city.disasters.active() && city.disasters.kind != Calamity::Wildfire);
             const float span = std::min(dt, 0.1f) * std::min(gameSpeed, 3.0f);
             const int pieces = std::max(1, int(std::ceil(span / 0.05f)));
             for (int i = 0; i < pieces; ++i) {
@@ -1010,6 +1043,20 @@ int main(int argc, char** argv) {
             }
             (void)drawn;
         }
+        // --- when the earth moves ---
+        static double shapedAt = -10.0;
+        if (city.disasters.landChanged && (current - shapedAt > 1.4 || current < shapedAt || !city.disasters.active())) {
+            shapedAt = current; city.disasters.landChanged = false; registry.reseat(*grid); registry.refresh(*grid); roads.refresh(*grid); terrainView.markAllDirty(); terrainView.refresh(*grid); shopsAt = -1.0; }
+        {
+            static WeatherSystem before = weather; static bool stormy = false;
+            const Disasters& d = city.disasters; const bool want = d.active() && (d.kind == Calamity::Tornado || d.kind == Calamity::Lightning || d.kind == Calamity::Flood);
+            if (want && !stormy) before = weather;
+            if (want) weather.force(WeatherKind::Storm, d.kind == Calamity::Tornado ? 0.3f : d.kind == Calamity::Flood ? 0.5f : 0.9f);
+            else if (stormy) weather = before;
+            stormy = want;
+        }
+        const Vec3 steady = camera.focus();
+        if (const float quake = gameSpeed > 0.0f ? city.disasters.shake() : 0.0f; quake > 0.01f && rideKind < 0) { const float c = float(current) * 31.0f, k = quake * std::min(0.45f, camera.distance() * 0.007f); camera.setFocus(steady + Vec3{std::sin(c * 1.3f) * k, std::sin(c * 1.9f + 1.0f) * k * 0.7f, std::sin(c * 1.1f + 2.0f) * k}); }
         if (rideKind >= 0) {
             Vec3 at, way, up;
             if (Funfair::open(city.hour) && rides.seat(rideAt, rideKind, at, way, up)) { camera.setFocus({at.x, at.y, at.z}); camera.setDistance(16.0f); camera.ride(at, way, up); }
@@ -1027,6 +1074,7 @@ int main(int argc, char** argv) {
         rockets.update(registry, city.space, std::min(0.1f, dt));
         rides.update(registry, city.fair, city.hour, camera.eye(), std::min(0.1f, dt) * std::min(gameSpeed, 1.0f));
         matchDay.update(registry, city.matches, city.hour, camera.eye(), std::min(0.1f, dt) * std::min(gameSpeed, 1.0f));
+        catastrophe.update(city.disasters, *grid, camera.eye(), std::min(0.1f, dt) * std::min(gameSpeed, 1.0f));
         crowds.update(*grid, registry, city.music, city.hour, sky.precipitation > 0.25f, camera.eye(), float(std::min(0.1f, dt)) * std::min(gameSpeed, 1.0f));
         listener.hear(sound, camera, *grid, roads, registry, sim, city, agents, movers, boats, crowds, rockets, rides, matchDay, sky, Daylight::at(city.hour, city.season01).day, inMenu, gameSpeed > 0.0f,
                       float(hud.settings().soundPercent) / 100.0f, float(hud.settings().musicPercent) / 100.0f, float(dt));
@@ -1042,7 +1090,7 @@ int main(int argc, char** argv) {
         Lighting lit = light;
         lit.sky      = Daylight::at(city.hour, city.season01);
         lit.overcast = clampf(sky.cloud * 0.9f + sky.precipitation * 0.25f, 0.0f, 1.0f);
-        const Daylight& now = lit.sky;
+        const Daylight& now = lit.sky; const float flash = catastrophe.flash(city.disasters);
         const float through = weather.sunFactor() * now.strength;
         // A low sun is orange; the moon is a dim blue lamp from the other side.
         const Color low = palette::hex("FF9A4E") * 1.2f, moon = palette::hex("8FA8D8") * 0.16f;
@@ -1056,6 +1104,7 @@ int main(int argc, char** argv) {
         lit.skyColor    = lerp(palette::hex("5E79B0") * 0.115f, daySky, now.day);
         lit.groundColor = lerp(palette::hex("2A3040") * 0.06f, light.groundColor, now.day);
         lit.exposure    = lerpf(1.25f, light.exposure, now.day) + 0.45f * now.glow * now.day;
+        if (flash > 0.01f) { lit.skyColor = lit.skyColor + palette::hex("C8D6FF") * (1.3f * flash); lit.exposure *= 1.0f + 0.7f * flash; }
         lit.fogDensity  = light.fogDensity * 0.22f + weather.fogBoost() * 0.5f;
 
         // What is being looked at: the town, a map of it, or what is under it.
@@ -1094,7 +1143,7 @@ int main(int argc, char** argv) {
             if (layers & 0x01) terrainView.drawGround();
             if (layers & 0x02) roads.draw();
             if (layers & 0x04) { registry.draw(); sim.farms().draw(); }
-            if (layers & 0x20) { agents.draw(); movers.draw(); boats.draw(); crowds.draw(); farms.draw(); rockets.draw(); street.draw(); rides.draw(); matchDay.draw(); }
+            if (layers & 0x20) { agents.draw(); movers.draw(); boats.draw(); crowds.draw(); farms.draw(); rockets.draw(); street.draw(); rides.draw(); matchDay.draw(); catastrophe.draw(); }
             // Leaves are flat cards, seen from both sides.
             if (layers & 0x08) { gl::Disable(gl::CULL_FACE); terrainView.drawScenery(); gl::Enable(gl::CULL_FACE); }
         };
@@ -1190,6 +1239,7 @@ int main(int argc, char** argv) {
             waterShader.set("uWind", Vec2{sky.wind.x, sky.wind.z});
             sceneCopy.apply(waterShader);
             terrainView.drawWater();
+            if (catastrophe.flooding()) catastrophe.drawFlood();
             gl::DepthMask(gl::TRUE_);
             gl::Disable(gl::BLEND);
         }
@@ -1263,6 +1313,8 @@ int main(int argc, char** argv) {
             movers.lights(particles, 1.0f - lit.sky.day);
             boats.effects(particles, 1.0f - lit.sky.day);
             farms.effects(particles);
+            if (hud.window() == Hud::Window::Junction && !inMenu && !photo.on) { const Coord j = hud.junction().at; const float y = roads.surfaceY(j) + 0.12f; for (int i = 0; i < 40; ++i) { const float a = float(i) / 40.0f * kTwoPi + float(current) * 0.5f; particles.sprite({float(j.x) + 0.5f + std::cos(a) * 0.72f, y, float(j.z) + 0.5f + std::sin(a) * 0.72f}, 0.06f, Color{1.0f, 0.75f, 0.2f, 0.9f}, 0.6f, -1.0f); } }
+            catastrophe.effects(particles, city.disasters, *grid, 1.0f - lit.sky.day);
             rides.effects(particles, 1.0f - lit.sky.day);
             rockets.effects(particles, 1.0f - lit.sky.day);
             crowds.effects(particles, registry, city.music, 1.0f - lit.sky.day);
@@ -1282,6 +1334,7 @@ int main(int argc, char** argv) {
 
         // --- build tools ---
         if (!inMenu && !photo.on) {
+            if (input.pressed(Key::X) && !input.ctrl()) hud.openWindow(hud.window() == Hud::Window::Disasters ? Hud::Window::None : Hud::Window::Disasters);
             if (input.pressed(Key::N) && !input.ctrl()) hud.openWindow(hud.window() == Hud::Window::Districts ? Hud::Window::None : Hud::Window::Districts);
             if (input.pressed(Key::L) && !input.ctrl()) hud.openWindow(hud.window() == Hud::Window::Lines ? Hud::Window::None : Hud::Window::Lines);
             if (input.pressed(Key::V) && !input.ctrl()) hud.toggleLayers();
@@ -1366,6 +1419,8 @@ int main(int argc, char** argv) {
                 const picking::Hit hit = who >= 0 ? picking::Hit{} : picking::pickTerrain(camera, *grid, input.mouseX, input.mouseY, w, h);
                 const BuildingInstance* b = hit.valid ? registry.at(hit.tile) : nullptr;
                 if (b) hud.inspect(b->id);
+                else if (hit.valid && roads.isJunction(hit.tile) && who < 0) { hud.junction() = {hit.tile, roads.controlAt(hit.tile), roads.waysAt(hit.tile), false, 0.0f}; hud.openWindow(Hud::Window::Junction); }
+                else if (hud.window() == Hud::Window::Junction) hud.openWindow(Hud::Window::None);
                 else if (hud.window() == Hud::Window::Building) hud.openWindow(Hud::Window::None);
             }
 
@@ -1420,6 +1475,8 @@ int main(int argc, char** argv) {
             gl::Disable(gl::DEPTH_TEST); gl::Disable(gl::CULL_FACE); gl::BindVertexArray(skyVao); gl::DrawArrays(gl::TRIANGLES, 0, 3); gl::BindVertexArray(0); gl::Enable(gl::CULL_FACE); gl::Enable(gl::DEPTH_TEST);
         }
 
+        if (rideKind < 0) camera.setFocus(steady);
+
         // --- interface ---
         if (photo.on && !inMenu) {
             hud.setClock(current);
@@ -1463,6 +1520,8 @@ int main(int argc, char** argv) {
                 if (forcedUi == "budget")   hud.openWindow(Hud::Window::Budget);
                 if (forcedUi == "person") for (int i = 0; i < agents.personCount(); ++i) if (agents.person(i).valid) { meet(i); break; }
                 if (forcedUi == "match") for (const BuildingInstance& b : registry.buildings()) if (Matches::seats(b) > 200) { hud.inspect(b.id); break; }
+                if (forcedUi == "disasters") hud.openWindow(Hud::Window::Disasters);
+                if (forcedUi == "junction") { Coord best = Coord::invalid(); float near = 1e9f; for (int z = 0; z < grid->depth(); ++z) for (int x = 0; x < grid->width(); ++x) if (roads.isSignalised({x, z})) { const float d = std::hypot(float(x) - camera.focus().x, float(z) - camera.focus().z); if (d < near) { near = d; best = {x, z}; } } if (best.valid()) { hud.junction().at = best; hud.openWindow(Hud::Window::Junction); } }
                 if (forcedUi == "districts") hud.openWindow(Hud::Window::Districts);
                 if (forcedUi == "lines") hud.openWindow(Hud::Window::Lines);
                 if (forcedUi == "fair")
@@ -1514,6 +1573,7 @@ int main(int argc, char** argv) {
             }
             if (hud.window() == Hud::Window::Person)
                 for (int i = 0; i < agents.personCount(); ++i) { const AgentManager::Person p = agents.person(i); if (p.seed != hud.citizenSeed() || !p.mind) continue; std::string likes; for (const Mind::Memory& m : p.mind->memory) if (m.place >= 0 && std::fabs(m.liked) > 0.25f) { likes = (m.liked > 0 ? "Likes the " : "Did not enjoy the ") + m.name; if (m.liked > 0) break; } hud.think(p.mind->doing(p.inside), p.mind->thought(city.hour, weather.state().precipitation > 0.25f), likes, p.mind->need); break; }
+            if (hud.window() == Hud::Window::Junction) { auto& j = hud.junction(); if (!roads.isJunction(j.at)) hud.openWindow(Hud::Window::None); else { j.control = roads.controlAt(j.at); j.ways = roads.waysAt(j.at); j.lights = roads.isSignalised(j.at); j.jam = roads.congestionAt(j.at); } }
             hud.setStatusLine(placement.statusLine());
 
             ui.begin(w, h);
@@ -1530,6 +1590,9 @@ int main(int argc, char** argv) {
                 menu.open(act.load ? MainMenu::Screen::Load : MainMenu::Screen::Title, true);
             }
             if (act.photo) wantPhoto = true;
+            if (act.junction) { roads.setControl(hud.junction().at, hud.junction().control); roads.refresh(*grid); agents.follow(*grid, roads, trafficPlan()); sound.play(Sfx::Road, 0.6f * float(hud.settings().soundPercent) / 100.0f); }
+            if (act.disaster >= 0) { if (city.disasters.begin(Calamity(act.disaster), *grid, registry)) { hud.openWindow(Hud::Window::None); if (gameSpeed <= 0.0f || gameSpeed > 1.0f) gameSpeed = 1.0f; const Disasters& d = city.disasters; camera.setFocus(d.kind == Calamity::Tornado ? d.from + d.heading * 18.0f : d.at); camera.setDistance(std::clamp(camera.distance(), 26.0f, 45.0f)); sayDisaster = true; } else hud.notify("There is nowhere here for that to happen", current); }
+            if (act.rebuild) { const int back = city.disasters.rebuild(*grid, roads, registry, city.funds); hud.notify(back == 1 ? "One building stands again" : std::to_string(back) + " buildings stand again", current); sound.play(Sfx::Build, 0.8f * float(hud.settings().soundPercent) / 100.0f); }
             if (act.followPerson) { letGo(); follow.kind = Follow::Person; follow.id = hud.citizenSeed(); camera.setDistance(std::min(camera.distance(), 5.0f)); hud.notify("Following " + hud.citizenName() + ". Press Escape to stop.", current); }
             if (act.ride >= 0) { letGo(); rideKind = act.ride; rideAt = act.rideAt; hud.openWindow(Hud::Window::None); hud.notify("Hold tight! Press Escape to get off.", current); }
             if (act.quit) { ui.end(); break; }

@@ -103,7 +103,7 @@ struct Sound::Engine {
     // Beds
     Pink pink[3]; Filter wind, wind2, sea[3], seaHiss[3], rainHi, rainLo, hum, works;
     Osc gust, gust2, swell[3];
-    Glide gWind, gRain, gSea, gBirds, gCrickets, gTraffic, gCrowd, gSiren, gHeli, gPlane, gTrain, gRace, gRocket, pRocket, gFair, pFair, gRush, gWorks, gConcert, gFull, gMusic, gMaster, gMuffle, pSiren, pHeli, pPlane, pTrain, pRace, pConcert;
+    Glide gWind, gRain, gSea, gBirds, gCrickets, gTraffic, gCrowd, gSiren, gHeli, gPlane, gTrain, gRace, gRocket, pRocket, gFair, pFair, gRush, gAlarm, gRumble, gWorks, gConcert, gFull, gMusic, gMaster, gMuffle, pSiren, pHeli, pPlane, pTrain, pRace, pConcert;
     float brown = 0;
     // Rain drops
     struct Drop { float env = 0, hz = 0, pan = 0; Osc o; } drops[8];
@@ -117,6 +117,7 @@ struct Sound::Engine {
     struct Clap { float env = 0; Filter f; float pan = 0; } claps[10];
     // Machines
     Osc sirenO, sirenLfo, rotor, rotor2, turbine, jet, railBeat, race[2];
+    Osc wail[3]; Filter rumbleLow, rumbleMid; float wailAt = 0;
     Osc organ[6]; float organAt = 0, organEnv[3] = {}; Filter rushF;
     Filter rockLow, rockMid, rockHi; float crackle = 0;
     Filter sirenF, heliF, heliF2, planeF, planeF2, railF, railF2, raceF;
@@ -376,6 +377,14 @@ struct Sound::Engine {
             const float w = rng.white(), s = soft((rockLow.lp(w) * 5.0f + rockMid.bp(p1) * 1.9f + rockHi.bp(w) * crackle * 1.3f) * 1.1f) * aQ * 0.95f, p = pRocket.to(now.rocketPan, 0.0002f);
             dry.add(s, p * 0.6f); wet.add(s * 0.4f, p);
         }
+        if (const float aW = gAlarm.to(now.alarm, 0.0001f); aW > 0.001f) {
+            // Two horns winding up and down together, a third apart.
+            wailAt += kStep; if (wailAt > 9.0f) wailAt -= 9.0f; const float up = wailAt < 4.0f ? 1.0f - std::exp(-wailAt * 1.1f) : std::exp(-(wailAt - 4.0f) * 0.55f), hz = 190.0f + 290.0f * up;
+            const float s = soft((wail[0].saw(hz) * 0.5f + wail[1].saw(hz * 1.2f) * 0.45f) * 0.9f) * aW * 0.24f * (0.35f + 0.65f * up); dry.add(s, 0.0f); wet.add(s * 0.9f, 0.2f);
+        }
+        if (const float aG = gRumble.to(now.rumble, 0.00015f); aG > 0.001f) {
+            rumbleLow.tune(70, 0.9f); rumbleMid.tune(260 + 160 * wail[2].sine(0.31f), 0.6f); const float s = soft((rumbleLow.lp(rng.white()) * 6.0f + rumbleMid.bp(p1) * 2.6f) * 1.2f) * aG * 0.9f; dry.add(s, 0.0f); wet.add(s * 0.3f, 0.0f);
+        }
         if (const float aO = gFair.to(now.fair, 0.0003f), aR = gRush.to(now.fairRush, 0.0008f); aO > 0.001f || aR > 0.001f) {
             // A fairground organ playing a waltz of its own, and the train.
             static const int tune[] = {67, 0, 72, 76, 0, 74, 72, 0, 69, 67, 0, 0, 65, 0, 69, 74, 0, 72, 71, 0, 67, 72, 0, 0, 76, 0, 79, 77, 0, 76, 74, 0, 72, 69, 0, 0, 71, 0, 74, 79, 0, 77, 76, 74, 71, 72, 0, 0};
@@ -461,6 +470,7 @@ bool Sound::tour(const std::string& path) {
     add("racing", 6, [](SoundScene& s) { s.racing = 1; });
     add("works", 5, [](SoundScene& s) { s.works = 1; });
     add("rocket", 7, [](SoundScene& s) { s.rocket = 1; });
+    add("disaster siren", 9, [](SoundScene& s) { s.alarm = 1; }); add("tornado", 6, [](SoundScene& s) { s.rumble = 1; });
     add("fairground", 12, [](SoundScene& s) { s.fair = 1; s.fairRush = 0.4f; });
     static const char* genres[] = {"rock band", "pop band", "folk band", "jazz band", "electronic act", "soul band"};
     for (int g = 0; g < int(Genre::Count); ++g) add(genres[g], 14, [g](SoundScene& s) { s.concert = 1; s.concertCrowd = 0.9f; s.genre = g; s.band = uint32_t(g) * 77u + 5u; }, g == 0 ? int(Sfx::Cheer) : -1);

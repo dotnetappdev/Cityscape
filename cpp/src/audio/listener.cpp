@@ -91,6 +91,12 @@ void Listener::hear(Sound& sound, const Camera& camera, const WorldGrid& grid, c
                 const float g = gain(n.at, 13.0f) * std::min(1.0f, n.level * 1.6f); s.crowd = std::max(s.crowd, g * 0.85f);
                 if (n.cheer) { sound.play(Sfx::Cheer, g * effects, pan(n.at)); sound.play(Sfx::Applause, g * 0.7f * effects, pan(n.at)); }
             }
+            if (const Disasters& d = city.disasters; d.active()) {
+                if (d.shelters && d.t < 12.0f) s.alarm = 0.75f * std::min(1.0f, 12.0f - d.t);
+                const float near = gain(d.at, d.kind == Calamity::Flood ? 40.0f : 26.0f);
+                if (d.raging()) s.rumble = d.kind == Calamity::Tornado ? near : d.kind == Calamity::Earthquake ? std::max(0.35f, near) * std::min(1.0f, d.shake() * 1.4f) : d.kind == Calamity::Flood ? 0.45f * near * std::min(1.0f, d.surge) : d.kind == Calamity::Meteor && d.t < 3.0f ? 0.3f + 0.25f * d.t : d.kind == Calamity::Wildfire ? 0.35f * near : 0.0f;
+                if (d.struck) { sound.play(d.kind == Calamity::Meteor ? Sfx::Boom : Sfx::Thunder, effects); if (d.kind == Calamity::Meteor) sound.play(Sfx::Thunder, effects); }
+            }
             s.plane *= 0.75f; s.train *= 0.8f; s.siren *= 0.8f;
         }
         const MusicScene& m = city.music;
@@ -128,7 +134,7 @@ void Listener::hear(Sound& sound, const Camera& camera, const WorldGrid& grid, c
             }
             if (sky.kind == WeatherKind::Storm && (thunder_ -= dt) < 0.0f) { thunder_ = rng_.range(7.0f, 22.0f); sound.play(Sfx::Thunder, rng_.range(0.35f, 1.0f) * effects, rng_.range(-0.7f, 0.7f)); }
         }
-        for (float* v : {&s.wind, &s.rain, &s.sea, &s.birds, &s.crickets, &s.traffic, &s.crowd, &s.siren, &s.helicopter, &s.plane, &s.train, &s.rocket, &s.fair, &s.fairRush, &s.racing, &s.works, &s.concert, &s.concertCrowd}) *v *= effects;
+        for (float* v : {&s.wind, &s.rain, &s.sea, &s.birds, &s.crickets, &s.traffic, &s.crowd, &s.siren, &s.helicopter, &s.plane, &s.train, &s.rocket, &s.alarm, &s.rumble, &s.fair, &s.fairRush, &s.racing, &s.works, &s.concert, &s.concertCrowd}) *v *= effects;
     }
     sound.set(s);
 }

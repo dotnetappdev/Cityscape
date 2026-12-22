@@ -117,4 +117,9 @@ if(WIN32 AND TARGET SDL2::SDL2)
                 $<TARGET_FILE:SDL2::SDL2> $<TARGET_FILE_DIR:cityscape>)
 endif()
 
+# Buildings people have added travel with the game.
+add_custom_command(TARGET cityscape POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_CURRENT_SOURCE_DIR}/mods $<TARGET_FILE_DIR:cityscape>/mods)
+
 message(STATUS "Cityscape ${PROJECT_VERSION} -- headless=${CITYSCAPE_HEADLESS}")

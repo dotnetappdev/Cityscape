@@ -9,6 +9,7 @@
 #pragma once
 
 #include "buildings/building_registry.h"
+#include "buildings/road_network.h"
 #include "sim/city_simulation.h"
 #include "sim/city_state.h"
 #include "render/city_layers.h"
@@ -50,11 +51,13 @@ struct HudActions {
     int   ride = -1;                        // take a seat on this ride
     int32_t rideAt = -1;
     bool  photo = false;
+    int   disaster = -1;                    // start this one
+    bool  rebuild = false, junction = false;
 };
 
 class Hud {
 public:
-    enum class Window { None, Budget, Settings, Building, People, Person, Menu, Bands, Travel, Districts, Lines };
+    enum class Window { None, Budget, Settings, Building, People, Person, Menu, Bands, Travel, Districts, Lines, Disasters, Junction };
 
     HudActions draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
                     const BuildingRegistry& registry, const Thumbnails& thumbs,
@@ -66,6 +69,10 @@ public:
     HudActions drawPhoto(UiRenderer& ui, CityState& city, const CitySimulation& sim, const BuildingRegistry& registry, const Thumbnails& thumbs, Photo& photo, const HudInput& input, float pixelScale);
     const std::string& citizenName() const { return citizen_.name; }
     uint32_t citizenSeed() const { return citizen_.seed; }
+
+    // The junction being looked at.
+    struct JunctionView { Coord at{}; RoadNetwork::Control control; int ways = 4; bool lights = false; float jam = 0; };
+    JunctionView& junction() { return junction_; }
 
     void openCategory(BuildCategory c) { category_ = c; page_ = 0; window_ = Window::None; }
     void closeCategory() { category_ = BuildCategory::Count; }
@@ -117,6 +124,9 @@ private:
     void drawMenu(Frame& f);
     void drawDistricts(Frame& f);
     void drawLines(Frame& f);
+    void drawDisasters(Frame& f);
+    void drawJunction(Frame& f);
+    JunctionView junction_;
     Theme theme() const;
     float scale(const UiRenderer& ui, float pixelScale) const;
     void drawGuide(Frame& f);

@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace cityscape {
 
@@ -36,6 +37,12 @@ enum class BuildingArchetype : uint8_t {
 // Services that radiate coverage over nearby tiles.
 enum class ServiceKind : uint8_t {
     None = 0, Police, Fire, Health, Education, Leisure, Transit, Faith, Count
+};
+
+// One piece of a model described in a mod file.
+struct ModPart {
+    enum class Shape : uint8_t { Box = 0, Cylinder, Ball, Roof, Window, Light, Tree, Stone, Brick };
+    Shape shape = Shape::Box; Vec3 at{}, size{1, 1, 1}; Color colour; float turn = 0.0f;
 };
 
 struct BuildingDef {
@@ -122,6 +129,10 @@ struct BuildingDef {
 
     // Keyboard shortcut shown in the UI and announced by the screen reader.
     std::string shortcut;
+
+    // Set for buildings from mod files that bring their own model.
+    std::vector<ModPart> parts;
+    std::string like;                       // or the id of the one it looks like
 
     int footprintArea() const { return sizeX * sizeZ; }
 };

@@ -17,7 +17,7 @@ namespace cityscape {
 
 // Everything here is either a plain number or a run of them, written low byte
 // first on every machine the game runs on.
-constexpr uint32_t kSaveVersion = 7;      // 2: buses. 3: railways. 4: bands. 5: travel, forces. 6: space. 7: districts, bus lines, funfair, matches, families
+constexpr uint32_t kSaveVersion = 8;      // 2: buses. 3: railways. 4: bands. 5: travel, forces. 6: space. 7: districts, bus lines, funfair, matches, families. 8: disasters, junctions
 
 struct SaveAccess {
     struct Out {
@@ -127,6 +127,11 @@ struct SaveAccess {
         o.put(p.city.fair.price); o.put(p.city.fair.total);
         o.put(p.city.matches.price); for (int i = 0; i < Matches::kSports; ++i) { o.put(p.city.matches.won[i]); o.put(p.city.matches.drawn[i]); o.put(p.city.matches.lost[i]); }
         o.put(p.city.families.weddings); o.put(p.city.families.births); o.put(uint32_t(p.city.families.babies.size())); for (const auto& v : p.city.families.babies) { o.put(v.home); o.put(v.day); }
+        const Disasters& dz = p.city.disasters;
+        o.put(dz.often); o.put(dz.next); o.put(dz.kind); o.put(dz.damaged); o.put(dz.destroyed); o.put(dz.hurt); o.put(dz.total);
+        o.put(uint32_t(dz.lost.size())); for (const auto& l : dz.lost) { o.put(l.id); o.put(l.at); o.put(l.rotation); o.put(l.seed); o.put(l.cost); }
+        o.put(uint32_t(dz.torn.size())); for (const auto& l : dz.torn) { o.put(l.at); o.put(l.road); }
+        o.put(uint8_t(!p.roads.control_.empty())); if (!p.roads.control_.empty()) o.run(p.roads.control_);
         for (const Band& b : m.bands) { o.put(b.seed); o.put(b.genre); o.put(b.fame); o.put(b.gigs); o.run(b.members); }
     }
 
@@ -184,7 +189,7 @@ struct SaveAccess {
         in.get(spell); in.get(rain); in.get(cloud);
         CameraPose pose;
         in.get(pose.focus); in.get(pose.distance); in.get(pose.yaw); in.get(pose.pitch);
-        CityState city;
+        CityState city; std::vector<uint8_t> control;
         city.name = name;
         state(city, in.version, [&](auto& v) { in.get(v); });
         if (in.version >= 4) {
@@ -213,6 +218,15 @@ struct SaveAccess {
                 const auto readFamilies = [&] { Families& fm = city.families; uint32_t many = 0; in.get(fm.weddings); in.get(fm.births); in.get(many); if (many > 200) { in.ok = false; return; } fm.babies.resize(many); for (auto& v : fm.babies) { in.get(v.home); in.get(v.day); } };
                 Matches& mt = city.matches; in.get(mt.price); mt.price = std::clamp(mt.price, Matches::kCheapest, Matches::kDearest); for (int i = 0; i < Matches::kSports; ++i) { in.get(mt.won[i]); in.get(mt.drawn[i]); in.get(mt.lost[i]); }
                 readFamilies();
+            }
+            if (in.version >= 8) {
+                Disasters& dz = city.disasters; uint32_t many = 0; uint8_t any = 0;
+                in.get(dz.often); in.get(dz.next); in.get(dz.kind); in.get(dz.damaged); in.get(dz.destroyed); in.get(dz.hurt); in.get(dz.total); in.get(many);
+                if (!in.ok || many > n || int(dz.kind) >= kCalamities) return false;
+                dz.often = std::clamp(dz.often, 0, 2); dz.lost.resize(many); for (auto& l : dz.lost) { in.get(l.id); in.get(l.at); in.get(l.rotation); in.get(l.seed); in.get(l.cost); l.rotation &= 3; }
+                in.get(many); if (!in.ok || many > n) return false;
+                dz.torn.resize(many); for (auto& l : dz.torn) { in.get(l.at); in.get(l.road); if (int(l.road) >= int(RoadClass::Count)) return false; }
+                in.get(any); if (any) in.run(control, n);
             }
             m.bands.resize(bands);
             for (Band& b : m.bands) {
@@ -244,6 +258,7 @@ struct SaveAccess {
         p.roads.class_ = std::move(classes);
         p.roads.deck_ = std::move(deck);
         p.roads.wear_ = std::move(wear);
+        p.roads.control_ = std::move(control);
         for (int z = 0; z < d; ++z)
             for (int x = 0; x < w; ++x) {
                 if (p.roads.class_[size_t(z) * size_t(w) + size_t(x)] != RoadClass::None) ++p.roads.tileCount_;

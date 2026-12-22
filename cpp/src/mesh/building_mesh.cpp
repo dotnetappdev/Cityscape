@@ -1603,6 +1603,47 @@ void build(MeshBuilder& mb, const BuildingDef& def, int32_t seed) {
     // Footprint in world units, inset slightly so neighbouring buildings
     // never touch.
     const Vec3 foot{float(def.sizeX) - 0.14f, 0.0f, float(def.sizeZ) - 0.14f};
+    if (!def.parts.empty()) {
+        using S = ModPart::Shape;
+        for (const ModPart& p : def.parts) {
+            mb.pushMatrix(); mb.translate(p.at); mb.rotateY(p.turn);
+            const Vec3 s = p.size;
+            switch (p.shape) {
+                case S::Stone:    mb.pushSurface(surfaces::Stone); mb.addGroundedBox({}, s, p.colour); mb.popSurface(); break;
+                case S::Brick:    mb.pushSurface(surfaces::Brick); mb.addGroundedBox({}, s, p.colour); mb.popSurface(); break;
+                case S::Window:   mb.pushSurface(surfaces::Glass); mb.addGroundedBox({}, s, p.colour.withAlpha(0.06f)); mb.popSurface(); break;
+                case S::Light:    mb.addGroundedBox({}, s, p.colour.withAlpha(0.0f)); break;
+                case S::Cylinder: mb.scale(Vec3{s.x, 1.0f, s.z}); mb.addCylinder({}, 0.5f, 0.5f, s.y, 22, p.colour, true); break;
+                case S::Ball:     mb.addFacetedSphere({0, s.y * 0.5f, 0}, s * 0.5f, 9, 16, p.colour); break;
+                case S::Roof:     { const float x = s.x * 0.5f, z = s.z * 0.5f; const Vec3 top{0, s.y, 0}, c[4] = {{-x, 0, z}, {x, 0, z}, {x, 0, -z}, {-x, 0, -z}}; mb.pushSurface(surfaces::Metal); for (int i = 0; i < 4; ++i) mb.addTriangle(c[i], c[(i + 1) % 4], top, p.colour); mb.popSurface(); break; }
+                case S::Tree:     mb.addCylinder({}, 0.04f, 0.03f, s.y * 0.4f, 7, palette::TrunkBrown, false); nature::foliage(mb, {0, s.y * 0.65f, 0}, {s.x * 0.5f, s.y * 0.4f, s.z * 0.5f}, p.colour, rng, 26, true); break;
+                default:          mb.addGroundedBox({}, s, p.colour); break;
+            }
+            mb.popMatrix();
+        }
+        return;
+    }
+    if (!def.like.empty()) { BuildingDef look = def; look.id = def.like; look.like.clear(); build(mb, look, seed); return; }
+    if (def.id == "storm_shelter") {
+        // Low, thick and half buried, with a siren on a mast.
+        const Color concrete = palette::hex("A5A39B"), dark = palette::hex("6E7276"), amber = palette::hex("E0A021");
+        mb.pushSurface(surfaces::Ground); mb.addFlatQuad({0, 0.02f, 0}, foot.x, foot.z, palette::hex("74884E")); mb.popSurface();
+        mb.pushSurface(surfaces::OldConcrete);
+        mb.addGroundedBox({-0.3f, 0, -0.15f}, {1.9f, 0.62f, 1.2f}, concrete); mb.addGroundedBox({-0.3f, 0.62f, -0.15f}, {1.6f, 0.14f, 0.95f}, palette::shade(concrete, 0.05f)); mb.addGroundedBox({-0.3f, 0, 0.62f}, {0.8f, 0.5f, 0.4f}, concrete);
+        for (float e : {-1.0f, 1.0f}) {                      // turf banked up against the sides
+            const Color turf = palette::hex("7D8F56"); const float in = -0.3f + e * 0.94f, out = -0.3f + e * (e < 0 ? 1.12f : 1.28f);
+            const Vec3 a{in, 0.5f, 0.45f}, b{in, 0.5f, -0.75f}, c{out, 0.02f, -0.75f}, d{out, 0.02f, 0.45f};
+            if (e > 0) mb.addQuad(a, d, c, b, turf); else mb.addQuad(b, c, d, a, turf);
+            for (float z : {0.45f, -0.75f}) { const Vec3 t{in, 0.5f, z}, f{in, 0.02f, z}, o{out, 0.02f, z}; mb.addTriangle(t, f, o, turf); mb.addTriangle(t, o, f, turf); }
+        }
+        mb.popSurface();
+        mb.addBox({-0.3f, 0.22f, 0.825f}, {0.5f, 0.42f, 0.02f}, dark); mb.addBox({-0.3f, 0.22f, 0.84f}, {0.02f, 0.4f, 0.01f}, amber); mb.addBox({-0.3f, 0.56f, 0.83f}, {0.6f, 0.1f, 0.02f}, amber.withAlpha(0.05f));
+        const Vec3 m{1.05f, 0, -0.35f}; mb.addCylinder(m, 0.045f, 0.03f, 2.3f, 10, dark, true);
+        for (float y : {2.05f, 2.28f}) for (int i = 0; i < 4; ++i) { mb.pushMatrix(); mb.translate(m + Vec3{0, y, 0}); mb.rotateY(float(i) * 90.0f + (y > 2.2f ? 45.0f : 0.0f)); mb.rotateX(90.0f); mb.addCylinder({0, 0.03f, 0}, 0.03f, 0.11f, 0.2f, 12, amber, false); mb.addCylinder({0, 0.225f, 0}, 0.11f, 0.04f, 0.004f, 12, palette::hex("2A2D31"), false); mb.popMatrix(); }
+        for (int i = 0; i < 3; ++i) { const float a = float(i) * kTwoPi / 3.0f; mb.addBox(m + Vec3{std::cos(a) * 0.09f, 2.62f, std::sin(a) * 0.09f}, {0.05f, 0.05f, 0.05f}, palette::hex("E8E9E6")); } mb.addCylinder(m + Vec3{0, 2.3f, 0}, 0.008f, 0.008f, 0.34f, 5, dark, false);
+        mb.addGroundedBox({1.05f, 0, 0.45f}, {0.4f, 0.4f, 0.4f}, dark);
+        return;
+    }
 
     switch (def.archetype) {
         case BuildingArchetype::Cottage:        cottage(mb, foot, rng); break;
@@ -1665,6 +1706,7 @@ void clutter(MeshBuilder& mb, const Vec3& foot, float y, Rng& rng) { rooftopClut
 }
 
 float estimateHeight(const BuildingDef& def) {
+    if (!def.parts.empty()) { float top = 0.3f; for (const ModPart& p : def.parts) top = std::max(top, p.at.y + p.size.y); return top; }
     // Rough, but good enough for camera framing and placement previews. The
     // tall outliers are the ones worth getting roughly right.
     switch (def.archetype) {

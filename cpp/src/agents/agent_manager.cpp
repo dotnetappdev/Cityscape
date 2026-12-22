@@ -198,7 +198,8 @@ bool AgentManager::goSomewhere(const RoadNetwork& roads, Agent& agent, int index
     const Coord from = agent.path.empty() ? randomTile(roads, rng_, true) : agent.path[std::min(agent.pathIndex, agent.path.size() - 1)];
     if (!from.valid()) return false;
     const CitizenRole role = CitizenRole(agent.templateIndex / kLooks);
-    const Outing o = decide(agent.mind, places_, agent.homeId, from, role, hour_, wet_, rng_);
+    Outing o = decide(agent.mind, places_, agent.homeId, from, role, hour_, wet_, rng_);
+    if (alarm_) for (const Spot& p : places_.of[size_t(Want::Home)]) if (p.id == agent.homeId) o = {&p, Want::Home, 9.0f};
     agent.mind.want = o.want; agent.mind.going = o.place ? o.place->id : -1; agent.mind.where = o.place ? o.place->name : std::string();
     if (!o.place || !roads.isWalkable(o.place->road)) { agent.mind.want = Want::Stroll; return false; }
     if (from == o.place->road) agent.path.assign(1, from);
@@ -360,6 +361,8 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
     });
 
     inside_ = 0;
+    // The sirens: whatever they were doing, they drop it and run.
+    if (scatter_) { scatter_ = false; for (Agent& a : agents_) if (a.onFoot && a.errand == Agent::Errand::Walking) { if (a.pathIndex < a.path.size()) a.path.resize(std::min(a.path.size(), a.pathIndex + 2)); a.errand = Agent::Errand::None; a.mind.chatting = 0.0f; a.repathTimer = 0.0f; } }
     if ((sinceMeeting_ += dt) > 0.35f) { sinceMeeting_ = 0.0f; meetOthers(); }
     for (Agent& agent : agents_) {
         if (agent.onFoot) {
@@ -427,7 +430,7 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
             continue;
         }
 
-        const float pace = roads.isCrossingShut(next) && !roads.isCrossingShut(current) ? 0.0f : agent.speed * (wet_ ? 1.35f : 1.0f);
+        const float pace = roads.isCrossingShut(next) && !roads.isCrossingShut(current) ? 0.0f : agent.speed * (alarm_ ? 2.4f : wet_ ? 1.35f : 1.0f);
         const Vec3 step = toTarget / distance * std::min(distance, pace * dt);
         flat += step;
 

@@ -40,7 +40,7 @@ public:
     // Where people can go in and buy something. Refreshed as shops come and go.
     void setPlaces(const BuildingRegistry& registry, const Matches& matches, const MusicScene& music, float hour);
     // The hour and the weather, which people take into account.
-    void setDay(float hour, bool wet) { hour_ = hour; wet_ = wet; }
+    void setDay(float hour, bool wet, bool alarm = false) { hour_ = hour; wet_ = wet; if (alarm && !alarm_) scatter_ = true; alarm_ = alarm; }
     // How many are doing each thing just now, in the order of Want.
     std::vector<int> census() const;
     int chats() const { return chats_; }
@@ -109,7 +109,7 @@ private:
     void meetOthers();
     bool runErrand(const RoadNetwork& roads, Agent& agent, float dt);
     Spots places_;
-    float hour_ = 12.0f, sinceMeeting_ = 0.0f; bool wet_ = false; int chats_ = 0;
+    float hour_ = 12.0f, sinceMeeting_ = 0.0f; bool wet_ = false, alarm_ = false, scatter_ = false; int chats_ = 0;
     std::vector<int32_t> homes_;
     const class Emergencies* emergencies_ = nullptr;
     void addCrews(const RoadNetwork& roads);

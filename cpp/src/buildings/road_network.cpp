@@ -41,6 +41,7 @@ Vec3 tileCentre(Coord c, float y) {
 } // namespace
 
 void RoadNetwork::initialise(const WorldGrid& grid) {
+    cycle_.clear(); control_.clear();
     grid_  = &grid;
     width_ = grid.width();
     depth_ = grid.depth();
@@ -486,6 +487,7 @@ bool RoadNetwork::isRoundabout(Coord c) const {
     int ways = 0;
     for (int d = 0; d < 4; ++d) ways += (m & (1u << d)) != 0 ? 1 : 0;
     if (ways < 4) return false;
+    if (const Junction j = controlAt(c).kind; j != Junction::Automatic) return j == Junction::Roundabout;
 
     // Every crossroads would be too many. Avenues always get one, because
     // that is where the traffic is; streets get roughly one in three, picked
@@ -497,6 +499,7 @@ bool RoadNetwork::isRoundabout(Coord c) const {
 
 bool RoadNetwork::isSignalised(Coord c) const {
     const RoadClass rc = classAt(c);
+    if (const Junction j = controlAt(c).kind; j != Junction::Automatic) return j == Junction::Lights && (rc == RoadClass::Street || rc == RoadClass::Avenue) && waysAt(c) >= 3;
     return (rc == RoadClass::Street || rc == RoadClass::Avenue) && maskAt(c) == 0xF &&
            !isRoundabout(c);
 }
@@ -882,6 +885,13 @@ void RoadNetwork::buildTile(const WorldGrid& grid, Coord c, RoadClass rc,
 
     Vec3 lamp; float facing = 0.0f;
     if (lampAt(c, lamp, facing)) addStreetLamp(lamp, facing);
+}
+
+void RoadNetwork::setControl(Coord c, const Control& to) {
+    if (!inBounds(c)) return;
+    if (control_.size() != class_.size()) control_.assign(class_.size(), 0);
+    control_[size_t(index(c))] = uint8_t(uint32_t(to.kind) | uint32_t(to.favour & 3) << 2 | uint32_t(to.length & 3) << 4);
+    markDirty(c); for (const Coord& s : gridmath::kNeighbours4) if (inBounds(c + s)) markDirty(c + s);
 }
 
 void RoadNetwork::setCycleLanes(const std::vector<uint8_t>& lanes) {

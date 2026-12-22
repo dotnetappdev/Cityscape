@@ -1,4 +1,5 @@
 #include "buildings/building_database.h"
+#include "buildings/mods.h"
 
 #include <algorithm>
 #include <mutex>
@@ -1686,6 +1687,15 @@ void buildPlaceables() {
     }
     {
         BuildingDef d;
+        d.id = "storm_shelter"; d.displayName = "Storm shelter"; d.category = BuildCategory::Services;
+        d.archetype = BuildingArchetype::CivicHall; d.sizeX = 3; d.sizeZ = 2; d.cost = 900; d.upkeepPerDay = 8; d.jobs = 3;
+        d.powerDemand = 2.0f; d.waterDemand = 1.0f; d.sewageOutput = 1.0f; d.requiredLevel = 2; d.xpReward = 120;
+        d.iconColor = palette::hex("C98A12");
+        d.description = "Watches the weather and sounds the sirens. More warning of a disaster, and far fewer people hurt.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
         d.id            = "terrain_raise";
         d.terrainOp     = BuildingDef::TerrainOp::Raise;
         d.displayName   = "Raise ground";
@@ -1777,6 +1787,7 @@ void buildAll() {
     buildPlaceables();
     buildGrowables();
 
+    for (BuildingDef& d : mods::load(g_all)) g_all.push_back(std::move(d));
     g_byId.clear();
     g_byId.reserve(g_all.size() * 2);
     for (const BuildingDef& d : g_all) g_byId.emplace(d.id, &d);

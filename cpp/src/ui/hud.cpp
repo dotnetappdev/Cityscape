@@ -1,4 +1,5 @@
 #include "ui/hud.h"
+#include "buildings/mods.h"
 #include "render/daylight.h"
 #include "buildings/building_database.h"
 
@@ -636,7 +637,7 @@ void Hud::drawBuilding(Frame& f) {
 
 void Hud::drawSettings(Frame& f) {
     const Theme& t = f.t;
-    const float w = std::min(440.0f, f.W() - 16), h = 424, x = (f.W() - w) * 0.5f, y = std::max(8.0f, (f.barTop - h) * 0.5f);
+    const float w = std::min(440.0f, f.W() - 16), h = 424.0f + 56.0f, x = (f.W() - w) * 0.5f, y = std::max(8.0f, (f.barTop - h) * 0.5f);
     f.surface(x, y, w, h, 14);
     f.text(x + 22, y + 32, 22, t.ink, "Settings");
     f.close(x + w - 46, y + 15);
@@ -661,6 +662,12 @@ void Hud::drawSettings(Frame& f) {
     };
     level(y + 244, "Sounds", settings_.soundPercent);
     level(y + 290, "Music", settings_.musicPercent);
+    {
+        const mods::Report& m = mods::report();
+        f.text(x + 22, y + 352, 15, t.ink, "Mods"); f.text(x + w - 22, y + 352, 14, t.dim, m.files == 0 ? "None" : number(m.added) + (m.added == 1 ? " building from " : " buildings from ") + number(m.files) + (m.files == 1 ? " file" : " files"), TextAlign::Right);
+        const auto lines = f.ui.wrap(m.problems.empty() ? "Put your own buildings in the mods folder. It has a guide." : m.problems[0] + (m.problems.size() > 1 ? " (and " + number(int(m.problems.size()) - 1) + " more)" : ""), 12.5f * f.S, (w - 44) * f.S);
+        for (size_t i = 0; i < std::min<size_t>(2, lines.size()); ++i) f.text(x + 22, y + 374 + float(i) * 17, 12.5f, m.problems.empty() ? t.dim : t.bad, lines[i]);
+    }
     if (f.button(x + 22, y + h - 58, w - 44, 38, "Back")) window_ = Window::Menu;
     f.out.settingsChanged = before.textPercent != settings_.textPercent ||
         before.highContrast != settings_.highContrast || before.colourSafe != settings_.colourSafe ||
@@ -669,7 +676,7 @@ void Hud::drawSettings(Frame& f) {
 
 void Hud::drawMenu(Frame& f) {
     const Theme& t = f.t;
-    const float w = std::min(360.0f, f.W() - 16), h = 62 + 7 * 44 + 10, x = (f.W() - w) * 0.5f, y = std::max(6.0f, (f.barTop - h) * 0.5f);
+    const float w = std::min(360.0f, f.W() - 16), h = 62 + 8 * 44 + 10, x = (f.W() - w) * 0.5f, y = std::max(6.0f, (f.barTop - h) * 0.5f);
     f.surface(x, y, w, h, 14);
     f.text(x + 22, y + 31, 21, t.ink, f.city.name);
     f.close(x + w - 46, y + 15);
@@ -679,6 +686,7 @@ void Hud::drawMenu(Frame& f) {
     if (row("Save  (Ctrl S)"))   { f.out.save = true; window_ = Window::None; }
     if (row("Load a city"))      f.out.load = true;
     if (row("Take a photo  (P)")) { f.out.photo = true; window_ = Window::None; }
+    if (row("Natural disasters  (X)")) window_ = Window::Disasters;
     if (row("Settings"))         window_ = Window::Settings;
     if (row("Main menu"))        f.out.mainMenu = true;
     if (row("Quit the game"))    f.out.quit = true;
@@ -1085,6 +1093,61 @@ void Hud::drawLines(Frame& f) {
     f.text(x + 208, y + h - 29, 12.5f, t.dim, "People use buses that stop near their home and work.");
 }
 
+void Hud::drawDisasters(Frame& f) {
+    const Theme& t = f.t;
+    Disasters& d = f.city.disasters;
+    const float w = std::min(f.W() - 16, 600.0f), h = 474, x = (f.W() - w) * 0.5f, y = std::max(8.0f, (f.barTop - h) * 0.5f);
+    f.surface(x, y, w, h, 14);
+    f.text(x + 22, y + 30, 21, t.ink, "Natural disasters");
+    f.close(x + w - 46, y + 14);
+    f.text(x + 22, y + 66, 14, t.ink, "On their own");
+    static const char* how[] = {"Never", "Now and then", "Often"};
+    for (int i = 0; i < 3; ++i) if (f.button(x + 126 + float(i) * 126, y + 50, 120, 32, how[i], d.often == i, true, 13)) { d.often = i; d.next = -1.0; }
+    static const char* hue[] = {"6B7785", "8A6A4A", "2F7FC0", "C8502D", "6C63C7", "D9793B"};
+    const float bw = (w - 52) * 0.5f;
+    for (int i = 0; i < kCalamities; ++i) {
+        const float bx = x + 22 + float(i % 2) * (bw + 8), by = y + 100 + float(i / 2) * 62; bool hot = false; const Calamity k = Calamity(i);
+        if (f.control(bx, by, bw, 54, 8, !d.active(), hot)) { f.out.disaster = i; }
+        const bool on = d.active() && d.kind == k;
+        f.box(bx, by, bw, 54, 8, on ? t.accent : hot ? t.edge : t.raised); f.box(bx + 10, by + 13, 28, 28, 14, palette::hex(hue[i]));
+        f.text(bx + 48, by + 18, 14.5f, on ? t.onAccent : t.ink, Disasters::name(k)); f.text(bx + 48, by + 37, 11.5f, on ? t.onAccent : t.dim, Disasters::about(k));
+    }
+    float cy = y + 306;
+    f.line(x + 22, cy - 8, x + w - 22, cy - 8, 1, t.edge);
+    if (d.warned()) f.text(x + 22, cy + 12, 15, t.bad, std::string(Disasters::name(d.kind)) + " in " + std::to_string(int(-d.t) + 1) + " seconds");
+    else if (d.active()) f.text(x + 22, cy + 12, 15, t.bad, std::string(Disasters::name(d.kind)) + " happening now");
+    else f.text(x + 22, cy + 12, 15, t.ink, d.total ? "Last one: " + std::string(Disasters::name(d.kind)) : "Pick one to start it. Save first if you like your city.");
+    if (d.total) f.text(x + 22, cy + 36, 13.5f, t.dim, number(d.destroyed) + " buildings lost, " + number(d.damaged) + " damaged, " + number(d.hurt) + " people hurt");
+    f.text(x + 22, cy + 60, 13, t.dim, d.shelters ? "You have a storm shelter, so people get more warning." : "Build a storm shelter (Services) for more warning and fewer people hurt.");
+    const int cost = d.rebuildCost(); const bool any = !d.lost.empty() || !d.torn.empty();
+    if (f.button(x + 22, y + h - 78, w - 44, 40, any ? "Rebuild everything that was lost: " + money(cost) : "Nothing needs rebuilding", any && !d.active(), any && !d.active(), 14)) f.out.rebuild = true;
+    f.text(x + 22, y + h - 20, 12.5f, t.dim, any ? "Half price, with help from the government." : "Damaged buildings mend themselves in time.");
+}
+
+void Hud::drawJunction(Frame& f) {
+    const Theme& t = f.t;
+    using J = RoadNetwork::Junction;
+    const float w = 330, x = f.W() - w - 14, y = 14; const bool lights = junction_.lights; const float h = lights ? 352.0f : 232.0f;
+    f.surface(x, y, w, h, 14);
+    f.text(x + 16, y + 28, 18, t.ink, "Junction");
+    f.close(x + w - 44, y + 12);
+    f.text(x + 16, y + 54, 13, junction_.jam > 0.6f ? t.bad : t.dim, junction_.jam > 0.6f ? "Badly jammed" : junction_.jam > 0.3f ? "Busy, but moving" : "Flowing well");
+    RoadNetwork::Control c = junction_.control; const RoadNetwork::Control was = c;
+    const struct { J k; const char* n; } kinds[] = {{J::Automatic, "Automatic"}, {J::Lights, "Traffic lights"}, {J::Roundabout, "Roundabout"}, {J::GiveWay, "Give way"}};
+    for (int i = 0; i < 4; ++i) { const bool can = kinds[i].k != J::Roundabout || junction_.ways == 4; if (f.button(x + 14 + float(i % 2) * 152, y + 74 + float(i / 2) * 42, 148, 36, kinds[i].n, c.kind == kinds[i].k, can, 13)) c.kind = kinds[i].k; }
+    static const char* say[] = {"The city decides what suits it.", "Best where two busy roads cross.", "Keeps moving. Good for steady traffic.", "Fine for quiet streets."};
+    f.text(x + 16, y + 176, 13, t.dim, junction_.ways < 4 && c.kind == J::Automatic ? "Three ways in, so no roundabout here." : say[int(c.kind)]);
+    f.text(x + 16, y + 206, 12.5f, t.dim, "Press V and pick Traffic to see the jams.");
+    if (lights) {
+        f.text(x + 16, y + 238, 14, t.ink, "Longer green for");
+        static const char* who[] = {"Both", "East-west", "North-south"};
+        for (int i = 0; i < 3; ++i) if (f.button(x + 14 + float(i) * 101, y + 252, 97, 32, who[i], c.favour == i, true, 12)) c.favour = i;
+        static const char* pace[] = {"Normal", "Quick", "Long"};
+        for (int i = 0; i < 3; ++i) if (f.button(x + 14 + float(i) * 101, y + 302, 97, 32, pace[i], c.length == i, true, 12)) c.length = i;
+    }
+    if (c.kind != was.kind || c.favour != was.favour || c.length != was.length) { junction_.control = c; f.out.junction = true; }
+}
+
 HudActions Hud::drawPhoto(UiRenderer& ui, CityState& city, const CitySimulation& sim, const BuildingRegistry& registry, const Thumbnails& thumbs, Photo& p, const HudInput& input, float pixelScale) {
     pointerOverUi_ = false; if (!input.held) dragging_ = -1; if (input.clicked) focus_ = -1; widgets_ = 0;
     const Theme t = theme();
@@ -1142,6 +1205,8 @@ HudActions Hud::draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
     else if (window_ == Window::Travel)   drawTravel(f);
     else if (window_ == Window::Districts) drawDistricts(f);
     else if (window_ == Window::Lines)    drawLines(f);
+    else if (window_ == Window::Disasters) drawDisasters(f);
+    else if (window_ == Window::Junction) drawJunction(f);
     if (focus_ >= widgets_) focus_ = -1;
     return f.out;
 }
