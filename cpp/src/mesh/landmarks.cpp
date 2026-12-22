@@ -1,5 +1,6 @@
 #include "mesh/landmarks.h"
 #include "mesh/aircraft_mesh.h"
+#include "mesh/nature.h"
 #include "mesh/vehicle_mesh.h"
 
 #include <algorithm>
@@ -730,6 +731,44 @@ void bandstand(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     mb.addCylinder(c + Vec3{0, 1.83f, 0}, 0.01f, 0.004f, 0.2f, 6, palette::hex("D9B04A"), true);
     for (int row = 0; row < 2; ++row) for (float e : {-1.0f, 1.0f}) mb.addBox({e * foot.x * 0.4f, 0.09f, foot.z * (0.1f + 0.22f * float(row))}, {0.1f, 0.03f, 0.42f}, palette::hex("8A6238"));
     for (int i = 0; i < 6; ++i) mb.addFacetedSphere({foot.x * (rng.range(-0.46f, 0.46f)), 0.07f, foot.z * (i % 2 ? 0.46f : -0.46f)}, {0.1f, 0.07f, 0.08f}, 4, 8, i % 3 ? palette::hex("D9688F") : palette::hex("E2B93B"));
+}
+
+void field(MeshBuilder& mb, const Vec3& foot, const std::string& id, Rng& rng) {
+    const bool sheep = id == "pasture_sheep", trees = id == "orchard";
+    const Color timber = palette::hex("8A6C4A"), stone = palette::hex("9C988C");
+    mb.pushSurface(surfaces::Ground); mb.addFlatQuad({0, 0.022f, 0}, foot.x + 0.1f, foot.z + 0.1f, trees ? palette::hex("6B8F45") : palette::hex("5F8C40")); mb.popSurface();
+    const float x = foot.x * 0.5f - 0.04f, z = foot.z * 0.5f - 0.04f;
+    const auto side = [&](Vec3 a, Vec3 b) {
+        const Vec3 run = b - a; const float len = run.length(); const bool along = std::fabs(run.x) > std::fabs(run.z);
+        if (sheep) {                                    // dry stone, no two the same
+            for (float t = 0.06f; t < len; t += 0.12f) { const Vec3 p = a + run * (t / len); mb.addGroundedBox(p, {along ? 0.125f : 0.09f, rng.range(0.13f, 0.17f), along ? 0.09f : 0.125f}, palette::jitter(stone, rng, 0.08f)); }
+        } else {
+            const int n = std::max(1, int(len / 0.42f));
+            for (int i = 0; i <= n; ++i) mb.addGroundedBox(a + run * (float(i) / float(n)), {0.035f, 0.24f, 0.035f}, timber);
+            for (float y : {0.09f, 0.155f, 0.22f}) mb.addBox((a + b) * 0.5f + Vec3{0, y, 0}, {along ? len : 0.014f, 0.02f, along ? 0.014f : len}, palette::shade(timber, 0.06f));
+        }
+    };
+    side({-x, 0, -z}, {x, 0, -z}); side({-x, 0, -z}, {-x, 0, z}); side({x, 0, -z}, {x, 0, z}); side({-x, 0, z}, {-0.3f, 0, z}); side({0.3f, 0, z}, {x, 0, z});
+    // The gate, standing a little open.
+    mb.pushMatrix(); mb.translate({-0.3f, 0, z}); mb.rotateY(24.0f); for (int i = 0; i < 4; ++i) mb.addBox({0.29f, 0.05f + 0.055f * float(i), 0}, {0.58f, 0.014f, 0.014f}, palette::hex("B9BEC2")); mb.addBox({0.29f, 0.14f, 0}, {0.6f, 0.012f, 0.01f}, palette::hex("B9BEC2")); mb.popMatrix();
+    if (trees) {
+        const int nx = int(foot.x / 0.85f), nz = int(foot.z / 0.85f);
+        for (int i = 0; i < nx; ++i) for (int k = 0; k < nz; ++k) {
+            const Vec3 p{-x + 0.35f + (2.0f * x - 0.7f) * float(i) / float(std::max(1, nx - 1)), 0, -z + 0.35f + (2.0f * z - 0.7f) * float(k) / float(std::max(1, nz - 1))};
+            const float s = rng.range(0.85f, 1.1f);
+            mb.addCylinder(p, 0.035f, 0.025f, 0.34f * s, 7, palette::TrunkBrown, false);
+            nature::foliage(mb, p + Vec3{0, 0.52f * s, 0}, Vec3{0.27f, 0.24f, 0.27f} * s, palette::jitter(palette::LeafSummer, rng, 0.06f), rng, 12, true);
+            for (int a = 0; a < 5; ++a) { const float t = rng.range(0.0f, kTwoPi); mb.addFacetedSphere(p + Vec3{std::cos(t) * 0.25f * s, rng.range(0.4f, 0.62f) * s, std::sin(t) * 0.25f * s}, Vec3{0.021f}, 4, 7, palette::hex(a % 3 ? "C43A33" : "D8B23A")); }
+        }
+        for (int i = 0; i < 4; ++i) { mb.addGroundedBox({0.5f + 0.15f * float(i % 2), 0.02f, z - 0.2f - 0.13f * float(i / 2)}, {0.13f, 0.07f, 0.1f}, timber); mb.addFacetedSphere({0.5f + 0.15f * float(i % 2), 0.1f, z - 0.2f - 0.13f * float(i / 2)}, {0.05f, 0.022f, 0.038f}, 4, 7, palette::hex("C43A33")); }
+        return;
+    }
+    // Water, shelter and winter feed.
+    mb.addGroundedBox({x - 0.35f, 0.02f, -z + 0.22f}, {0.5f, 0.1f, 0.16f}, palette::hex("9AA3A8")); mb.addFlatQuad({x - 0.35f, 0.124f, -z + 0.22f}, 0.44f, 0.11f, palette::hex("4E7E96"));
+    const Vec3 shed{-x + 0.55f, 0, -z + 0.42f};
+    mb.addGroundedBox(shed + Vec3{0, 0, -0.27f}, {0.84f, 0.42f, 0.03f}, timber); for (float e : {-0.41f, 0.41f}) mb.addGroundedBox(shed + Vec3{e, 0, 0}, {0.03f, 0.4f, 0.54f}, timber); mb.pushMatrix(); mb.translate(shed + Vec3{0, 0.45f, 0}); mb.rotateX(-9.0f); mb.addBox(Vec3{}, {0.94f, 0.03f, 0.68f}, palette::hex("6E757B")); mb.popMatrix();
+    for (int i = 0; i < 3; ++i) { mb.pushMatrix(); mb.translate({x - 0.3f - 0.02f * float(i), 0.13f, z - 0.34f - 0.29f * float(i)}); mb.rotateZ(90.0f); mb.addCylinder({0, -0.11f, 0}, 0.125f, 0.125f, 0.22f, 14, palette::hex("CDB161"), true, true, palette::hex("B79A4B")); mb.popMatrix(); }
+    for (int i = 0; i < 22; ++i) { const Vec3 p{rng.range(-x, x) * 0.94f, 0.03f, rng.range(-z, z) * 0.94f}; for (int k = 0; k < 3; ++k) mb.addBox(p + Vec3{rng.range(-0.03f, 0.03f), 0.022f, rng.range(-0.03f, 0.03f)}, {0.006f, rng.range(0.03f, 0.06f), 0.006f}, palette::hex("7FA64E")); }
 }
 
 } // namespace cityscape::buildingmesh::landmarks

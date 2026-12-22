@@ -7,6 +7,8 @@
 #include "math/rng.h"
 #include "render/mesh.h"
 
+#include <string>
+
 namespace cityscape::buildingmesh {
 
 // Shared with the rest of the building models.
@@ -28,6 +30,8 @@ void harbour(MeshBuilder& mb, const Vec3& foot, Rng& rng);
 void terminal(MeshBuilder& mb, const Vec3& foot, Rng& rng);
 void hangar(MeshBuilder& mb, const Vec3& foot, Rng& rng);
 void controlTower(MeshBuilder& mb, const Vec3& foot, Rng& rng);
+// Grazing behind a fence or a wall, or rows of fruit trees.
+void field(MeshBuilder& mb, const Vec3& foot, const std::string& id, Rng& rng);
 void hotel(MeshBuilder& mb, const Vec3& foot, int floors, Rng& rng);
 void carPark(MeshBuilder& mb, const Vec3& foot, Rng& rng);
 void policeStation(MeshBuilder& mb, const Vec3& foot, int floors, Rng& rng);

@@ -28,6 +28,7 @@ struct SoundScene {
     float plane = 0, planePan = 0, planePower = 0;
     float train = 0, trainPan = 0;
     float racing = 0, racingPan = 0;
+    float rocket = 0, rocketPan = 0;
     float works = 0;                    // factories and building sites
     float concert = 0, concertPan = 0;
     float concertCrowd = 0;             // how full the place is
@@ -39,7 +40,7 @@ struct SoundScene {
 };
 
 enum class Sfx : uint8_t {
-    Click = 0, Error, Build, Road, Demolish, Plant, Cash, Fanfare, Bell, ShipHorn, TrainHorn, CarHorn, Thunder, Cheer, Applause, SchoolBell, Splash, Count
+    Click = 0, Error, Build, Road, Demolish, Plant, Cash, Fanfare, Bell, ShipHorn, TrainHorn, CarHorn, Thunder, Cheer, Applause, SchoolBell, Splash, Boom, Count
 };
 
 class Sound {

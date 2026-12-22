@@ -1,6 +1,7 @@
 #include "agents/movers.h"
 #include "mesh/aircraft_mesh.h"
 #include "mesh/landmarks.h"
+#include "mesh/military_mesh.h"
 #include "mesh/venues.h"
 
 #include <algorithm>
@@ -35,15 +36,16 @@ float turnTo(float from, float to) { return std::fmod(to - from + 540.0f, 360.0f
 void Movers::initialise(int32_t seed) {
     rng_.reseed(seed);
     trains_.initialise(seed ^ 0x7121);
-    runways_.clear(); helis_.clear(); tracks_.clear(); crossings_.clear(); gate_.clear(); flying_.clear();
+    runways_.clear(); helis_.clear(); wings_.clear(); tracks_.clear(); crossings_.clear(); gate_.clear(); flying_.clear();
     clock_ = 0.0f;
     if (!batch_.empty()) return;
     trains_.addModels(batch_);
     plane_ = batch_.add([](MeshBuilder& mb) { aircraftmesh::airliner(mb, palette::hex("1D5C93")); });
     light_ = batch_.add(aircraftmesh::lightAircraft);
-    const Color bodies[] = {palette::hex("E8EBED"), palette::hex("F0C62E"), palette::hex("A9302B")};
-    const Color trims[]  = {palette::hex("2456B0"), palette::hex("C8302A"), palette::hex("E8E4DA")};
-    for (int i = 0; i < 3; ++i) heliBody_[i] = batch_.add([&](MeshBuilder& mb) { aircraftmesh::helicopter(mb, bodies[i], trims[i]); });
+    const Color bodies[] = {palette::hex("E8EBED"), palette::hex("F0C62E"), palette::hex("A9302B"), palette::hex("515A38")};
+    const Color trims[]  = {palette::hex("2456B0"), palette::hex("C8302A"), palette::hex("E8E4DA"), palette::hex("3F462C")};
+    jet_ = batch_.add([](MeshBuilder& mb) { militarymesh::jet(mb, true); });
+    for (int i = 0; i < 4; ++i) heliBody_[i] = batch_.add([&](MeshBuilder& mb) { aircraftmesh::helicopter(mb, bodies[i], trims[i]); });
     rotor_ = batch_.add([](MeshBuilder& mb) {
         for (int i = 0; i < 4; ++i) { mb.pushMatrix(); mb.rotateY(float(i) * 90.0f); mb.addBox({0.42f, 0, 0}, {0.8f, 0.008f, 0.045f}, palette::hex("34373C")); mb.popMatrix(); }
         mb.addCylinder({0, -0.02f, 0}, 0.04f, 0.03f, 0.04f, 10, palette::hex("55595E"), true);
@@ -64,6 +66,7 @@ void Movers::follow(const WorldGrid& grid, const RoadNetwork& roads, const Build
     tracks_.clear();
     std::vector<Runway> strips;
     std::vector<Heli> fleet;
+    std::vector<Wing> wings;
     for (const BuildingInstance& b : buildings.buildings()) {
         if (!b.def || !b.isComplete()) continue;
         const float a = float(b.rotation) * 90.0f * kDeg2Rad;
@@ -87,6 +90,11 @@ void Movers::follow(const WorldGrid& grid, const RoadNetwork& roads, const Build
             for (const Runway& o : runways_) if (o.id == b.id) r.clock = o.clock;
             strips.push_back(r);
         } else if (b.def->id == "race_track") tracks_.push_back({b.worldCentre, foot, a});
+        if (b.def->id == "air_base") {
+            Wing w{b.id, b.worldCentre + fz * militarymesh::airStripZ({foot.x - 0.14f, 0, foot.z - 0.14f}), fx, fz * -1.0f, foot.x, float(b.id % 5) * 11.0f};
+            for (const Wing& o : wings_) if (o.id == b.id) w.clock = o.clock;
+            wings.push_back(w);
+        }
         const bool deck = b.def->id == "hospital", pad = b.def->id == "helipad", police = b.def->id == "police_station";
         if (deck || pad || police) {
             Heli h{};
@@ -100,9 +108,18 @@ void Movers::follow(const WorldGrid& grid, const RoadNetwork& roads, const Build
             for (const Heli& o : helis_) if (o.base == b.id) { h = o; }
             fleet.push_back(h);
         }
+        if (b.def->id == "army_base")
+            for (int i = 0; i < 2; ++i) {
+                const Vec3 pad = militarymesh::armyPad({foot.x - 0.14f, 0, foot.z - 0.14f}, i);
+                Heli h{}; h.base = -(b.id * 2 + i + 2); h.livery = 3;
+                h.pad = b.worldCentre + fx * pad.x + fz * pad.z + Vec3{0, pad.y, 0}; h.at = h.pad; h.wait = rng_.range(3.0f, 10.0f) + float(i) * 9.0f;
+                for (const Heli& o : helis_) if (o.base == h.base) h = o;
+                fleet.push_back(h);
+            }
     }
     runways_ = std::move(strips);
     helis_ = std::move(fleet);
+    wings_ = std::move(wings);
     crossings_.clear();
     roads.rails().forEach([&](Coord c) { if (roads.hasRoad(c)) crossings_.push_back(c); });
     gate_.resize(crossings_.size() * 2, 0.0f);
@@ -231,11 +248,44 @@ void Movers::update(const WorldGrid& grid, RoadNetwork& roads, const BuildingReg
         }
     }
 
+    // Fighter jets, two at a time: off the strip, a wide circuit, and home.
+    for (Wing& w : wings_) {
+        w.clock += dt;
+        const float round = 64.0f, t0 = std::fmod(w.clock, round);
+        const float up = std::max(0.0f, w.centre.y) + 0.05f, h = 13.0f;
+        const auto at = [&](float along, float out, float high) { return w.centre + w.axis * along + w.side * out + Vec3{0, up - w.centre.y + high, 0}; };
+        const float L = w.length;
+        const Vec3 way[] = {at(-L * 0.42f, 0, 0), at(-L * 0.34f, 0, 0), at(L * 0.1f, 0, 0), at(L * 0.45f, 0, 0.35f), at(L * 0.45f + 14, 0, 6), at(L + 26, 8, h), at(L + 34, 34, h + 5), at(L + 6, 58, h + 7), at(-L - 10, 56, h + 5), at(-L - 38, 34, h), at(-L - 36, 8, 8.5f), at(-L - 18, 0, 4.2f), at(-L * 0.62f, 0, 0.5f), at(-L * 0.36f, 0, 0), at(L * 0.05f, 0, 0), at(L * 0.3f, 0, 0)};
+        constexpr int n = int(std::size(way));
+        static const float when[] = {0, 1.2f, 3.6f, 5.0f, 6.8f, 9.2f, 12.4f, 16.0f, 21.0f, 25.0f, 28.0f, 30.4f, 34.0f, 35.6f, 38.6f, 42.5f};
+        for (int k = 0; k < 2; ++k) {
+            const float t = t0 - float(k) * 0.9f;
+            if (t < 0.0f || t > when[n - 1]) continue;
+            const auto fly = [&](float q) {
+                q = clampf(q, 0.0f, when[n - 1]); int i = 0; while (i < n - 2 && q > when[i + 1]) ++i;
+                const Vec3 p0 = way[std::max(0, i - 1)], p1 = way[i], p2 = way[i + 1], p3 = way[std::min(n - 1, i + 2)];
+                const float dt0 = std::max(0.1f, when[i + 1] - when[std::max(0, i - 1)]), dt1 = when[i + 1] - when[i], dt2 = std::max(0.1f, when[std::min(n - 1, i + 2)] - when[i]);
+                const float u = (q - when[i]) / dt1, u2 = u * u, u3 = u2 * u; const Vec3 m0 = (p2 - p0) * (dt1 / dt0), m1 = (p3 - p1) * (dt1 / dt2);
+                return p1 * (2 * u3 - 3 * u2 + 1) + m0 * (u3 - 2 * u2 + u) + p2 * (3 * u2 - 2 * u3) + m1 * (u3 - u2);
+            };
+            Vec3 p = fly(t); const Vec3 a = fly(t - 0.12f), b = fly(t + 0.12f), c = fly(t + 0.5f);
+            const Vec3 v = b - a, v2 = c - b; if (v.length() < 0.001f) continue;
+            const float head = std::atan2(v.x, v.z), pitch = std::atan2(v.y, std::hypot(v.x, v.z)), bend = std::remainder(std::atan2(v2.x, v2.z) - head, kTwoPi);
+            const Vec3 left{std::cos(head), 0, -std::sin(head)};
+            p += left * (k ? -0.42f : 0.42f) * (1.0f + std::min(2.0f, (p.y - up) * 0.3f));
+            p.y = std::max(p.y, grid.sampleHeight(clampf(p.x, 0.0f, mapWidth_), clampf(p.z, 0.0f, mapDepth_)) + (p.y - up > 2.0f ? 2.5f : 0.03f));
+            const float bank = p.y - up > 1.0f ? clampf(-bend * 3.2f, -1.25f, 1.25f) : 0.0f;
+            batch_.place(jet_, Mat4::translation(p + Vec3{0, p.y - up < 0.3f ? -0.02f : 0.0f, 0}) * Mat4::rotationY(head) * Mat4::rotationX(-pitch) * Mat4::rotationZ(bank));
+            Flying f{p, head * kRad2Deg, pitch * kRad2Deg, bank * kRad2Deg, true, false, true};
+            flying_.push_back(f);
+        }
+    }
+
     // Helicopters.
     for (Heli& h : helis_) {
         const Trouble duty = h.livery == 0 ? Trouble::Crime : Trouble::Medical;
         const Incident* call = nullptr;
-        if (h.livery != 2) for (const Incident& i : emergencies.incidents()) if (i.kind == duty && !i.over) { call = &i; break; }
+        if (h.livery < 2) for (const Incident& i : emergencies.incidents()) if (i.kind == duty && !i.over) { call = &i; break; }
         if (!h.out) {
             h.wait -= dt * (call ? 6.0f : 1.0f);
             h.at = h.pad;
@@ -296,6 +346,12 @@ void Movers::lights(Particles& p, float night) const {
     for (const Flying& f : flying_) {
         const float a = f.heading * kDeg2Rad;
         const Vec3 fwd{std::sin(a), 0, std::cos(a)}, left{fwd.z, 0, -fwd.x};
+        if (f.jet) {
+            const float climb = std::sin(f.pitch * kDeg2Rad);
+            for (float e : {-0.05f, 0.05f}) for (int i = 0; i < 6; ++i) lamp(f.at - (fwd + Vec3{0, climb, 0}) * (0.66f + 0.075f * float(i)) + left * e + Vec3{0, 0.24f, 0}, 0.1f - 0.011f * float(i), i < 2 ? Color{0.7f, 0.8f, 1.0f, 0.9f} : Color{1.0f, 0.55f, 0.2f, 0.65f});
+            for (int i = 0; i < 14; ++i) p.sprite(f.at - (fwd + Vec3{0, climb, 0}) * (1.2f + float(i) * 0.5f) + Vec3{0, 0.22f, 0}, 0.1f + 0.03f * float(i), Color{0.8f, 0.81f, 0.83f, 0.16f * (1.0f - float(i) / 14.0f)}, 0.0f, float(i));
+            continue;
+        }
         lamp(f.at + left * 1.1f + fwd * -0.4f + Vec3{0, 0.32f, 0}, 0.10f + 0.1f * night, Color{1.0f, 0.15f, 0.1f, 0.9f});
         lamp(f.at - left * 1.1f + fwd * -0.4f + Vec3{0, 0.32f, 0}, 0.10f + 0.1f * night, Color{0.15f, 1.0f, 0.35f, 0.9f});
         if (blink) lamp(f.at + Vec3{0, 0.2f, 0}, 0.35f, Color{1.0f, 1.0f, 1.0f, 0.9f});
@@ -333,7 +389,7 @@ void Movers::lights(Particles& p, float night) const {
 
 std::vector<Movers::Noise> Movers::noises() const {
     std::vector<Noise> out;
-    for (const Flying& f : flying_) if (f.lights) out.push_back({NoiseKind::Plane, f.at, f.contrail ? 0.15f : f.pitch > 1.0f ? 1.0f : 0.45f});
+    for (const Flying& f : flying_) if (f.lights) out.push_back({NoiseKind::Plane, f.at, f.contrail ? 0.15f : f.jet || f.pitch > 1.0f ? 1.0f : 0.45f});
     for (const Heli& h : helis_) if (h.out || h.wait < 2.5f) out.push_back({NoiseKind::Helicopter, h.at, 1.0f});
     trains_.eachFront([&](const Vec3& at, float, bool) { out.push_back({NoiseKind::Train, at, 1.0f}); });
     for (const Track& t : tracks_) out.push_back({NoiseKind::Racing, t.centre, 1.0f});

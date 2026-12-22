@@ -7,7 +7,7 @@ namespace cityscape {
 
 void Listener::hear(Sound& sound, const Camera& camera, const WorldGrid& grid, const RoadNetwork& roads, const BuildingRegistry& buildings,
                     const CitySimulation& sim, const CityState& city, const AgentManager& agents, const Movers& movers, const Boats& boats,
-                    const Crowds& crowds, const WeatherState& sky, float day, bool inMenu, bool running, float effects, float music, float dt) {
+                    const Crowds& crowds, const Rockets& rockets, const WeatherState& sky, float day, bool inMenu, bool running, float effects, float music, float dt) {
     const Vec3 ear = camera.focus(), eye = camera.eye();
     Vec3 ahead = ear - eye; ahead.y = 0.0f; ahead = ahead.length() > 0.01f ? ahead.normalised() : Vec3{0, 0, 1};
     const Vec3 right{-ahead.z, 0, ahead.x};
@@ -79,6 +79,10 @@ void Listener::hear(Sound& sound, const Camera& camera, const WorldGrid& grid, c
                     default: if (g * 0.8f > s.racing) { s.racing = g * 0.8f; s.racingPan = pan(n.at); } break;
                 }
             }
+            if (rockets.power() > 0.0f) { Vec3 at = rockets.where(); const float up = at.y; at.y = 0; s.rocket = rockets.power() * gain(at, 42.0f) / (1.0f + up * 0.02f); s.rocketPan = pan(rockets.where()); }
+            // Two cracks as the booster comes down through the speed of sound.
+            for (float t : {SpaceProgram::kDown - 7.0f, SpaceProgram::kDown - 6.65f}) if (lastFlight_ < t && city.space.flight >= t && lastFlight_ > 0.0f) sound.play(Sfx::Boom, 0.9f * effects);
+            lastFlight_ = city.space.flight;
             s.plane *= 0.75f; s.train *= 0.8f; s.siren *= 0.8f;
         }
         const MusicScene& m = city.music;
@@ -116,7 +120,7 @@ void Listener::hear(Sound& sound, const Camera& camera, const WorldGrid& grid, c
             }
             if (sky.kind == WeatherKind::Storm && (thunder_ -= dt) < 0.0f) { thunder_ = rng_.range(7.0f, 22.0f); sound.play(Sfx::Thunder, rng_.range(0.35f, 1.0f) * effects, rng_.range(-0.7f, 0.7f)); }
         }
-        for (float* v : {&s.wind, &s.rain, &s.sea, &s.birds, &s.crickets, &s.traffic, &s.crowd, &s.siren, &s.helicopter, &s.plane, &s.train, &s.racing, &s.works, &s.concert, &s.concertCrowd}) *v *= effects;
+        for (float* v : {&s.wind, &s.rain, &s.sea, &s.birds, &s.crickets, &s.traffic, &s.crowd, &s.siren, &s.helicopter, &s.plane, &s.train, &s.rocket, &s.racing, &s.works, &s.concert, &s.concertCrowd}) *v *= effects;
     }
     sound.set(s);
 }

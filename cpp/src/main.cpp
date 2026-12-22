@@ -20,10 +20,12 @@
 #include "ui/hud.h"
 #include "ui/main_menu.h"
 #include "agents/boats.h"
+#include "agents/countryside.h"
 #include "agents/crowds.h"
 #include "audio/listener.h"
 #include "audio/sound.h"
 #include "agents/movers.h"
+#include "agents/rockets.h"
 #include "save/save_game.h"
 #include "sim/city_state.h"
 #include "sim/city_simulation.h"
@@ -146,6 +148,7 @@ int main(int argc, char** argv) {
     bool showMenu = argc <= 1;      // the title screen, unless told what to do
     std::string forcedMenu, saveTest, loadPath;
     int forcedLayer = 0;
+    float forcedFlight = SpaceProgram::kIdle;
     bool scratchTest = false, startNew = false;
     float settleSeconds = 0.0f;      // let the streets run this long before the first frame
     float forcedHour = -1.0f;        // show the city at this time of day
@@ -187,6 +190,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--save-test") && i + 1 < argc) saveTest = argv[++i];
         else if (!std::strcmp(a, "--starter")) scratchTest = startNew = true;
         else if (!std::strcmp(a, "--sound-test") && i + 1 < argc) return Sound::tour(argv[++i]) ? 0 : 1;
+        else if (!std::strcmp(a, "--flight") && i + 1 < argc) forcedFlight = float(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--layer") && i + 1 < argc) forcedLayer = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--settle") && i + 1 < argc) settleSeconds = float(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--time") && i + 1 < argc) forcedHour = float(std::atof(argv[++i]));
@@ -350,10 +354,13 @@ int main(int argc, char** argv) {
     AgentManager agents;
     Boats boats;
     Crowds crowds;
+    Countryside farms;
+    Rockets rockets;
     Sound sound;
     Listener listener;
     Movers movers;
     boats.initialise(terrainSettings.seed ^ 0x0A7B);
+    farms.initialise(terrainSettings.seed ^ 0x77);
     movers.initialise(terrainSettings.seed ^ 0x3F1D);
     agents.initialise(*grid, roads, terrainSettings.seed ^ 0x4A9E);
     agents.setShops(registry);
@@ -662,6 +669,7 @@ int main(int argc, char** argv) {
         agents.setHomes(registry);
         movers.follow(*grid, roads, registry);
         boats.follow(*grid, registry);
+        farms.follow(*grid, registry);
         float slide = 0.0f; int overlaps = 0, stuck = 0, frames = 0;
         for (float t = 0.0f; t < settleSeconds; t += 0.05f) {
             sim.update(*grid, roads, registry, city, 0.05f, 1.0f);
@@ -682,10 +690,11 @@ int main(int argc, char** argv) {
             for (int k = 0; k < agents.personCount(); ++k) near += agents.person(k).valid && (agents.person(k).at - p.at).length() < 1.6f;
             if (near > most) { most = near; busiest = p.at; }
         }
-        static const char* kBoats[] = {"rowing", "sailing", "narrowboat", "motorboat", "trawler", "ferry", "container"};
+        static const char* kBoats[] = {"rowing", "sailing", "narrowboat", "motorboat", "trawler", "ferry", "container", "destroyer", "submarine"};
         std::printf("transport: %d boats, %d aground:", boats.count(), boats.aground(*grid));
         for (const Boats::Sighting& b : boats.sightings()) std::printf(" %s %.0f,%.0f", kBoats[int(b.kind)], double(b.at.x), double(b.at.z));
         std::printf("\n");
+        std::printf("transport: %d jets, %d tractors, serving %d %d %d, travel %d an hour\n", movers.jets(), farms.tractors(), city.forces.serving[0], city.forces.serving[1], city.forces.serving[2], city.travel.perHour);
         std::printf("transport: busiest pavement %.1f %.1f, %d people\n", double(busiest.x), double(busiest.z), most);
         registry.refresh(*grid);
         std::printf("transport: %d trains, %d stations, %d runways, %d helicopters\n", movers.trains().count(), movers.trains().stations(), movers.runways(), movers.helicopters());
@@ -714,6 +723,8 @@ int main(int argc, char** argv) {
         agents.follow(*grid, roads, trafficPlan());
         boats.initialise(grid->seed() ^ 0x0A7B);
         boats.follow(*grid, registry);
+        farms.initialise(grid->seed() ^ 0x77);
+        farms.follow(*grid, registry);
         movers.initialise(grid->seed() ^ 0x3F1D);
         movers.follow(*grid, roads, registry);
         placement.setTool(nullptr);
@@ -785,6 +796,7 @@ int main(int argc, char** argv) {
 
     hud.setLayer(CityLayer(std::clamp(forcedLayer, 0, int(CityLayer::Count) - 1)));
     if (shotPath.empty()) platform->startAudio(&Sound::callback, &sound);
+    if (forcedFlight > SpaceProgram::kIdle) city.space.flight = forcedFlight;
     int framesDrawn = 0;
     while (platform->pumpEvents(input)) {
         // A picture was asked for: let things settle for a few frames, then stop.
@@ -881,6 +893,7 @@ int main(int argc, char** argv) {
                 agents.setHomes(registry);
                 movers.follow(*grid, roads, registry);
                 boats.follow(*grid, registry);
+                farms.follow(*grid, registry);
             }
             // Long steps are taken in short ones, or fast forward has cars
             // jumping through each other.
@@ -903,8 +916,10 @@ int main(int argc, char** argv) {
             weather.tick(city.season01,
                          float(std::min(dt, 0.1f)) * gameSpeed / CitySimulation::kSecondsPerDay * 0.25f);
         const WeatherState& sky = weather.state();
+        farms.update(*grid, registry, city.hour, city.month, camera.eye(), std::min(0.1f, dt) * std::min(gameSpeed, 3.0f));
+        rockets.update(registry, city.space, std::min(0.1f, dt));
         crowds.update(*grid, registry, city.music, city.hour, sky.precipitation > 0.25f, camera.eye(), float(std::min(0.1f, dt)) * std::min(gameSpeed, 1.0f));
-        listener.hear(sound, camera, *grid, roads, registry, sim, city, agents, movers, boats, crowds, sky, Daylight::at(city.hour, city.season01).day, inMenu, gameSpeed > 0.0f,
+        listener.hear(sound, camera, *grid, roads, registry, sim, city, agents, movers, boats, crowds, rockets, sky, Daylight::at(city.hour, city.season01).day, inMenu, gameSpeed > 0.0f,
                       float(hud.settings().soundPercent) / 100.0f, float(hud.settings().musicPercent) / 100.0f, float(dt));
 
         // Snow settling on the ground is baked into the terrain mesh, so it
@@ -968,7 +983,7 @@ int main(int argc, char** argv) {
             if (layers & 0x01) terrainView.drawGround();
             if (layers & 0x02) roads.draw();
             if (layers & 0x04) { registry.draw(); sim.farms().draw(); }
-            if (layers & 0x20) { agents.draw(); movers.draw(); boats.draw(); crowds.draw(); }
+            if (layers & 0x20) { agents.draw(); movers.draw(); boats.draw(); crowds.draw(); farms.draw(); rockets.draw(); }
             // Leaves are flat cards, seen from both sides.
             if (layers & 0x08) { gl::Disable(gl::CULL_FACE); terrainView.drawScenery(); gl::Enable(gl::CULL_FACE); }
         };
@@ -1135,6 +1150,8 @@ int main(int argc, char** argv) {
             }
             movers.lights(particles, 1.0f - lit.sky.day);
             boats.effects(particles, 1.0f - lit.sky.day);
+            farms.effects(particles);
+            rockets.effects(particles, 1.0f - lit.sky.day);
             crowds.effects(particles, registry, city.music, 1.0f - lit.sky.day);
             if (!particles.empty()) {
                 gl::Enable(gl::BLEND);
@@ -1180,6 +1197,13 @@ int main(int argc, char** argv) {
                 Hud::Citizen c;
                 c.name = opinions::personName(p.seed);
                 c.job = p.job;
+                // Children on the street are children; anyone else is as old as they are.
+                c.age = c.job == "Child" ? 6 + int(p.seed % 8u) : c.job == "Student" ? 14 + int(p.seed % 7u) : std::max(18, ageOf(p.seed));
+                if (c.job == "Resident" && mayServe(p.seed) && city.forces.total() > 0) {
+                    int most = 0; for (int k = 1; k < Forces::kServices; ++k) if (city.forces.serving[k] > city.forces.serving[most]) most = k;
+                    const int pick = int(p.seed / 7u % 3u);
+                    c.job = std::string("Serving in the ") + Forces::name(Service(city.forces.serving[pick] > 0 ? pick : most));
+                }
                 c.gift = giftText(giftOf(p.seed));
                 for (const Band& b : city.music.bands) if (std::find(b.members.begin(), b.members.end(), p.seed) != b.members.end()) c.band = b.name();
                 c.home = p.home;
@@ -1279,6 +1303,11 @@ int main(int argc, char** argv) {
 
             if (!forcedUi.empty()) {
                 if (forcedUi == "budget")   hud.openWindow(Hud::Window::Budget);
+                if (forcedUi == "space")
+                    for (const BuildingInstance& b : registry.buildings()) if (b.def && b.def->id == "space_centre") { hud.inspect(b.id); break; }
+                if (forcedUi == "travel")   hud.openWindow(Hud::Window::Travel);
+                if (forcedUi == "base")
+                    for (const BuildingInstance& b : registry.buildings()) if (Forces::of(b) != Service::Count) { hud.inspect(b.id); break; }
                 if (forcedUi == "bands")    hud.openWindow(Hud::Window::Bands);
                 if (forcedUi == "arena")
                     for (const BuildingInstance& b : registry.buildings()) if (MusicScene::seats(b) > 0) { hud.inspect(b.id); if (b.def->id == "concert_arena") break; }

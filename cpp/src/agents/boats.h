@@ -17,7 +17,7 @@
 
 namespace cityscape {
 
-enum class BoatKind : uint8_t { Rowing = 0, Sailing, Narrowboat, Motorboat, Trawler, Ferry, Container, Count };
+enum class BoatKind : uint8_t { Rowing = 0, Sailing, Narrowboat, Motorboat, Trawler, Ferry, Container, Destroyer, Submarine, Count };
 
 namespace boatmesh {
 void build(MeshBuilder& mb, BoatKind kind, int32_t seed);    // floating at y=0, bow to +Z
@@ -44,10 +44,10 @@ public:
 
 private:
     struct Boat {
-        BoatKind kind; int look; int32_t body; Vec3 at; float heading, speed, wait, phase;
+        BoatKind kind; int look; int32_t body; Vec3 at; float heading, speed, wait, phase; float sunk = 0;
         std::vector<Coord> way; size_t next = 0;
     };
-    struct Body { std::vector<Coord> tiles; int widest = 0; bool sea = false; std::vector<Coord> docks; };
+    struct Body { std::vector<Coord> tiles; int widest = 0; bool sea = false; std::vector<Coord> docks, piers, yards; };
 
     bool fits(BoatKind k, Coord c) const;
     bool route(Boat& b, Coord to);

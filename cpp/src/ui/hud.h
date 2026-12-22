@@ -50,7 +50,7 @@ struct HudActions {
 
 class Hud {
 public:
-    enum class Window { None, Budget, Settings, Building, People, Person, Menu, Bands };
+    enum class Window { None, Budget, Settings, Building, People, Person, Menu, Bands, Travel };
 
     HudActions draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
                     const BuildingRegistry& registry, const Thumbnails& thumbs,
@@ -78,7 +78,7 @@ public:
     void setClock(double now) { now_ = now; }
     void reset() { category_ = BuildCategory::Count; window_ = Window::None; inspected_ = -1; dismissedBefore_ = -1.0; guideHidden_ = false; layer_ = CityLayer::Normal; layersOpen_ = false; pins_.clear(); status_.clear(); }
     // Someone in the street, and what they have to say.
-    struct Citizen { std::string gift, band; std::string name, job, says; int32_t home = -1; float stars = 0.0f; Topic worst = Topic::Power; };
+    struct Citizen { std::string gift, band; int age = 0; std::string name, job, says; int32_t home = -1; float stars = 0.0f; Topic worst = Topic::Power; };
     void meet(Citizen c) { citizen_ = std::move(c); window_ = Window::Person; }
     void setStatusLine(const std::string& s) { status_ = s; }
     bool pointerOverUi() const { return pointerOverUi_; }
@@ -102,6 +102,7 @@ private:
     void drawPeople(Frame& f);
     void drawPerson(Frame& f);
     void drawBands(Frame& f);
+    void drawTravel(Frame& f);
     void drawMenu(Frame& f);
     void drawGuide(Frame& f);
     void drawLayers(Frame& f);

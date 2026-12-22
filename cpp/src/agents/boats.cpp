@@ -1,5 +1,6 @@
 #include "agents/boats.h"
 #include "mesh/citizen_mesh.h"
+#include "mesh/military_mesh.h"
 #include "world/gridmath.h"
 
 #include <algorithm>
@@ -46,11 +47,13 @@ void crew(MeshBuilder& mb, const Vec3& at, float turn, int32_t seed, CitizenRole
 } // namespace
 
 float length(BoatKind k) {
-    static const float kLong[] = {0.62f, 1.25f, 1.9f, 0.95f, 1.5f, 2.7f, 5.6f};
+    static const float kLong[] = {0.62f, 1.25f, 1.9f, 0.95f, 1.5f, 2.7f, 5.6f, 3.8f, 3.0f};
     return kLong[int(k)];
 }
 
 void build(MeshBuilder& mb, BoatKind kind, int32_t seed) {
+    if (kind == BoatKind::Destroyer) { militarymesh::destroyer(mb); return; }
+    if (kind == BoatKind::Submarine) { militarymesh::submarine(mb); return; }
     Rng rng(seed);
     const Color white = palette::hex("EDEFEF"), wood = palette::hex("A9824F"), dark = palette::hex("2A2E33"), steel = palette::hex("9AA3AA"), red = palette::hex("A8322A");
     const Color paints[] = {palette::hex("1F4F86"), palette::hex("2F6B4C"), palette::hex("8E2B2B"), palette::hex("23272E"), palette::hex("D9A62E")};
@@ -164,9 +167,9 @@ void build(MeshBuilder& mb, BoatKind kind, int32_t seed) {
 
 namespace {
 // How far from the shore each needs to stay, how fast it goes, how tall it is.
-constexpr int   kRoom[]  = {1, 2, 1, 2, 2, 3, 5};
-constexpr float kPace[]  = {0.22f, 0.5f, 0.3f, 1.1f, 0.55f, 0.75f, 0.6f};
-constexpr bool  kLow[]   = {true, false, true, true, false, false, false};
+constexpr int   kRoom[]  = {1, 2, 1, 2, 2, 3, 5, 4, 4};
+constexpr float kPace[]  = {0.22f, 0.5f, 0.3f, 1.1f, 0.55f, 0.75f, 0.6f, 0.95f, 0.6f};
+constexpr bool  kLow[]   = {true, false, true, true, false, false, false, false, false};
 }
 
 void Boats::initialise(int32_t seed) {
@@ -222,11 +225,12 @@ void Boats::survey(const WorldGrid& grid, const BuildingRegistry& buildings) {
             bodies_.push_back(std::move(body));
         }
     for (const BuildingInstance& b : buildings.buildings()) {
-        if (!b.def || b.def->id != "dock" || !b.isComplete()) continue;
-        for (int reach = 1, done = 0; reach < 7 && !done; ++reach)
+        const bool pier = b.def && b.def->id == "ferry_terminal", yard = b.def && b.def->id == "naval_yard";
+        if (!b.def || (b.def->id != "dock" && !pier && !yard) || !b.isComplete()) continue;
+        for (int reach = 1, done = 0; reach < 9 && !done; ++reach)
             for (int z = b.origin.z - reach; z < b.origin.z + b.sizeZ() + reach && !done; ++z)
                 for (int x = b.origin.x - reach; x < b.origin.x + b.sizeX() + reach && !done; ++x)
-                    if (grid.inBounds(x, z) && room({x, z}) >= 2) { bodies_[size_t(bodyOf_[size_t(z * width_ + x)])].docks.push_back({x, z}); done = 1; }
+                    if (grid.inBounds(x, z) && room({x, z}) >= (pier ? 3 : yard ? 4 : 2)) { Body& w = bodies_[size_t(bodyOf_[size_t(z * width_ + x)])]; (pier ? w.piers : yard ? w.yards : w.docks).push_back({x, z}); done = 1; }
     }
 }
 
@@ -262,7 +266,7 @@ void Boats::follow(const WorldGrid& grid, const BuildingRegistry& buildings) {
     // The shape of the water, its bridges and its docks, boiled down to a number.
     uint32_t print = 2166136261u;
     for (size_t i = 0; i < grid.rawTiles().size(); ++i) { const Tile& t = grid.rawTiles()[i]; if (t.isWater()) print = (print ^ uint32_t(i * 4 + (t.hasRoad() ? 1 : 0) + ((t.flags & TF_Rail) ? 2 : 0))) * 16777619u; }
-    for (const BuildingInstance& b : buildings.buildings()) if (b.def && b.def->id == "dock") print = (print ^ uint32_t(b.id + 7)) * 16777619u;
+    for (const BuildingInstance& b : buildings.buildings()) if (b.def && (b.def->id == "dock" || b.def->id == "ferry_terminal" || b.def->id == "naval_yard")) print = (print ^ uint32_t(b.id + 7)) * 16777619u;
     if (print == print_) return;
     print_ = print;
     survey(grid, buildings);
@@ -281,15 +285,15 @@ void Boats::follow(const WorldGrid& grid, const BuildingRegistry& buildings) {
     fleet_ = std::move(keep);
     for (size_t i = 0; i < bodies_.size() && fleet_.size() < 40; ++i) {
         const Body& w = bodies_[i];
-        const int area = int(w.tiles.size()), docks = int(w.docks.size());
+        const int area = int(w.tiles.size()), docks = int(w.docks.size()), piers = int(w.piers.size()), yards = int(w.yards.size());
         std::array<int, int(BoatKind::Count)> want{};
-        if (w.sea) want = {0, std::clamp(area / 900, 0, 6), 0, std::clamp(area / 1500, 0, 4), std::clamp(area / 2500, 0, 3) + docks * 2, docks > 0 ? 1 : area > 6000 ? 1 : 0, area > 3000 ? 1 + (docks > 0) : 0};
-        else if (area >= 25) want = {std::clamp(area / 60, 1, 3), std::clamp(area / 130, 0, 3), w.widest <= 3 && area > 60 ? std::clamp(area / 120, 1, 3) : 0, 0, docks, 0, 0};
+        if (w.sea) want = {0, std::clamp(area / 900, 0, 6), 0, std::clamp(area / 1500, 0, 4), std::clamp(area / 2500, 0, 3) + docks * 2, std::min(6, piers * 2) + (piers == 0 && area > 6000), area > 3000 ? 1 + (docks > 0) : 0, std::min(4, yards * 2), std::min(4, yards * 2)};
+        else if (area >= 25) want = {std::clamp(area / 60, 1, 3), std::clamp(area / 130, 0, 3), w.widest <= 3 && area > 60 ? std::clamp(area / 120, 1, 3) : 0, 0, docks, w.widest >= 3 ? std::min(3, piers) : 0, 0, 0, 0};
         for (int k = 0; k < int(BoatKind::Count); ++k)
             for (int made = have[i][size_t(k)], tries = 0; made < want[size_t(k)] && tries < 60; ++tries) {
                 const Coord c = w.tiles[size_t(rng_.range(0, area))];
                 if (!fits(BoatKind(k), c)) continue;
-                Boat b{BoatKind(k), rng_.range(0, 3), int32_t(i), {float(c.x) + 0.5f, grid.getWaterLevel(c), float(c.z) + 0.5f}, rng_.range(0.0f, 360.0f), 0.0f, rng_.range(0.0f, 5.0f), rng_.range(0.0f, 9.0f), {}, 0};
+                Boat b{BoatKind(k), rng_.range(0, 3), int32_t(i), {float(c.x) + 0.5f, grid.getWaterLevel(c), float(c.z) + 0.5f}, rng_.range(0.0f, 360.0f), 0.0f, rng_.range(0.0f, 5.0f), rng_.range(0.0f, 9.0f), 0.0f, {}, 0};
                 fleet_.push_back(std::move(b)); ++made;
             }
     }
@@ -309,11 +313,12 @@ void Boats::update(const WorldGrid& grid, float dt, float wind) {
             if (routes < 1) {
                 ++routes;
                 const Body& w = bodies_[size_t(b.body)];
-                const bool works = b.kind == BoatKind::Trawler || b.kind == BoatKind::Ferry;
-                bool docking = works && !w.docks.empty() && rng_.chance(0.5f), ok = false;
+                const bool works = b.kind == BoatKind::Trawler || b.kind == BoatKind::Ferry || b.kind >= BoatKind::Destroyer;
+                const std::vector<Coord>& home = b.kind == BoatKind::Ferry ? w.piers : b.kind >= BoatKind::Destroyer ? w.yards : w.docks;
+                bool docking = works && !home.empty() && rng_.chance(b.kind == BoatKind::Ferry ? 0.7f : b.kind >= BoatKind::Destroyer ? 0.3f : 0.5f), ok = false;
                 for (int t = 0; t < 12 && !ok; ++t) {
                     Coord to = w.tiles[size_t(rng_.range(0, int(w.tiles.size())))];
-                    if (docking) { to = w.docks[size_t(rng_.range(0, int(w.docks.size())))]; docking = false; }
+                    if (docking) { to = home[size_t(rng_.range(0, int(home.size())))]; docking = false; }
                     ok = fits(b.kind, to) && route(b, to);
                     if (ok) break;
                     if (t > 3) t += 4;       // a hopeless spot: do not search all night
@@ -355,7 +360,9 @@ void Boats::update(const WorldGrid& grid, float dt, float wind) {
         const float size = boatmesh::length(b.kind), sway = (bodies_[size_t(b.body)].sea ? 1.0f : 0.4f) * (0.5f + wind) / (0.6f + size);
         b.phase += dt * 1.9f / std::sqrt(0.6f + size);
         const float roll = std::sin(b.phase * 1.3f) * 3.6f * sway + (b.kind == BoatKind::Sailing ? 9.0f * std::min(1.0f, b.speed / 0.5f) : 0.0f), pitch = std::sin(b.phase) * 2.6f * sway - (b.kind == BoatKind::Motorboat ? b.speed * 5.0f : 0.0f);
-        batch_.place(models_[int(b.kind)][b.look], Mat4::translation(b.at + Vec3{0, std::sin(b.phase * 0.9f) * 0.03f * sway, 0}) * Mat4::rotationY(a) * Mat4::rotationX(pitch * kDeg2Rad) * Mat4::rotationZ(-roll * kDeg2Rad));
+        // Submarines go under once they are well out, and come up to turn for home.
+        if (b.kind == BoatKind::Submarine) { const bool deep = room(c) >= 7 && std::fmod(b.phase * 0.02f + float(b.look) * 0.3f, 1.0f) > 0.45f && b.speed > 0.2f; b.sunk += ((deep ? 0.72f : 0.0f) - b.sunk) * std::min(1.0f, dt * 0.35f); }
+        batch_.place(models_[int(b.kind)][b.look], Mat4::translation(b.at + Vec3{0, -b.sunk + std::sin(b.phase * 0.9f) * 0.03f * sway, 0}) * Mat4::rotationY(a) * Mat4::rotationX(pitch * kDeg2Rad) * Mat4::rotationZ(-roll * kDeg2Rad));
     }
     batch_.upload();
 }
@@ -365,7 +372,7 @@ void Boats::effects(Particles& p, float night) const {
         const float a = b.heading * kDeg2Rad, size = boatmesh::length(b.kind);
         const Vec3 fwd{std::sin(a), 0, std::cos(a)}, side{fwd.z, 0, -fwd.x};
         const float go = std::min(1.0f, b.speed / 0.5f);
-        if (go > 0.15f && b.kind != BoatKind::Rowing) {
+        if (go > 0.15f && b.kind != BoatKind::Rowing && b.sunk < 0.4f) {
             // Foam at the bow, and a spreading trail astern.
             const float beam = size * 0.12f + 0.05f;
             for (int i = 0; i < 9; ++i) {
@@ -380,7 +387,7 @@ void Boats::effects(Particles& p, float night) const {
             const Vec3 funnel = b.at - fwd * (ship ? 2.35f : 0.42f) + Vec3{0, ship ? 1.2f : 0.98f, 0};
             for (int i = 0; i < 6; ++i) { const float t = std::fmod(clock_ * 0.35f + float(i) / 6.0f, 1.0f); p.sprite(funnel - fwd * t * 0.9f + Vec3{0, t * 0.8f, 0}, 0.07f + 0.26f * t, Color{0.36f, 0.36f, 0.37f, 0.28f * (1.0f - t) * (0.3f + go)}, 0.0f, float(i) + t); }
         }
-        if (night > 0.25f && b.kind != BoatKind::Rowing) {
+        if (night > 0.25f && b.kind != BoatKind::Rowing && b.sunk < 0.2f) {
             const float up = size * 0.1f + 0.14f;
             p.sprite(b.at + side * (size * 0.12f) + Vec3{0, up, 0}, 0.1f, Color{0.2f, 1.0f, 0.4f, 0.8f * night}, 1.0f, -1.0f);
             p.sprite(b.at - side * (size * 0.12f) + Vec3{0, up, 0}, 0.1f, Color{1.0f, 0.2f, 0.12f, 0.8f * night}, 1.0f, -1.0f);

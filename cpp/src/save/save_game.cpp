@@ -17,7 +17,7 @@ namespace cityscape {
 
 // Everything here is either a plain number or a run of them, written low byte
 // first on every machine the game runs on.
-constexpr uint32_t kSaveVersion = 4;      // 2: buses. 3: railways. 4: bands
+constexpr uint32_t kSaveVersion = 6;      // 2: buses. 3: railways. 4: bands. 5: travel, forces. 6: space
 
 struct SaveAccess {
     struct Out {
@@ -116,6 +116,10 @@ struct SaveAccess {
         const MusicScene& m = p.city.music;
         o.put(m.ticketPrice); o.put(m.booked); o.put(m.tonight); o.put(m.day); o.put(m.expected); o.put(m.sold01);
         o.put(m.lastAudience); o.put(m.lastTakings); o.put(m.lastBand); o.put(uint32_t(m.bands.size()));
+        for (int i = 0; i < Travel::kPlaces; ++i) { o.put(p.city.travel.price[i]); o.put(p.city.travel.open[i]); }
+        o.put(p.city.travel.carried);
+        for (int i = 0; i < Forces::kServices; ++i) { o.put(p.city.forces.serving[i]); o.put(p.city.forces.recruiting[i]); }
+        o.put(p.city.space.launches); o.put(p.city.space.satellites); o.put(p.city.space.landed); o.put(p.city.space.next); o.put(p.city.space.hold);
         for (const Band& b : m.bands) { o.put(b.seed); o.put(b.genre); o.put(b.fame); o.put(b.gigs); o.run(b.members); }
     }
 
@@ -181,6 +185,12 @@ struct SaveAccess {
             in.get(m.ticketPrice); in.get(m.booked); in.get(m.tonight); in.get(m.day); in.get(m.expected); in.get(m.sold01);
             in.get(m.lastAudience); in.get(m.lastTakings); in.get(m.lastBand); in.get(bands);
             if (!in.ok || bands > 64) return false;
+            if (in.version >= 5) {
+                for (int i = 0; i < Travel::kPlaces; ++i) { in.get(city.travel.price[i]); in.get(city.travel.open[i]); city.travel.price[i] = std::clamp(city.travel.price[i], Travel::cheapest(i), Travel::dearest(i)); }
+                in.get(city.travel.carried);
+                for (int i = 0; i < Forces::kServices; ++i) { in.get(city.forces.serving[i]); in.get(city.forces.recruiting[i]); if (city.forces.serving[i] < 0) return false; }
+            }
+            if (in.version >= 6) { SpaceProgram& v = city.space; in.get(v.launches); in.get(v.satellites); in.get(v.landed); in.get(v.next); in.get(v.hold); }
             m.bands.resize(bands);
             for (Band& b : m.bands) {
                 in.get(b.seed); in.get(b.genre); in.get(b.fame); in.get(b.gigs);

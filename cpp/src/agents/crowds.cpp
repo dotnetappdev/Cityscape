@@ -1,15 +1,18 @@
 #include "agents/crowds.h"
 #include "mesh/citizen_mesh.h"
 #include "mesh/landmarks.h"
+#include "mesh/military_mesh.h"
 
 #include <algorithm>
 #include <cmath>
 
 namespace cityscape {
 namespace {
-constexpr int kLooks = 14;
+constexpr int kLooks = 20;
 constexpr CitizenRole kRoles[kLooks] = {CitizenRole::Resident, CitizenRole::Resident, CitizenRole::Resident, CitizenRole::Resident, CitizenRole::Resident, CitizenRole::Resident, CitizenRole::Resident,
-                                        CitizenRole::Resident, CitizenRole::Resident, CitizenRole::Resident, CitizenRole::Shopper, CitizenRole::Shopper, CitizenRole::Child, CitizenRole::Student};
+                                        CitizenRole::Resident, CitizenRole::Resident, CitizenRole::Resident, CitizenRole::Shopper, CitizenRole::Shopper, CitizenRole::Child, CitizenRole::Student,
+                                        CitizenRole::Soldier, CitizenRole::Soldier, CitizenRole::Sailor, CitizenRole::Sailor, CitizenRole::Pilot, CitizenRole::Medic};
+constexpr int kCivilians = 14;
 float hash(int a, int b) { const float v = std::sin(float(a) * 12.9898f + float(b) * 78.233f) * 43758.5453f; return v - std::floor(v); }
 Mat4 place(const BuildingInstance& b, const Vec3& local, float turn) {
     const float a = float(b.rotation) * 90.0f * kDeg2Rad;
@@ -70,7 +73,7 @@ void Crowds::update(const WorldGrid& grid, const BuildingRegistry& buildings, co
                 const float beat = clock_ * tempo + hash(i, 1) * 0.12f, keen = hash(i, 11);
                 const float hop = music.playing && keen > 0.45f ? std::fabs(std::sin(beat * kPi)) * 0.035f * keen : 0.0f;
                 const bool arms = music.playing && std::fmod(clock_ * 0.09f + keen * 1.7f + hash(i, 5) * 0.15f, 1.0f) < 0.5f;
-                batch_.place(person(i * 7 % kLooks, arms ? kCheer : kStand, 0),
+                batch_.place(person(i * 7 % kCivilians, arms ? kCheer : kStand, 0),
                              place(b, {x * floor.width, floor.y + hop, floor.front + z * floor.depth}, 180.0f + (hash(i, 9) - 0.5f) * 40.0f + (music.playing ? std::sin(beat * kPi) * 5.0f : 0.0f)));
                 ++count_;
             }
@@ -95,13 +98,52 @@ void Crowds::update(const WorldGrid& grid, const BuildingRegistry& buildings, co
                 // The queue at the gates.
                 const int waiting = int(26.0f * full * clampf((hour - 17.5f) * 1.5f, 0.0f, 1.0f));
                 for (int i = 0; i < waiting; ++i, ++count_)
-                    batch_.place(person(i * 5 % kLooks, kStand, away < 25.0f ? 1 : 0), place(b, {-1.2f + 1.2f * float(i % 3) + (hash(i, 2) - 0.5f) * 0.14f, 0.03f, float(b.def->sizeZ) * 0.5f - 0.16f - 0.15f * float(i / 3) * 0.55f}, 180.0f + (hash(i, 4) - 0.5f) * 50.0f));
+                    batch_.place(person(i * 5 % kCivilians, kStand, away < 25.0f ? 1 : 0), place(b, {-1.2f + 1.2f * float(i % 3) + (hash(i, 2) - 0.5f) * 0.14f, 0.03f, float(b.def->sizeZ) * 0.5f - 0.16f - 0.15f * float(i / 3) * 0.55f}, 180.0f + (hash(i, 4) - 0.5f) * 50.0f));
             }
             continue;
         }
-        // Squares, parks and markets by day, in twos and threes.
         const std::string& id = b.def->id;
-        const bool square = id == "plaza", park = id == "park_small" || id == "playground", market = id == "market", station = id == "airport_terminal" || id == "bus_depot";
+        const int fine = away < 24.0f ? 1 : 0;
+        const auto stride = [&](float phase, float dist) { const float u = dist / kStride + phase; return int((u - std::floor(u)) * float(kWalkPoses)) % kWalkPoses; };
+        // Passengers out to the parked plane and back, along the green path.
+        if (id == "airport_apron" && away < 70.0f && hour > 5.0f && hour < 23.0f) {
+            for (int side = 0; side < 2; ++side) {
+                const float x = (side ? 1.45f : -1.45f) - 0.72f, z0 = float(b.def->sizeZ) * 0.5f + 0.1f, z1 = -0.42f, len = z0 - z1 + 0.32f;
+                const bool parked = (x + 0.72f) * buildingmesh::landmarks::freeStand(b.seed) < 0.0f;
+                if (!parked) continue;
+                const float cycle = 46.0f, t = std::fmod(clock_ + hash(b.id, side) * cycle, cycle); const bool boarding = t < cycle * 0.5f; const float u = boarding ? t : t - cycle * 0.5f;
+                for (int i = 0; i < 12; ++i) {
+                    float d = u * 0.42f - float(i) * 0.24f; if (d < 0.0f || d > len) continue;
+                    const float walked = d; if (!boarding) d = len - d;
+                    const float leg = z0 - z1; const bool turned = d > leg;
+                    const Vec3 at = turned ? Vec3{x + (d - leg), 0.045f + (d - leg) * 0.5f, z1} : Vec3{x + (hash(i, 6) - 0.5f) * 0.12f, 0.045f, z0 - d};
+                    const float face = turned ? (boarding ? 90.0f : -90.0f) : boarding ? 180.0f : 0.0f;
+                    batch_.place(person((i * 5 + side) % kCivilians, stride(hash(i, 1), walked), fine), place(b, at, face)); ++count_;
+                }
+            }
+            continue;
+        }
+        if (const Service force = Forces::of(b); force != Service::Count && away < 110.0f) {
+            const Vec3 f{float(b.def->sizeX) - 0.14f, 0, float(b.def->sizeZ) - 0.14f};
+            const int look = force == Service::Army ? 14 : force == Service::Navy ? 16 : 18, here = b.staffedJobs;
+            // Drill on the square: a squad in step, up and down, wheeling at each end.
+            if (force != Service::AirForce && hour >= 8.0f && hour < 17.0f) {
+                const Vec3 sq = force == Service::Army ? militarymesh::paradeGround(f) : Vec3{f.x * 0.02f, 0.045f, f.z * 0.2f};
+                const int ranks = std::clamp(here / 12, 0, force == Service::Army ? 6 : 3), files = 4; const float reach = force == Service::Army ? f.x * 0.11f : f.x * 0.06f;
+                const float lap = reach * 4.0f + 4.0f, d = std::fmod(clock_ * 0.32f, lap); const bool back = d > lap * 0.5f; const float u = back ? d - lap * 0.5f : d, run = std::min(u, reach * 2.0f); const bool marking = u > reach * 2.0f;
+                const float x = (back ? 1.0f : -1.0f) * (reach - run), turn = marking ? (back ? -90.0f : 90.0f) + clampf((u - reach * 2.0f) / 1.6f, 0.0f, 1.0f) * 180.0f : back ? -90.0f : 90.0f;
+                for (int i = 0; i < ranks; ++i) for (int k = 0; k < files; ++k, ++count_)
+                    batch_.place(person(look + (i + k) % 2, marking && u > reach * 2.0f + 1.6f ? kStand : stride(0.0f, clock_ * 0.32f), fine), place(b, sq + Vec3{x + (float(i) - float(ranks - 1) * 0.5f) * 0.2f, 0, (float(k) - 1.5f) * 0.19f}, turn));
+            }
+            // Sentries at the gate, crews by their machines.
+            const float gate = force == Service::Army ? -f.x * 0.1f : force == Service::AirForce ? f.x * 0.12f : f.x * 0.08f;
+            if (here > 4) for (float e : {-0.5f, 0.5f}) { batch_.place(person(force == Service::AirForce ? 14 : look, kStand, fine), place(b, {gate + e, 0.04f, f.z * 0.5f - 0.14f}, 0.0f)); ++count_; }
+            for (int i = 0; i < std::min(10, here / 8); ++i, ++count_)
+                batch_.place(person(force == Service::AirForce && i % 2 ? 19 : look + i % 2, i % 3 ? kStand : kWork, fine), place(b, {(hash(b.id, i) - 0.5f) * f.x * 0.7f, 0.045f, force == Service::Army ? -f.z * 0.2f + hash(i, 2) * 0.3f : force == Service::AirForce ? f.z * (0.0f + 0.12f * hash(i, 3)) : -f.z * 0.44f}, hash(i, 5) * 360.0f));
+            continue;
+        }
+        // Squares, parks and markets by day, in twos and threes.
+        const bool square = id == "plaza", park = id == "park_small" || id == "playground", market = id == "market", station = id == "airport_terminal" || id == "airport_pier" || id == "bus_depot" || id == "ferry_terminal" || id == "travel_agent";
         if ((!square && !park && !market && !station) || away > 60.0f || wet || !b.hasRoadAccess) continue;
         const float day = clampf(std::min(hour - 7.5f, 20.5f - hour) / 2.0f, 0.0f, 1.0f);
         const int groups = int((market ? 9.0f : square ? 7.0f : station ? 6.0f : 4.0f) * day);
@@ -114,7 +156,7 @@ void Crowds::update(const WorldGrid& grid, const BuildingRegistry& buildings, co
             for (int i = 0; i < n; ++i, ++count_) {
                 const float a = float(i) / float(n) * kTwoPi + hash(g, slot) * kTwoPi, r = n > 1 ? 0.085f : 0.0f;
                 const bool talks = n > 1 && std::fmod(clock_ * 0.4f + float(i) / float(n) + hash(g, 2), 1.0f) < 1.0f / float(n);
-                batch_.place(person((g * 5 + i * 3 + b.id) % kLooks, talks ? kWork : kStand, away < 24.0f ? 1 : 0), place(b, c + Vec3{std::sin(a) * r, 0, std::cos(a) * r}, a * kRad2Deg + 180.0f));
+                batch_.place(person((g * 5 + i * 3 + b.id) % kCivilians, talks ? kWork : kStand, away < 24.0f ? 1 : 0), place(b, c + Vec3{std::sin(a) * r, 0, std::cos(a) * r}, a * kRad2Deg + 180.0f));
             }
         }
     }

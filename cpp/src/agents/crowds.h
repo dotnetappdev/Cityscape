@@ -9,6 +9,7 @@
 #include "render/actor_batch.h"
 #include "render/particles.h"
 #include "sim/music_scene.h"
+#include "sim/travel.h"
 #include "world/grid.h"
 
 #include <vector>

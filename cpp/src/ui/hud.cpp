@@ -440,7 +440,7 @@ void Hud::drawBudget(Frame& f) {
     }
     if (wide || half == 1) {
         if (wide) f.line(rx - 18, y + 62, rx - 18, y + h - 20, 1, t.edge);
-        const float rw = wide ? 386.0f : w - 36, step = std::min(24.0f, (h - 170) / 15.0f);
+        const float rw = wide ? 386.0f : w - 36, step = std::min(24.0f, (h - 170) / 18.0f);
         float cy = y + 66;
         auto entry = [&](const std::string& name, int v, bool out, bool strong = false) {
             f.text(rx, cy, strong ? 15.0f : 14.0f, strong ? t.ink : t.dim, name);
@@ -451,7 +451,10 @@ void Hud::drawBudget(Frame& f) {
         entry("Tax on homes", b.inResidential, false);
         entry("Tax on business", b.inCommercial, false);
         entry("Tax on industry", b.inIndustrial, false);
-        entry("Shoppers, tickets and fares", b.inSales + b.inTickets, false);
+        entry("Shops, shows and sport", b.inSales + b.inTickets, false);
+        entry("Travel tickets", b.inTravel, false);
+        entry("Defence grant", b.inDefence, false);
+        entry("Satellites", b.inSpace, false);
         cy += 5; f.text(rx, cy, 15, t.accent, "Money out, each hour"); cy += step;
         entry("Transport", b.out[0], true);
         entry("Police and fire", b.out[1], true);
@@ -484,7 +487,11 @@ void Hud::drawBuilding(Frame& f) {
     const int needs = 1 + (b->def->powerDemand > 0.01f) + (b->def->waterDemand > 0.01f) + (b->def->sewageOutput > 0.01f);
     const bool lived = b->occupants > 0;
     const bool stage = MusicScene::seats(*b) > 0;
-    const float w = 320, h = 164.0f + (stage ? 178.0f : 0.0f) + (lived ? 76.0f : 0.0f) + float(needs) * 25.0f + (b->isShop() ? 74.0f : 0.0f) + 6.0f;
+    const Service force = Forces::of(*b);
+    const bool base = force != Service::Count;
+    const std::string& kind = b->def->id;
+    const bool goes = kind == "train_station" || kind == "ferry_terminal" || kind == "airport_terminal" || kind == "airport_pier" || kind == "travel_agent";
+    const float w = 320, h = 164.0f + (stage ? 178.0f : 0.0f) + (base ? 118.0f : 0.0f) + (goes ? 76.0f : 0.0f) + (kind == "space_centre" ? 142.0f : 0.0f) + (lived ? 76.0f : 0.0f) + float(needs) * 25.0f + (b->isShop() ? 74.0f : 0.0f) + 6.0f;
     const float x = f.W() - w - 14, y = 14;
     f.surface(x, y, w, h, 14);
     f.text(x + 16, y + 28, 18, t.ink, b->def->displayName);
@@ -496,7 +503,7 @@ void Hud::drawBuilding(Frame& f) {
         f.text(x + w - 16, cy, 14, t.ink, v, TextAlign::Right); cy += 25;
     };
     if (b->def->residents > 0) side("Living here", std::to_string(b->occupants) + " of " + std::to_string(b->def->residents));
-    if (b->def->jobs > 0)      side("Staff", std::to_string(b->staffedJobs) + " of " + std::to_string(b->def->jobs));
+    if (b->def->jobs > 0)      side(base ? "Serving" : "Staff", std::to_string(b->staffedJobs) + " of " + std::to_string(b->def->jobs));
     side("Condition", percent(b->condition));
     side("Running cost", money(b->def->upkeepPerDay));
     cy = y + 168;
@@ -527,6 +534,32 @@ void Hud::drawBuilding(Frame& f) {
         if (f.button(x + w - 54, cy + 76, 38, 32, "+", false, m.ticketPrice < MusicScene::kDearest, 17)) m.ticketPrice = std::min(MusicScene::kDearest, m.ticketPrice + step);
         if (f.button(x + 16, cy + 122, w - 32, 34, "Local bands")) window_ = Window::Bands;
         cy += 178;
+    }
+    if (base) {
+        Forces& m = f.city.forces; const int k = int(force);
+        f.text(x + 16, cy, 15, t.accent, std::string("In the ") + Forces::name(force));
+        f.text(x + 16, cy + 24, 14, t.ink, number(m.serving[k]) + " serving, room for " + number(m.room[k]));
+        f.text(x + 16, cy + 45, 12.5f, t.dim, "Anyone aged 18 or over can sign up.");
+        if (f.button(x + 16, cy + 62, w - 32, 36, m.recruiting[k] ? "Recruiting: on" : "Recruiting: off", m.recruiting[k])) m.recruiting[k] = !m.recruiting[k];
+        cy += 118;
+    }
+    if (kind == "space_centre") {
+        SpaceProgram& v = f.city.space;
+        const double clock = f.city.elapsedDays + f.city.clockOffset, wait = v.next - clock;
+        std::string when = v.hold ? "Launches are on hold" : v.flying() ? (v.flight < 0.0f ? "Lift-off in " + std::to_string(int(-v.flight) + 1) + " seconds" : v.flight < SpaceProgram::kLanding ? "In flight" : v.flight < SpaceProgram::kDown ? "Booster coming in to land" : "Booster safely down")
+                         : wait < 24.0 ? "Next launch in " + std::to_string(std::max(1, int(wait))) + " hours" : "Next launch in " + std::to_string(int(wait / 24.0 + 0.5)) + (wait < 36.0 ? " day" : " days");
+        f.text(x + 16, cy, 15, t.accent, when);
+        f.text(x + 16, cy + 24, 14, t.ink, number(v.satellites) + " satellites, earning " + money(v.perHour()) + " an hour");
+        f.text(x + 16, cy + 46, 12.5f, t.dim, number(v.launches) + " launches, " + number(v.landed) + " boosters landed");
+        if (f.button(x + 16, cy + 62, w - 32, 32, "Launch now", false, !v.flying() && !v.hold, 14)) v.launchNow(clock);
+        if (f.button(x + 16, cy + 100, w - 32, 32, v.hold ? "Launches: on hold" : "Launches: every few days", !v.hold, !v.flying(), 14)) v.hold = !v.hold;
+        cy += 142;
+    }
+    if (goes) {
+        int people = 0; for (int g : f.city.travel.going) people += g;
+        f.text(x + 16, cy, 14, t.ink, number(people) + " people an hour travelling");
+        if (f.button(x + 16, cy + 18, w - 32, 36, "Destinations and tickets")) window_ = Window::Travel;
+        cy += 76;
     }
     if (b->isShop()) {
         f.text(x + 16, cy, 15, t.accent, "Trade"); cy += 24;
@@ -823,13 +856,47 @@ void Hud::drawBands(Frame& f) {
     f.text(x + 22, y + h - 22, 12.5f, t.dim, m.booked >= 0 ? "Your choice plays every night from tomorrow. Press Booked to let the venue decide." : "The venue picks who plays, unless you book somebody.");
 }
 
+// Where people can go, what a ticket costs, and how many are going.
+void Hud::drawTravel(Frame& f) {
+    const Theme& t = f.t;
+    Travel& v = f.city.travel;
+    const float avail = f.barTop - 16, w = std::min(f.W() - 16, 660.0f);
+    static int page = 0;
+    const float row = 58.0f; const int fit = std::clamp(int((avail - 138.0f) / row), 1, Travel::kPlaces), pages = (Travel::kPlaces + fit - 1) / fit;
+    page = std::min(page, pages - 1);
+    const float h = 132.0f + row * float(std::min(fit, Travel::kPlaces)), x = (f.W() - w) * 0.5f, y = std::max(8.0f, (avail - h) * 0.5f + 4);
+    f.surface(x, y, w, h, 14);
+    f.text(x + 22, y + 30, 21, t.ink, "Destinations");
+    f.close(x + w - 46, y + 14);
+    f.text(x + 22, y + 56, 13.5f, t.dim, "Tickets are making the city " + money(v.perHour) + " an hour. " + number(v.carried) + " trips so far.");
+    static const char* need[] = {"Needs a railway station", "Needs a ferry terminal", "Needs an airport"};
+    static const char* by[] = {"Train", "Ferry", "Plane"}; static const char* hue[] = {"8E2430", "1F5F8B", "9A5F00"};
+    float cy = y + 74;
+    for (int i = page * fit; i < std::min(Travel::kPlaces, (page + 1) * fit); ++i, cy += row) {
+        const Place& p = Travel::place(i); const int k = int(p.ride); const bool can = v.capacity[k] > 0;
+        f.box(x + 16, cy, w - 32, row - 6, 8, t.raised);
+        f.box(x + 26, cy + 8, 48, 20, 6, palette::hex(hue[k])); f.text(x + 50, cy + 18, 11.5f, palette::hex("FFFFFF"), by[k], TextAlign::Centre);
+        f.text(x + 84, cy + 17, 15, t.ink, p.name);
+        if (w > 600.0f) f.text(x + 26, cy + 39, 11.5f, t.dim, p.about);
+        if (!can) { f.text(x + w - 28, cy + 26, 13, t.dim, need[k], TextAlign::Right); continue; }
+        const int step = p.fair >= 60 ? 10 : p.fair >= 20 ? 2 : 1;
+        f.text(x + w - 266, cy + 17, 13, t.dim, v.open[i] ? number(v.going[i]) + " an hour" : "Closed", TextAlign::Right);
+        if (f.button(x + w - 256, cy + 10, 34, 32, "-", false, v.open[i] && v.price[i] > Travel::cheapest(i), 16)) v.price[i] = std::max(Travel::cheapest(i), v.price[i] - step);
+        f.text(x + w - 192, cy + 26, 15, t.ink, money(v.price[i]), TextAlign::Centre);
+        if (f.button(x + w - 162, cy + 10, 34, 32, "+", false, v.open[i] && v.price[i] < Travel::dearest(i), 16)) v.price[i] = std::min(Travel::dearest(i), v.price[i] + step);
+        if (f.button(x + w - 118, cy + 10, 92, 32, v.open[i] ? "Selling" : "Closed", v.open[i], true, 13)) v.open[i] = !v.open[i];
+    }
+    if (pages > 1) { if (f.button(x + 22, y + h - 46, 96, 32, "Previous", false, page > 0, 13)) --page; if (f.button(x + 126, y + h - 46, 96, 32, "More", false, page + 1 < pages, 13)) ++page; }
+    else f.text(x + 22, y + h - 28, 12.5f, t.dim, "Dearer tickets put people off. A travel agent in town sends more people away for the day.");
+}
+
 void Hud::drawPerson(Frame& f) {
     const Theme& t = f.t;
     const float w = 340, h = citizen_.gift.empty() ? 206.0f : 250.0f, x = f.W() - w - 14, y = 14;
     f.surface(x, y, w, h, 14);
     f.text(x + 16, y + 28, 18, t.ink, citizen_.name);
     f.close(x + w - 44, y + 12);
-    f.text(x + 16, y + 52, 13.5f, t.dim, citizen_.job);
+    f.text(x + 16, y + 52, 13.5f, t.dim, (citizen_.age > 0 ? "Aged " + std::to_string(citizen_.age) + ". " : std::string()) + citizen_.job);
     f.stars(x + 16, y + 80, 9, citizen_.stars);
     char s[32]; std::snprintf(s, sizeof s, "%.1f of 5", double(citizen_.stars));
     f.text(x + 128, y + 80, 14, t.ink, s);
@@ -895,6 +962,7 @@ HudActions Hud::draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
     else if (window_ == Window::Settings) drawSettings(f);
     else if (window_ == Window::Building) drawBuilding(f);
     else if (window_ == Window::Bands)    drawBands(f);
+    else if (window_ == Window::Travel)   drawTravel(f);
     if (focus_ >= widgets_) focus_ = -1;
     return f.out;
 }

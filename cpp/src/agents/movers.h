@@ -29,6 +29,7 @@ public:
     bool crossingShut() const { for (float g : gate_) if (g > 0.5f) return true; return false; }
     const Trains& trains() const { return trains_; }
     int runways() const { return int(runways_.size()); }
+    int jets() const { return int(wings_.size()) * 2; }
     int helicopters() const { return int(helis_.size()); }
 
 private:
@@ -43,7 +44,9 @@ private:
         int   legs = 0;           // stops left before it goes home
         bool  out = false;
     };
-    struct Flying { Vec3 at; float heading, pitch, roll; bool lights, contrail; };
+    struct Wing { int32_t id; Vec3 centre, axis, side; float length, clock; };     // a pair of jets
+    std::vector<Wing> wings_;
+    struct Flying { Vec3 at; float heading, pitch, roll; bool lights, contrail; bool jet = false; };
 
     bool plane(const Runway& r, const WorldGrid& grid, Flying& out) const;
 
@@ -59,7 +62,7 @@ private:
     const RoadNetwork* roads_ = nullptr;
     Rng   rng_{1};
     float clock_ = 0.0f, mapWidth_ = 0.0f, mapDepth_ = 0.0f;
-    int plane_ = 0, light_ = 0, heliBody_[3] = {}, rotor_ = 0, tailRotor_ = 0, racer_[6] = {}, gateArm_ = 0;
+    int plane_ = 0, light_ = 0, heliBody_[4] = {}, jet_ = 0, rotor_ = 0, tailRotor_ = 0, racer_[6] = {}, gateArm_ = 0;
 };
 
 } // namespace cityscape

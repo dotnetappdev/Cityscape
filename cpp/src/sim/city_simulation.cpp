@@ -62,6 +62,20 @@ void CitySimulation::update(WorldGrid& grid, RoadNetwork& roads, BuildingRegistr
     };
     emergencies_.update(grid, roads, buildings, fields_, city, days);
 
+    city.space.update(clock, realSeconds * std::min(speed, 3.0f), buildings);
+    if (city.space.news != SpaceProgram::News::None && city.space.centre >= 0) {
+        const char* title = ""; std::string detail;
+        switch (city.space.news) {
+            case SpaceProgram::News::Countdown: title = "Rocket launch in 18 seconds"; detail = "Press Go to watch it"; break;
+            case SpaceProgram::News::LiftOff:   title = "Lift-off!"; detail = "Launch number " + std::to_string(city.space.launches); break;
+            case SpaceProgram::News::Deployed:  title = "Satellite in orbit"; detail = std::to_string(city.space.satellites) + " up there now, and the booster is on its way back"; break;
+            default:                            title = "The booster has landed"; detail = "It will fly again in a few days"; break;
+        }
+        post(city, title, detail, 0);
+        alerts_.back().hasPlace = true;
+        alerts_.back().place = buildings.buildings()[size_t(city.space.centre)].worldCentre;
+    }
+    city.travel.update(city.population, city.happiness, city.hour, days, buildings);
     city.music.update(city.population, city.happiness, clock, buildings);
     if (city.music.finished) {
         const Band& b = city.music.bands[size_t(city.music.lastBand)];
@@ -78,6 +92,7 @@ void CitySimulation::tickDay(WorldGrid& grid, RoadNetwork& roads, BuildingRegist
                              CityState& city, float days) {
     roadTiles_ = roads.tileCount();
     zones_.recountZones(grid);
+    city.forces.update(city.population, days, buildings);
     // Farmers are out planting first thing in the morning.
     if (int(city.elapsedDays) != lastSowDay_ && city.hour >= 6.0f && city.hour < 9.0f) {
         lastSowDay_ = int(city.elapsedDays);
@@ -240,7 +255,8 @@ void CitySimulation::updatePopulation(BuildingRegistry& buildings, CityState& ci
             capacity   += b.def->residents;
         }
 
-        if (b.def->jobs > 0) {
+        // Bases take recruits, not job seekers.
+        if (b.def->jobs > 0 && Forces::of(b) == Service::Count) {
             jobs += b.def->jobs;
             // A workplace only staffs up if people can reach it.
             const float reachable = b.hasRoadAccess ? 1.0f : 0.15f;
@@ -259,11 +275,11 @@ void CitySimulation::updatePopulation(BuildingRegistry& buildings, CityState& ci
         const ServiceKind k = b.def->service;
         return k == ServiceKind::Police || k == ServiceKind::Fire || k == ServiceKind::Health || k == ServiceKind::Education;
     };
-    int left = workforce;
+    int left = std::max(0, workforce - city.forces.total());
     for (int pass = 0; pass < 2; ++pass) {
         int wantedStaff = 0;
         for (const BuildingInstance& b : buildings.buildings())
-            if (b.def && b.def->jobs > 0 && b.isComplete() && essential(b) == (pass == 0)) wantedStaff += b.staffedJobs;
+            if (b.def && b.def->jobs > 0 && b.isComplete() && Forces::of(b) == Service::Count && essential(b) == (pass == 0)) wantedStaff += b.staffedJobs;
         // Services come first, but never take more than half the town: somebody
         // has to mind the shops.
         const int offered = pass == 0 ? std::min(left, workforce / 2) : left;
@@ -271,7 +287,7 @@ void CitySimulation::updatePopulation(BuildingRegistry& buildings, CityState& ci
         float owed = 0.0f;
         int taken = 0;
         for (BuildingInstance& b : buildings.mutableBuildings()) {
-            if (!b.def || b.def->jobs <= 0 || essential(b) != (pass == 0)) continue;
+            if (!b.def || b.def->jobs <= 0 || essential(b) != (pass == 0) || Forces::of(b) != Service::Count) continue;
             owed += float(b.staffedJobs) * share;
             const int take = std::min(b.staffedJobs, int(owed + 0.001f));
             owed -= float(take);
@@ -284,7 +300,7 @@ void CitySimulation::updatePopulation(BuildingRegistry& buildings, CityState& ci
 
     city.population = population;
     city.jobs       = jobs;
-    city.employed   = staffed;
+    city.employed   = staffed + city.forces.total();
     city.homeless   = std::max(0, workforce - capacity);
 }
 
@@ -393,7 +409,6 @@ void CitySimulation::updateEconomy(const BuildingRegistry& buildings, CityState&
         stations += b.def->id == "train_station";
         runway |= b.def->isRunway();
         control |= b.def->id == "control_tower" && b.staffedJobs > 0;
-        if (b.def->id == "airport_terminal") flights += float(b.staffedJobs) * 1.7f;
         if (b.def->id == "airport_hotel") flights += float(b.staffedJobs) * 1.4f;
     }
     if (stations >= 2) gate += float(stations) * std::min(34.0f, 8.0f + float(city.population) * 0.03f);
@@ -416,7 +431,10 @@ void CitySimulation::updateEconomy(const BuildingRegistry& buildings, CityState&
     upkeep += book.outUtilities + book.outOther + book.outLoans;
 
     book.inTickets = city.music.perHour;
-    city.incomePerDay = book.inResidential + book.inCommercial + book.inIndustrial + book.inSales + book.inTickets;
+    book.inTravel  = city.travel.perHour;
+    book.inSpace   = city.space.perHour();
+    book.inDefence = int(float(city.forces.total()) * 1.6f);        // the government pays its way
+    city.incomePerDay = book.inResidential + book.inCommercial + book.inIndustrial + book.inSales + book.inTickets + book.inTravel + book.inDefence + book.inSpace;
     city.upkeepPerDay = upkeep;
 
     // Loans run down by whole days.

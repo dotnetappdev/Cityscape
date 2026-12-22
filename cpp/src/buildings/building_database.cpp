@@ -284,6 +284,21 @@ void buildPlaceables() {
         add(std::move(d));
     }
     {
+        struct Field { const char* id; const char* name; int x, z, cost, jobs; float food; const char* colour; const char* about; };
+        const Field fields[] = {
+            {"pasture_cows",  "Cattle field", 5, 4, 260, 3, 26.0f, "7A4A2E", "Grass, a trough and a small herd. Milk and beef all year round."},
+            {"pasture_sheep", "Sheep field",  5, 4, 210, 2, 18.0f, "D8CDB8", "A flock behind dry stone walls. Does well on rough ground."},
+            {"orchard",       "Orchard",      4, 4, 240, 3, 22.0f, "C43A33", "Rows of apple trees. In blossom in spring, picked in autumn."}};
+        for (const Field& f : fields) {
+            BuildingDef d;
+            d.id = f.id; d.displayName = f.name; d.category = BuildCategory::Farming; d.archetype = BuildingArchetype::Park;
+            d.sizeX = f.x; d.sizeZ = f.z; d.cost = f.cost; d.upkeepPerDay = 2; d.jobs = f.jobs; d.foodProducedPerDay = f.food;
+            d.requiresFlat = true; d.maxSlope = 2.6f; d.requiredLevel = 0; d.xpReward = 30; d.landValueBonus = 3.0f;
+            d.iconColor = palette::hex(f.colour); d.description = f.about;
+            add(std::move(d));
+        }
+    }
+    {
         BuildingDef d;
         d.id            = "granary";
         d.displayName   = "Granary";
@@ -1360,6 +1375,18 @@ void buildPlaceables() {
         d.requiredLevel = 1; d.xpReward = 40;
         d.iconColor = palette::hex("E07A2C");
         d.description = "Sells train, ferry and plane tickets. Three in ten more people travel with one in town.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id = "space_centre"; d.displayName = "Space centre";
+        d.category = BuildCategory::Industry;
+        d.archetype = BuildingArchetype::Hangar;
+        d.sizeX = 16; d.sizeZ = 13; d.cost = 14000; d.upkeepPerDay = 160; d.jobs = 180;
+        d.powerDemand = 45.0f; d.waterDemand = 25.0f; d.sewageOutput = 18.0f; d.noisePerDay = 24.0f;
+        d.maxSlope = 2.0f; d.requiredLevel = 6; d.xpReward = 1200;
+        d.iconColor = palette::hex("1C4E8A");
+        d.description = "Engineers, rockets and a launch pad. A satellite goes up every few days and the booster flies home. Keep it far from homes.";
         add(std::move(d));
     }
     {

@@ -2,6 +2,7 @@
 #include "mesh/citizen_mesh.h"
 #include "mesh/landmarks.h"
 #include "mesh/military_mesh.h"
+#include "mesh/space_mesh.h"
 #include "mesh/nature.h"
 #include "mesh/venues.h"
 
@@ -1642,10 +1643,10 @@ void build(MeshBuilder& mb, const BuildingDef& def, int32_t seed) {
         case BuildingArchetype::FireStation:    landmarks::fireStation(mb, foot, rng); break;
         case BuildingArchetype::Stadium:        if (def.id == "concert_arena") landmarks::concertArena(mb, foot, rng); else if (def.id == "bandstand") landmarks::bandstand(mb, foot, rng); else if (!venues::build(mb, def.id, foot, rng)) park(mb, foot, rng); break;
         case BuildingArchetype::Terminal:       if (def.id == "train_station") railwayStation(mb, foot, rng); else if (def.id == "airport_pier") landmarks::departures(mb, foot, rng); else landmarks::terminal(mb, foot, rng); break;
-        case BuildingArchetype::Hangar:         if (def.id.rfind("runway", 0) == 0) landmarks::runway(mb, foot); else if (def.id == "airport_apron") landmarks::apron(mb, foot, seed); else if (def.id == "helipad") heliport(mb, foot); else if (def.id == "army_base") militarymesh::armyBase(mb, foot, rng); else if (def.id == "air_base") militarymesh::airBase(mb, foot, rng); else if (def.id == "naval_yard") militarymesh::navalYard(mb, foot, rng); else landmarks::hangar(mb, foot, rng); break;
+        case BuildingArchetype::Hangar:         if (def.id.rfind("runway", 0) == 0) landmarks::runway(mb, foot); else if (def.id == "airport_apron") landmarks::apron(mb, foot, seed); else if (def.id == "helipad") heliport(mb, foot); else if (def.id == "space_centre") spacemesh::centre(mb, foot, rng); else if (def.id == "army_base") militarymesh::armyBase(mb, foot, rng); else if (def.id == "air_base") militarymesh::airBase(mb, foot, rng); else if (def.id == "naval_yard") militarymesh::navalYard(mb, foot, rng); else landmarks::hangar(mb, foot, rng); break;
         case BuildingArchetype::ControlTower:   landmarks::controlTower(mb, foot, rng); break;
         case BuildingArchetype::Dock:           if (def.id == "ferry_terminal") landmarks::ferryTerminal(mb, foot, rng); else landmarks::harbour(mb, foot, rng); break;
-        case BuildingArchetype::Park:           park(mb, foot, rng); break;
+        case BuildingArchetype::Park:           if (def.id.rfind("pasture_", 0) == 0 || def.id == "orchard") landmarks::field(mb, foot, def.id, rng); else park(mb, foot, rng); break;
         case BuildingArchetype::Plaza:          if (def.id == "car_park") landmarks::carPark(mb, foot, rng); else plaza(mb, foot, rng); break;
         case BuildingArchetype::Playground:     playground(mb, foot, rng); break;
         case BuildingArchetype::Cemetery:       cemetery(mb, foot, rng); break;
