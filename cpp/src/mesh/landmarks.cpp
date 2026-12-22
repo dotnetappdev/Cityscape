@@ -535,4 +535,98 @@ void busDepot(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     stripe(mb, {0, 0.035f, foot.z * 0.4f}, foot.x * 0.9f, 0.03f);
 }
 
+// --- music --------------------------------------------------------------------
+
+StageFloor stageFloor(bool arena, const Vec3& f) {
+    if (!arena) return {f.x * 0.8f, f.z * 0.42f, 0.12f * f.z, 0.03f, -f.z * 0.18f, 0.3f, 1.1f};
+    return {f.x * 0.56f, f.z * 0.44f, -f.z * 0.17f, 0.035f, -f.z * 0.31f, 0.42f, 2.05f};
+}
+
+void concertArena(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
+    const Color concrete = palette::hex("A9A69D"), black = palette::hex("1F2125"), steel = palette::hex("8B9298"), brand = palette::hex("6A2C91"), seat = palette::hex("5B2C83");
+    const StageFloor floor = stageFloor(true, foot);
+    tarmac(mb, {0, 0.026f, 0}, foot.x + 0.1f, foot.z + 0.1f, palette::hex("55565A"));
+    // The stage: a deck, wings, a curved roof on trusses, and three big screens.
+    const float sw = foot.x * 0.62f, sd = foot.z * 0.24f, sz = -foot.z * 0.5f + sd * 0.5f + 0.08f, h = 2.15f;
+    mb.addGroundedBox({0, 0, sz}, {sw, floor.stageY, sd}, black);
+    mb.addBox({0, floor.stageY + 0.005f, sz}, {sw, 0.012f, sd}, palette::hex("4A3B30"));
+    mb.addGroundedBox({0, floor.stageY, sz - 0.14f}, {0.7f, 0.08f, 0.62f}, black);                       // the drum riser
+    mb.addGroundedBox({0, 0, sz - sd * 0.5f + 0.04f}, {sw, h, 0.08f}, palette::hex("2A2C31"));
+    for (float x : {-1.0f, 1.0f}) for (float z : {-1.0f, 1.0f}) {
+        const Vec3 leg{x * (sw * 0.5f + 0.06f), 0, sz + z * (sd * 0.5f - 0.05f)};
+        for (float ex : {-0.05f, 0.05f}) for (float ez : {-0.05f, 0.05f}) mb.addCylinder(leg + Vec3{ex, 0, ez}, 0.011f, 0.011f, h, 6, steel, false);
+        for (float y = 0.1f; y < h; y += 0.2f) mb.addBox(leg + Vec3{0, y, 0}, {0.11f, 0.012f, 0.11f}, steel);
+    }
+    vault(mb, {0, h, sz + 0.06f}, sw + 0.34f, sd + 0.34f, 0.62f, brand, &black);
+    for (float z : {0.0f, sd * 0.42f}) { mb.addBox({0, h - 0.06f, sz + z}, {sw, 0.02f, 0.02f}, steel); mb.addBox({0, h - 0.17f, sz + z}, {sw, 0.02f, 0.02f}, steel); for (float x = -sw * 0.48f; x < sw * 0.48f; x += 0.2f) mb.addBox({x, h - 0.115f, sz + z}, {0.014f, 0.11f, 0.014f}, steel); }
+    // Lamps on the front truss.
+    mb.pushSurface(surfaces::Lamp); for (int i = 0; i < 11; ++i) mb.addBox({sw * (float(i) / 10.0f - 0.5f) * 0.92f, h - 0.22f, sz + sd * 0.42f}, {0.07f, 0.07f, 0.07f}, palette::hex("F6E9FF")); mb.popSurface();
+    const auto screen = [&](const Vec3& at, float w, float hh, int kind) {
+        mb.addBox(at, {w + 0.06f, hh + 0.06f, 0.06f}, black);
+        const Color glow[] = {palette::hex("8A3FD1"), palette::hex("2F7BE0"), palette::hex("E0457F"), palette::hex("F0A93A")};
+        for (int i = 0; i < 12; ++i) mb.addBox(at + Vec3{-w * 0.5f + w * (float(i) + 0.5f) / 12.0f, 0, 0.034f}, {w / 12.0f, hh * (0.35f + 0.6f * std::fabs(std::sin(float(i * 3 + kind)))), 0.006f}, lit(glow[(i + kind) % 4]));
+    };
+    screen({0, 1.32f, sz - sd * 0.5f + 0.12f}, sw * 0.6f, 0.72f, 0);
+    for (float e : {-1.0f, 1.0f}) {
+        screen({e * (sw * 0.5f + 0.52f), 1.35f, sz + sd * 0.3f}, 0.74f, 0.98f, e > 0 ? 1 : 2);
+        mb.addGroundedBox({e * (sw * 0.5f + 0.52f), 0, sz + sd * 0.2f}, {0.1f, 0.85f, 0.1f}, steel);
+        // Speakers: a curved hang each side and subs along the ground.
+        for (int i = 0; i < 6; ++i) { mb.pushMatrix(); mb.translate({e * (sw * 0.5f - 0.1f), h - 0.34f - 0.13f * float(i), sz + sd * 0.5f + 0.1f - 0.012f * float(i * i)}); mb.rotateX(float(i) * 6.0f); mb.addBox(Vec3{}, {0.24f, 0.115f, 0.16f}, black); mb.addBox({0, 0, 0.082f}, {0.2f, 0.075f, 0.004f}, palette::hex("3A3D42")); mb.popMatrix(); }
+        for (int i = 0; i < 3; ++i) mb.addGroundedBox({e * (0.42f + 0.34f * float(i)), 0, sz + sd * 0.5f + 0.09f}, {0.28f, 0.24f, 0.15f}, black);
+    }
+    for (int i = 0; i < 4; ++i) mb.addGroundedBox({(float(i) - 1.5f) * 0.42f, floor.stageY, sz + sd * 0.5f - 0.06f}, {0.13f, 0.05f, 0.07f}, black);   // monitors
+    // The barrier, the floor and the sound desk.
+    mb.addFlatQuad({0, 0.032f, floor.front + floor.depth * 0.5f}, floor.width + 0.2f, floor.depth + 0.1f, palette::hex("6E7468"));
+    for (float x = -floor.width * 0.5f; x <= floor.width * 0.5f; x += 0.16f) mb.addBox({x, 0.09f, floor.front - 0.08f}, {0.01f, 0.18f, 0.01f}, steel);
+    mb.addBox({0, 0.18f, floor.front - 0.08f}, {floor.width, 0.014f, 0.014f}, steel);
+    mb.addGroundedBox({0, 0, floor.front + floor.depth + 0.2f}, {0.56f, 0.24f, 0.24f}, black);
+    mb.addBox({0, 0.62f, floor.front + floor.depth + 0.2f}, {0.72f, 0.03f, 0.4f}, brand);
+    for (float x : {-0.33f, 0.33f}) for (float z : {-0.17f, 0.17f}) mb.addCylinder({x, 0, floor.front + floor.depth + 0.2f + z}, 0.012f, 0.012f, 0.62f, 6, steel, false);
+    // Seats raked up on both sides, turned a little towards the stage.
+    for (float e : {-1.0f, 1.0f}) {
+        mb.pushMatrix(); mb.translate({e * (floor.width * 0.5f + 0.26f), 0, foot.z * 0.08f}); mb.rotateY(-e * 90.0f);
+        const float len = foot.z * 0.56f; constexpr int rows = 7; constexpr float deep = 0.17f, tall = 0.13f;
+        for (int r = 0; r < rows; ++r) {
+            const float z = -deep * (float(r) + 0.5f), top = 0.2f + tall * float(r);
+            mb.pushSurface(surfaces::Stone); mb.addGroundedBox({0, 0, z}, {len, top, deep}, concrete); mb.popSurface();
+            for (float x = -len * 0.48f; x < len * 0.48f; x += 0.12f) { if (std::fabs(std::fmod(std::fabs(x), 1.3f) - 0.65f) < 0.08f) continue; mb.addBox({x, top + 0.02f, z - 0.02f}, {0.085f, 0.03f, 0.07f}, seat); mb.addBox({x, top + 0.06f, z - 0.055f}, {0.085f, 0.07f, 0.014f}, seat); }
+        }
+        mb.pushSurface(surfaces::Stone); mb.addGroundedBox({0, 0, -deep * float(rows) - 0.05f}, {len, 0.2f + tall * float(rows) + 0.22f, 0.1f}, palette::hex("B8B4AA")); mb.popSurface();
+        mb.popMatrix();
+    }
+    // The gatehouse: ticket windows, turnstiles and the name in lights.
+    const float gz = foot.z * 0.5f - 0.62f;
+    for (float e : {-1.0f, 1.0f}) {
+        parts::block(mb, {e * foot.x * 0.33f, 0, gz}, {foot.x * 0.26f, 0.8f, 0.5f}, 0, palette::hex("3A3D45"), 1.0f, true);
+        for (int i = 0; i < 3; ++i) { const Vec3 w{e * foot.x * 0.33f + (float(i) - 1.0f) * 0.42f, 0.4f, gz + 0.252f}; glazing(mb, w, 0.26f, 0.26f, 1, 1, shopLit(palette::hex("F3D58A")), brand); mb.addBox(w + Vec3{0, -0.16f, 0.05f}, {0.3f, 0.02f, 0.1f}, steel); }
+        letters(mb, {e * foot.x * 0.33f, 0.66f, gz + 0.255f}, 0.1f, "TICKETS", lit(palette::hex("FFE08A")));
+        mb.addGroundedBox({e * foot.x * 0.185f, 0, gz}, {0.12f, 1.35f, 0.12f}, steel);
+    }
+    mb.addBox({0, 1.3f, gz}, {foot.x * 0.4f, 0.5f, 0.1f}, brand);
+    letters(mb, {0, 1.3f, gz + 0.055f}, 0.3f, "ARENA", lit(kWhite));
+    for (int i = -4; i <= 4; ++i) if (i % 2) mb.addBox({float(i) * 0.12f, 0.13f, gz}, {0.05f, 0.26f, 0.22f}, steel);
+    for (float x : {-0.47f, 0.47f}) flag(mb, {foot.x * x, 0, foot.z * 0.46f}, 1.7f, x < 0 ? brand : palette::hex("E0457F"));
+    parked(mb, VehicleKind::BoxTruck, -foot.x * 0.42f, sz, 0.0f, rng.range(0, 999)); parked(mb, VehicleKind::BoxTruck, foot.x * 0.42f, sz, 0.0f, rng.range(0, 999));
+}
+
+void bandstand(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
+    const StageFloor floor = stageFloor(false, foot);
+    const Color green = palette::hex("2E5B45"), cream = palette::hex("EDE6D2");
+    mb.pushSurface(surfaces::Ground); mb.addFlatQuad({0, 0.022f, 0}, foot.x, foot.z, palette::hex("5F8A42")); mb.popSurface();
+    mb.pushSurface(surfaces::Paving); mb.addFlatQuad({0, 0.028f, floor.front + floor.depth * 0.4f}, foot.x * 0.86f, floor.depth * 1.05f, palette::hex("B9B3A4")); mb.popSurface();
+    const Vec3 c{0, 0, floor.stage}; const float r = foot.x * 0.24f;
+    mb.pushSurface(surfaces::Stone); mb.addCylinder(c, r * 1.12f, r * 1.12f, 0.29f, 8, palette::hex("A9A498"), true); mb.popSurface();
+    for (int i = 0; i < 3; ++i) mb.addGroundedBox(c + Vec3{0, 0, r * 1.1f + 0.05f + 0.08f * float(i)}, {0.44f, 0.22f - 0.075f * float(i), 0.09f}, palette::hex("A9A498"));
+    for (int i = 0; i < 8; ++i) {
+        const float a = (float(i) + 0.5f) / 8.0f * kTwoPi; const Vec3 p = c + Vec3{std::sin(a) * r, 0.29f, std::cos(a) * r};
+        mb.addCylinder(p, 0.017f, 0.014f, 0.86f, 8, green, false);
+        if (i != 0 && i != 7) { const float b = (float(i) + 1.0f) / 8.0f * kTwoPi; mb.pushMatrix(); mb.translate(c + Vec3{std::sin(b) * r * 0.92f, 0.44f, std::cos(b) * r * 0.92f}); mb.rotateY(b * kRad2Deg); mb.addBox({0, 0.03f, 0}, {r * 0.74f, 0.014f, 0.014f}, green); mb.addBox({0, -0.08f, 0}, {r * 0.74f, 0.012f, 0.012f}, green); mb.popMatrix(); }
+    }
+    mb.addCylinder(c + Vec3{0, 1.13f, 0}, r * 1.24f, r * 1.24f, 0.06f, 8, cream, false);
+    mb.pushSurface(surfaces::Metal); mb.addCylinder(c + Vec3{0, 1.19f, 0}, r * 1.3f, r * 0.34f, 0.32f, 8, green, false); mb.addCylinder(c + Vec3{0, 1.51f, 0}, r * 0.34f, r * 0.3f, 0.1f, 8, cream, false); mb.addCone(c + Vec3{0, 1.61f, 0}, r * 0.38f, 0.24f, 8, green); mb.popSurface();
+    mb.addCylinder(c + Vec3{0, 1.83f, 0}, 0.01f, 0.004f, 0.2f, 6, palette::hex("D9B04A"), true);
+    for (int row = 0; row < 2; ++row) for (float e : {-1.0f, 1.0f}) mb.addBox({e * foot.x * 0.4f, 0.09f, foot.z * (0.1f + 0.22f * float(row))}, {0.1f, 0.03f, 0.42f}, palette::hex("8A6238"));
+    for (int i = 0; i < 6; ++i) mb.addFacetedSphere({foot.x * (rng.range(-0.46f, 0.46f)), 0.07f, foot.z * (i % 2 ? 0.46f : -0.46f)}, {0.1f, 0.07f, 0.08f}, 4, 8, i % 3 ? palette::hex("D9688F") : palette::hex("E2B93B"));
+}
+
 } // namespace cityscape::buildingmesh::landmarks

@@ -24,6 +24,8 @@ struct UiSettings {
     int  textPercent    = 100;      // 75 to 250
     bool highContrast   = false;
     bool colourSafe     = false;    // blue and orange in place of green and red
+    int  soundPercent   = 80;       // 0 to 100, everything but the tune
+    int  musicPercent   = 40;
     bool load(const std::string& path);
     bool save(const std::string& path) const;
 };
@@ -48,7 +50,7 @@ struct HudActions {
 
 class Hud {
 public:
-    enum class Window { None, Budget, Settings, Building, People, Person, Menu };
+    enum class Window { None, Budget, Settings, Building, People, Person, Menu, Bands };
 
     HudActions draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
                     const BuildingRegistry& registry, const Thumbnails& thumbs,
@@ -76,7 +78,7 @@ public:
     void setClock(double now) { now_ = now; }
     void reset() { category_ = BuildCategory::Count; window_ = Window::None; inspected_ = -1; dismissedBefore_ = -1.0; guideHidden_ = false; layer_ = CityLayer::Normal; layersOpen_ = false; pins_.clear(); status_.clear(); }
     // Someone in the street, and what they have to say.
-    struct Citizen { std::string name, job, says; int32_t home = -1; float stars = 0.0f; Topic worst = Topic::Power; };
+    struct Citizen { std::string gift, band; std::string name, job, says; int32_t home = -1; float stars = 0.0f; Topic worst = Topic::Power; };
     void meet(Citizen c) { citizen_ = std::move(c); window_ = Window::Person; }
     void setStatusLine(const std::string& s) { status_ = s; }
     bool pointerOverUi() const { return pointerOverUi_; }
@@ -99,6 +101,7 @@ private:
     void drawPins(Frame& f);
     void drawPeople(Frame& f);
     void drawPerson(Frame& f);
+    void drawBands(Frame& f);
     void drawMenu(Frame& f);
     void drawGuide(Frame& f);
     void drawLayers(Frame& f);

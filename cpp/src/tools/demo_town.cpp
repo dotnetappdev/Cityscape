@@ -332,6 +332,7 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
     // Utilities, placed out towards the edge of town the way a player would
     // keep a power station away from the housing.
     const BuildingDef* utilities[] = {buildingdb::get("power_coal"),
+                                      buildingdb::get("power_gas"),
                                       buildingdb::get("power_solar"),
                                       buildingdb::get("water_pump"),
                                       buildingdb::get("water_tower"),
@@ -420,8 +421,8 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
 
     // Somewhere to play, and the big things that need the room, before the
     // houses take it all.
-    for (const char* id : {"race_track", "american_football", "baseball_park", "university", "hospital", "school_high",
-                           "swimming_pool", "tennis_courts", "basketball_court", "helipad", "sports_field"}) {
+    for (const char* id : {"concert_arena", "race_track", "american_football", "baseball_park", "university", "hospital", "school_high",
+                           "swimming_pool", "tennis_courts", "basketball_court", "bandstand", "helipad", "sports_field"}) {
         const BuildingDef* def = buildingdb::get(id);
         if (!def) continue;
         for (int attempt = 0; attempt < 2600; ++attempt) {

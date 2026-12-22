@@ -261,7 +261,7 @@ void MainMenu::load(Frame& f) {
 }
 
 void MainMenu::settingsScreen(Frame& f) {
-    const float w = std::min(f.W() - 20, 480.0f), h = 330, x = (f.W() - w) * 0.5f, y = std::max(8.0f, (f.H() - h) * 0.5f);
+    const float w = std::min(f.W() - 20, 480.0f), h = 436, x = (f.W() - w) * 0.5f, y = std::max(8.0f, (f.H() - h) * 0.5f);
     f.panel(x, y, w, h);
     f.text(x + 26, y + 36, 24, kGold, "Settings");
     f.text(x + 26, y + 88, 16, kInk, "Text and menu size");
@@ -274,6 +274,14 @@ void MainMenu::settingsScreen(Frame& f) {
     };
     toggle(y + 126, "High contrast menus", f.settings.highContrast);
     toggle(y + 184, "Colour-blind friendly", f.settings.colourSafe);
+    auto level = [&](float ty, const char* label, int& v) {
+        f.text(x + 26, ty + 22, 16, kInk, label);
+        if (f.item(x + w - 200, ty, 48, 42, "-", v > 0, false, "", 20, TextAlign::Centre)) { v = std::max(0, v - 10); action_ = Action::SettingsChanged; }
+        f.text(x + w - 113, ty + 22, 17, kInk, v ? std::to_string(v) + "%" : "Off", TextAlign::Centre);
+        if (f.item(x + w - 74, ty, 48, 42, "+", v < 100, false, "", 20, TextAlign::Centre)) { v = std::min(100, v + 10); action_ = Action::SettingsChanged; }
+    };
+    level(y + 246, "Sounds", f.settings.soundPercent);
+    level(y + 298, "Music", f.settings.musicPercent);
     if (f.item(x + 26, y + h - 62, 110, 42, "Back", true, false, "", 17, TextAlign::Centre)) open(Screen::Title, inGame_);
 }
 

@@ -3,6 +3,8 @@
 // ---------------------------------------------------------------------------
 #pragma once
 
+#include "sim/music_scene.h"
+
 #include <cstdint>
 #include <string>
 
@@ -28,7 +30,7 @@ struct Budget {
     int loanCount() const { int n = 0; for (int d : loanDaysLeft) n += d > 0; return n; }
 
     // The day's accounts, filled in by the simulation.
-    int inResidential = 0, inCommercial = 0, inIndustrial = 0, inSales = 0;
+    int inResidential = 0, inCommercial = 0, inIndustrial = 0, inSales = 0, inTickets = 0;
     int out[int(Department::Count)] = {};
     int outUtilities = 0, outOther = 0, outLoans = 0;
 };
@@ -71,6 +73,9 @@ struct CityState {
     float happiness = 0.72f;   // 0-1
     // How often lately a call to the police, fire or ambulance went unmet, 0-1.
     float unanswered[3] = {};
+
+    // ---- music ----
+    MusicScene music;
 
     // ---- networks ----
     // Share of the buildings that need each service and have it. This is the

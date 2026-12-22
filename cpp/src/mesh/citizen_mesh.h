@@ -25,7 +25,7 @@ inline constexpr float kChildHeight = 0.24f;
 
 // Poses 0 to kWalkPoses-1 are one full stride, left foot then right.
 inline constexpr int kWalkPoses = 12;
-inline constexpr int kStand = kWalkPoses, kWork = kWalkPoses + 1, kPoses = kWalkPoses + 2;
+inline constexpr int kStand = kWalkPoses, kWork = kWalkPoses + 1, kCheer = kWalkPoses + 2, kPoses = kWalkPoses + 3;
 // Ground an adult covers in one full stride.
 inline constexpr float kStride = 0.30f;
 

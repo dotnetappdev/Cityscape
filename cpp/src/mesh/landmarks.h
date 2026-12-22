@@ -33,6 +33,12 @@ void warehouse(MeshBuilder& mb, const Vec3& foot, Rng& rng);
 void factory(MeshBuilder& mb, const Vec3& foot, Rng& rng);
 void bigBox(MeshBuilder& mb, const Vec3& foot, Rng& rng);
 void coalPlant(MeshBuilder& mb, const Vec3& foot, Rng& rng);
+// An open-air bowl with a covered stage, and a park bandstand.
+void concertArena(MeshBuilder& mb, const Vec3& foot, Rng& rng);
+void bandstand(MeshBuilder& mb, const Vec3& foot, Rng& rng);
+// Where the crowd stands and where the band plays, in the building's own frame.
+struct StageFloor { float width, depth, front, y, stage, stageY, lights; };
+StageFloor stageFloor(bool arena, const Vec3& foot);
 void busDepot(MeshBuilder& mb, const Vec3& foot, Rng& rng);
 }
 } // namespace cityscape::buildingmesh

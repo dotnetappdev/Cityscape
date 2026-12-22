@@ -331,4 +331,13 @@ void Movers::lights(Particles& p, float night) const {
     }
 }
 
+std::vector<Movers::Noise> Movers::noises() const {
+    std::vector<Noise> out;
+    for (const Flying& f : flying_) if (f.lights) out.push_back({NoiseKind::Plane, f.at, f.contrail ? 0.15f : f.pitch > 1.0f ? 1.0f : 0.45f});
+    for (const Heli& h : helis_) if (h.out || h.wait < 2.5f) out.push_back({NoiseKind::Helicopter, h.at, 1.0f});
+    trains_.eachFront([&](const Vec3& at, float, bool) { out.push_back({NoiseKind::Train, at, 1.0f}); });
+    for (const Track& t : tracks_) out.push_back({NoiseKind::Racing, t.centre, 1.0f});
+    return out;
+}
+
 } // namespace cityscape

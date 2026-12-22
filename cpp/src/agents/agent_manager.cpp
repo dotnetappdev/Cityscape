@@ -130,7 +130,7 @@ AgentManager::Person AgentManager::person(int index) const {
     static const char* jobs[] = {"Resident", "Builder", "Farmer", "Child", "Police officer", "Firefighter", "Nurse", "Out shopping", "Student"};
     p.job = jobs[std::clamp(a.templateIndex / kLooks, 0, 8)];
     p.home = a.homeId;
-    p.seed = uint32_t(index) * 7919u + 101u;
+    p.seed = personSeed(index);
     p.at = a.position;
     p.valid = true;
     return p;

@@ -183,6 +183,7 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
         swing[0] = 0.2f; swing[1] = -0.22f; knee[0] = 0.18f; knee[1] = 0.08f;
         arm[0] = 0.75f; arm[1] = 0.55f; elbow[0] = 0.75f; elbow[1] = 0.95f;
     }
+    else if (pose == kCheer) { arm[0] = 2.55f; arm[1] = 2.8f; elbow[0] = 0.35f; elbow[1] = 0.2f; swing[0] = 0.08f; swing[1] = -0.06f; }
     // Stand on whichever foot is lowest.
     Vec3 hip[2], kneeAt[2], ankleAt[2], toe[2];
     float lowest = 1e9f;

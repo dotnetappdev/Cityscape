@@ -22,6 +22,11 @@ public:
     // Navigation lights, headlamps, contrails and exhaust.
     void lights(Particles& p, float night) const;
 
+    // What can be heard, and from where. `power` is how hard it is working.
+    enum class NoiseKind : uint8_t { Plane, Helicopter, Train, Racing };
+    struct Noise { NoiseKind kind; Vec3 at; float power; };
+    std::vector<Noise> noises() const;
+    bool crossingShut() const { for (float g : gate_) if (g > 0.5f) return true; return false; }
     const Trains& trains() const { return trains_; }
     int runways() const { return int(runways_.size()); }
     int helicopters() const { return int(helis_.size()); }

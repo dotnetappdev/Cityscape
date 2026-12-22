@@ -51,13 +51,15 @@ bool UiSettings::load(const std::string& path) {
         if (key == "text")     textPercent  = std::clamp(value, 75, 250);
         if (key == "contrast") highContrast = value != 0;
         if (key == "colours")  colourSafe   = value != 0;
+        if (key == "sound")    soundPercent = std::clamp(value, 0, 100);
+        if (key == "music")    musicPercent = std::clamp(value, 0, 100);
     }
     return true;
 }
 bool UiSettings::save(const std::string& path) const {
     std::ofstream out(path);
     out << "text " << textPercent << "\ncontrast " << int(highContrast)
-        << "\ncolours " << int(colourSafe) << "\n";
+        << "\ncolours " << int(colourSafe) << "\nsound " << soundPercent << "\nmusic " << musicPercent << "\n";
     return bool(out);
 }
 
@@ -449,7 +451,7 @@ void Hud::drawBudget(Frame& f) {
         entry("Tax on homes", b.inResidential, false);
         entry("Tax on business", b.inCommercial, false);
         entry("Tax on industry", b.inIndustrial, false);
-        entry("Shoppers, tickets and fares", b.inSales, false);
+        entry("Shoppers, tickets and fares", b.inSales + b.inTickets, false);
         cy += 5; f.text(rx, cy, 15, t.accent, "Money out, each hour"); cy += step;
         entry("Transport", b.out[0], true);
         entry("Police and fire", b.out[1], true);
@@ -481,7 +483,8 @@ void Hud::drawBuilding(Frame& f) {
     const Theme& t = f.t;
     const int needs = 1 + (b->def->powerDemand > 0.01f) + (b->def->waterDemand > 0.01f) + (b->def->sewageOutput > 0.01f);
     const bool lived = b->occupants > 0;
-    const float w = 320, h = 164.0f + (lived ? 76.0f : 0.0f) + float(needs) * 25.0f + (b->isShop() ? 74.0f : 0.0f) + 6.0f;
+    const bool stage = MusicScene::seats(*b) > 0;
+    const float w = 320, h = 164.0f + (stage ? 178.0f : 0.0f) + (lived ? 76.0f : 0.0f) + float(needs) * 25.0f + (b->isShop() ? 74.0f : 0.0f) + 6.0f;
     const float x = f.W() - w - 14, y = 14;
     f.surface(x, y, w, h, 14);
     f.text(x + 16, y + 28, 18, t.ink, b->def->displayName);
@@ -507,6 +510,24 @@ void Hud::drawBuilding(Frame& f) {
         f.text(x + 16, cy + 45, 12.5f, t.dim, opinions::personName(who));
         cy += 76;
     }
+    if (stage) {
+        MusicScene& m = f.city.music;
+        const bool act = m.tonight >= 0 && m.tonight < int(m.bands.size());
+        f.text(x + 16, cy, 15, t.accent, m.playing ? "On stage now" : "Tonight at 20:00");
+        f.text(x + 16, cy + 24, 16, t.ink, act ? m.bands[size_t(m.tonight)].name() : "No band yet. They form as the city grows.");
+        if (act) f.text(x + w - 16, cy + 24, 13, t.dim, genreName(m.bands[size_t(m.tonight)].genre), TextAlign::Right);
+        const float full = m.capacity > 0 ? float(m.sold()) / float(m.capacity) : 0.0f;
+        f.text(x + 16, cy + 48, 13.5f, t.dim, number(m.sold()) + " of " + number(m.capacity) + " tickets sold");
+        f.box(x + 16, cy + 60, w - 32, 7, 3.5f, t.track);
+        if (full > 0.0f) f.box(x + 16, cy + 60, std::max(7.0f, (w - 32) * std::min(1.0f, full)), 7, 3.5f, t.good);
+        f.text(x + 16, cy + 92, 14, t.ink, "Ticket price");
+        const int step = m.ticketPrice >= 20 ? 5 : m.ticketPrice >= 10 ? 2 : 1;
+        if (f.button(x + w - 156, cy + 76, 38, 32, "-", false, m.ticketPrice > MusicScene::kCheapest, 17)) m.ticketPrice = std::max(MusicScene::kCheapest, m.ticketPrice - step);
+        f.text(x + w - 87, cy + 92, 16, t.ink, money(m.ticketPrice), TextAlign::Centre);
+        if (f.button(x + w - 54, cy + 76, 38, 32, "+", false, m.ticketPrice < MusicScene::kDearest, 17)) m.ticketPrice = std::min(MusicScene::kDearest, m.ticketPrice + step);
+        if (f.button(x + 16, cy + 122, w - 32, 34, "Local bands")) window_ = Window::Bands;
+        cy += 178;
+    }
     if (b->isShop()) {
         f.text(x + 16, cy, 15, t.accent, "Trade"); cy += 24;
         auto trade = [&](const char* a, int people, int cash) {
@@ -531,7 +552,7 @@ void Hud::drawBuilding(Frame& f) {
 
 void Hud::drawSettings(Frame& f) {
     const Theme& t = f.t;
-    const float w = std::min(440.0f, f.W() - 16), h = 330, x = (f.W() - w) * 0.5f, y = std::max(8.0f, (f.barTop - h) * 0.5f);
+    const float w = std::min(440.0f, f.W() - 16), h = 424, x = (f.W() - w) * 0.5f, y = std::max(8.0f, (f.barTop - h) * 0.5f);
     f.surface(x, y, w, h, 14);
     f.text(x + 22, y + 32, 22, t.ink, "Settings");
     f.close(x + w - 46, y + 15);
@@ -548,9 +569,18 @@ void Hud::drawSettings(Frame& f) {
     };
     toggle(y + 134, "High contrast", "White on black, heavier outlines", settings_.highContrast);
     toggle(y + 188, "Colour-blind friendly", "Blue and orange, not green and red", settings_.colourSafe);
+    auto level = [&](float ty, const char* name, int& v) {
+        f.text(x + 22, ty + 18, 15, t.ink, name);
+        if (f.button(x + w - 176, ty, 40, 36, "-", false, v > 0, 18)) v = std::max(0, v - 10);
+        f.text(x + w - 98, ty + 18, 16, t.ink, v ? std::to_string(v) + "%" : "Off", TextAlign::Centre);
+        if (f.button(x + w - 62, ty, 40, 36, "+", false, v < 100, 18)) v = std::min(100, v + 10);
+    };
+    level(y + 244, "Sounds", settings_.soundPercent);
+    level(y + 290, "Music", settings_.musicPercent);
     if (f.button(x + 22, y + h - 58, w - 44, 38, "Back")) window_ = Window::Menu;
     f.out.settingsChanged = before.textPercent != settings_.textPercent ||
-        before.highContrast != settings_.highContrast || before.colourSafe != settings_.colourSafe;
+        before.highContrast != settings_.highContrast || before.colourSafe != settings_.colourSafe ||
+        before.soundPercent != settings_.soundPercent || before.musicPercent != settings_.musicPercent;
 }
 
 void Hud::drawMenu(Frame& f) {
@@ -762,9 +792,40 @@ void Hud::drawPeople(Frame& f) {
     }
 }
 
+// Who is playing in the city, who is in each band, and who goes on next.
+void Hud::drawBands(Frame& f) {
+    const Theme& t = f.t;
+    MusicScene& m = f.city.music;
+    const float avail = f.barTop - 16, w = std::min(f.W() - 16, 640.0f);
+    const int fit = std::max(1, int((avail - 150.0f) / 66.0f)), shown = std::min(int(m.bands.size()), fit);
+    const float h = 128.0f + 66.0f * float(std::max(1, shown)), x = (f.W() - w) * 0.5f, y = std::max(8.0f, (avail - h) * 0.5f + 4);
+    f.surface(x, y, w, h, 14);
+    f.text(x + 22, y + 30, 21, t.ink, "Local bands");
+    f.close(x + w - 46, y + 14);
+    f.text(x + 22, y + 56, 13.5f, t.dim, m.capacity <= 0 ? "Build a bandstand or a concert arena and they can play."
+        : m.lastBand >= 0 ? "Last night " + m.bands[size_t(m.lastBand)].name() + " drew " + number(m.lastAudience) + " people and made the city " + money(m.lastTakings) + "."
+                          : "A band plays every evening at 20:00. The city keeps 60% of the tickets.");
+    float cy = y + 76;
+    if (m.bands.empty()) f.text(x + 22, cy + 22, 15, t.ink, "Nobody has formed a band yet. It takes about 60 people.");
+    for (int i = 0; i < shown; ++i, cy += 66) {
+        const Band& b = m.bands[size_t(i)];
+        f.box(x + 16, cy, w - 32, 60, 8, i == m.tonight ? t.edge : t.raised);
+        f.text(x + 28, cy + 17, 15.5f, t.ink, b.name());
+        f.text(x + 28, cy + 36, 12.5f, t.dim, std::string(genreName(b.genre)) + ", " + std::to_string(b.gigs) + (b.gigs == 1 ? " show" : " shows") + (i == m.tonight ? (m.playing ? ", on stage now" : ", playing tonight") : ""));
+        std::string who;
+        for (size_t k = 0; k < b.members.size() && k < 3; ++k) who += (k ? ", " : "") + opinions::personName(b.members[k]);
+        if (w > 520.0f) f.text(x + 28, cy + 51, 11.5f, t.dim, who + (b.members.size() > 3 ? " and " + std::to_string(b.members.size() - 3) + " more" : ""));
+        f.stars(x + w - 252, cy + 20, 8, 1.0f + 4.0f * b.fame);
+        f.text(x + w - 252, cy + 42, 12.5f, t.dim, "Would draw " + number(std::min(std::max(1, m.capacity), m.demandFor(b, f.city.population, f.city.happiness))));
+        const bool on = m.booked == i;
+        if (f.button(x + w - 118, cy + 13, 90, 34, on ? "Booked" : "Book", on, m.capacity > 0, 13.5f)) m.booked = on ? -1 : i;
+    }
+    f.text(x + 22, y + h - 22, 12.5f, t.dim, m.booked >= 0 ? "Your choice plays every night from tomorrow. Press Booked to let the venue decide." : "The venue picks who plays, unless you book somebody.");
+}
+
 void Hud::drawPerson(Frame& f) {
     const Theme& t = f.t;
-    const float w = 340, h = 206, x = f.W() - w - 14, y = 14;
+    const float w = 340, h = citizen_.gift.empty() ? 206.0f : 250.0f, x = f.W() - w - 14, y = 14;
     f.surface(x, y, w, h, 14);
     f.text(x + 16, y + 28, 18, t.ink, citizen_.name);
     f.close(x + w - 44, y + 12);
@@ -774,7 +835,11 @@ void Hud::drawPerson(Frame& f) {
     f.text(x + 128, y + 80, 14, t.ink, s);
     f.box(x + 14, y + 100, w - 28, 44, 8, t.raised);
     f.text(x + 26, y + 122, 14, t.ink, "\"" + citizen_.says + "\"");
-    if (f.button(x + 14, y + 156, w - 28, 36, "Show where they live", false, citizen_.home >= 0)) {
+    if (!citizen_.gift.empty()) {
+        f.text(x + 16, y + 160, 14, t.accent, citizen_.gift);
+        if (!citizen_.band.empty()) f.text(x + 16, y + 180, 13, t.dim, "Plays in " + citizen_.band);
+    }
+    if (f.button(x + 14, y + h - 50, w - 28, 36, "Show where they live", false, citizen_.home >= 0)) {
         const auto& all = f.registry.buildings();
         if (size_t(citizen_.home) < all.size() && all[size_t(citizen_.home)].def) {
             f.out.goTo = true; f.out.place = all[size_t(citizen_.home)].worldCentre;
@@ -829,6 +894,7 @@ HudActions Hud::draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
     if      (window_ == Window::Budget)   drawBudget(f);
     else if (window_ == Window::Settings) drawSettings(f);
     else if (window_ == Window::Building) drawBuilding(f);
+    else if (window_ == Window::Bands)    drawBands(f);
     if (focus_ >= widgets_) focus_ = -1;
     return f.out;
 }

@@ -1110,6 +1110,8 @@ void buildPlaceables() {
             {"swimming_pool",     "Swimming pool",             4, 3,  520, 12,  8, 2, 16.0f, 0.90f,  6.0f,  3.0f, "2FA4C4", "Lanes, diving boards and a slide. Popular in July."},
             {"baseball_park",     "Baseball park",             6, 6, 1500, 26, 22, 4, 26.0f, 1.30f, 12.0f,  8.0f, "1F6043", "A diamond, a green wall to clear, and stands behind the plate."},
             {"american_football", "American football stadium", 8, 6, 3800, 70, 60, 5, 40.0f, 1.80f, 26.0f, 14.0f, "8E1F2D", "A hundred yards, two end zones and a very big screen."},
+            {"bandstand",         "Bandstand",                 3, 3,  240,  4,  2, 1, 12.0f, 0.70f,  1.0f,  4.0f, "2E5B45", "A small stage in the park. Local bands play every evening and sell tickets."},
+            {"concert_arena",     "Concert arena",             8, 7, 3200, 60, 45, 3, 40.0f, 1.90f, 28.0f, 18.0f, "6A2C91", "Screens, lights and room for hundreds. Set the ticket price and pick who plays."},
             {"race_track",        "Racing circuit",           10, 7, 4400, 75, 45, 6, 38.0f, 1.70f, 18.0f, 20.0f, "C8232B", "Cars race here day and night. Loud: keep it away from bedrooms."},
         };
         for (const Venue& v : all) {

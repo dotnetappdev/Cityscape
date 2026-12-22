@@ -62,6 +62,12 @@ void CitySimulation::update(WorldGrid& grid, RoadNetwork& roads, BuildingRegistr
     };
     emergencies_.update(grid, roads, buildings, fields_, city, days);
 
+    city.music.update(city.population, city.happiness, clock, buildings);
+    if (city.music.finished) {
+        const Band& b = city.music.bands[size_t(city.music.lastBand)];
+        post(city, b.name() + " played tonight", std::to_string(city.music.lastAudience) + " people came. The city made $" + std::to_string(city.music.lastTakings), 0);
+    }
+
     if (sinceSlowTick_ >= kSlowTickDays) {
         tickDay(grid, roads, buildings, city, sinceSlowTick_);
         sinceSlowTick_ = 0.0f;
@@ -383,7 +389,7 @@ void CitySimulation::updateEconomy(const BuildingRegistry& buildings, CityState&
     int stations = 0; bool runway = false, control = false; float gate = 0.0f, flights = 0.0f;
     for (const BuildingInstance& b : buildings.buildings()) {
         if (!b.def || !b.isComplete()) continue;
-        if (b.def->archetype == BuildingArchetype::Stadium) gate += float(b.staffedJobs) * 1.7f;
+        if (b.def->archetype == BuildingArchetype::Stadium && !MusicScene::seats(b)) gate += float(b.staffedJobs) * 1.7f;
         stations += b.def->id == "train_station";
         runway |= b.def->isRunway();
         control |= b.def->id == "control_tower" && b.staffedJobs > 0;
@@ -409,7 +415,8 @@ void CitySimulation::updateEconomy(const BuildingRegistry& buildings, CityState&
     book.outLoans     = book.loanCount() * Budget::kLoanPayment;
     upkeep += book.outUtilities + book.outOther + book.outLoans;
 
-    city.incomePerDay = book.inResidential + book.inCommercial + book.inIndustrial + book.inSales;
+    book.inTickets = city.music.perHour;
+    city.incomePerDay = book.inResidential + book.inCommercial + book.inIndustrial + book.inSales + book.inTickets;
     city.upkeepPerDay = upkeep;
 
     // Loans run down by whole days.

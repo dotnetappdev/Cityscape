@@ -20,6 +20,9 @@
 #include "ui/hud.h"
 #include "ui/main_menu.h"
 #include "agents/boats.h"
+#include "agents/crowds.h"
+#include "audio/listener.h"
+#include "audio/sound.h"
 #include "agents/movers.h"
 #include "save/save_game.h"
 #include "sim/city_state.h"
@@ -183,6 +186,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--save-folder") && i + 1 < argc) savegame::setFolder(argv[++i]);
         else if (!std::strcmp(a, "--save-test") && i + 1 < argc) saveTest = argv[++i];
         else if (!std::strcmp(a, "--starter")) scratchTest = startNew = true;
+        else if (!std::strcmp(a, "--sound-test") && i + 1 < argc) return Sound::tour(argv[++i]) ? 0 : 1;
         else if (!std::strcmp(a, "--layer") && i + 1 < argc) forcedLayer = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--settle") && i + 1 < argc) settleSeconds = float(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--time") && i + 1 < argc) forcedHour = float(std::atof(argv[++i]));
@@ -345,6 +349,9 @@ int main(int argc, char** argv) {
 
     AgentManager agents;
     Boats boats;
+    Crowds crowds;
+    Sound sound;
+    Listener listener;
     Movers movers;
     boats.initialise(terrainSettings.seed ^ 0x0A7B);
     movers.initialise(terrainSettings.seed ^ 0x3F1D);
@@ -777,7 +784,11 @@ int main(int argc, char** argv) {
     float gameSpeed = 1.0f;
 
     hud.setLayer(CityLayer(std::clamp(forcedLayer, 0, int(CityLayer::Count) - 1)));
+    if (shotPath.empty()) platform->startAudio(&Sound::callback, &sound);
+    int framesDrawn = 0;
     while (platform->pumpEvents(input)) {
+        // A picture was asked for: let things settle for a few frames, then stop.
+        if (!shotPath.empty() && ++framesDrawn > 20) break;
         const double current = platform->now();
         const float dt = float(current - previous);
         previous = current;
@@ -892,6 +903,9 @@ int main(int argc, char** argv) {
             weather.tick(city.season01,
                          float(std::min(dt, 0.1f)) * gameSpeed / CitySimulation::kSecondsPerDay * 0.25f);
         const WeatherState& sky = weather.state();
+        crowds.update(*grid, registry, city.music, city.hour, sky.precipitation > 0.25f, camera.eye(), float(std::min(0.1f, dt)) * std::min(gameSpeed, 1.0f));
+        listener.hear(sound, camera, *grid, roads, registry, sim, city, agents, movers, boats, crowds, sky, Daylight::at(city.hour, city.season01).day, inMenu, gameSpeed > 0.0f,
+                      float(hud.settings().soundPercent) / 100.0f, float(hud.settings().musicPercent) / 100.0f, float(dt));
 
         // Snow settling on the ground is baked into the terrain mesh, so it
         // is only rebuilt when there is enough change to see.
@@ -954,7 +968,7 @@ int main(int argc, char** argv) {
             if (layers & 0x01) terrainView.drawGround();
             if (layers & 0x02) roads.draw();
             if (layers & 0x04) { registry.draw(); sim.farms().draw(); }
-            if (layers & 0x20) { agents.draw(); movers.draw(); boats.draw(); }
+            if (layers & 0x20) { agents.draw(); movers.draw(); boats.draw(); crowds.draw(); }
             // Leaves are flat cards, seen from both sides.
             if (layers & 0x08) { gl::Disable(gl::CULL_FACE); terrainView.drawScenery(); gl::Enable(gl::CULL_FACE); }
         };
@@ -1121,6 +1135,7 @@ int main(int argc, char** argv) {
             }
             movers.lights(particles, 1.0f - lit.sky.day);
             boats.effects(particles, 1.0f - lit.sky.day);
+            crowds.effects(particles, registry, city.music, 1.0f - lit.sky.day);
             if (!particles.empty()) {
                 gl::Enable(gl::BLEND);
                 gl::BlendFunc(gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
@@ -1165,6 +1180,8 @@ int main(int argc, char** argv) {
                 Hud::Citizen c;
                 c.name = opinions::personName(p.seed);
                 c.job = p.job;
+                c.gift = giftText(giftOf(p.seed));
+                for (const Band& b : city.music.bands) if (std::find(b.members.begin(), b.members.end(), p.seed) != b.members.end()) c.band = b.name();
                 c.home = p.home;
                 const auto& all = registry.buildings();
                 if (p.home >= 0 && size_t(p.home) < all.size() && all[size_t(p.home)].def) {
@@ -1203,8 +1220,21 @@ int main(int argc, char** argv) {
                 else if (hud.window() == Hud::Window::Building) hud.openWindow(Hud::Window::None);
             }
 
+            const int hadBuildings = registry.liveCount(), hadRoads = roads.tileCount() + roads.rails().count(); const int64_t hadFunds = city.funds;
             placement.update(input, camera, hud.pointerOverUi(), *grid, roads, registry,
                              terrainView, city, w, h);
+            {
+                const float loud = float(hud.settings().soundPercent) / 100.0f;
+                const int more = registry.liveCount() - hadBuildings, longer = roads.tileCount() + roads.rails().count() - hadRoads;
+                if (more > 0) sound.play(Sfx::Build, 0.8f * loud);
+                else if (more < 0 || longer < 0) sound.play(Sfx::Demolish, (more < 0 ? 0.9f : 0.4f) * loud);
+                else if (longer > 0) sound.play(Sfx::Road, 0.7f * loud);
+                else if (city.funds < hadFunds) sound.play(Sfx::Plant, 0.6f * loud);
+                else if (input.pressed(MouseButton::Left) && hud.pointerOverUi()) sound.play(Sfx::Click, 0.5f * loud);
+                static int level = city.level;
+                if (city.level > level) sound.play(Sfx::Fanfare, 0.8f * loud);
+                level = city.level;
+            }
 
             if (placement.hasGhost()) {
                 gl::Enable(gl::BLEND);
@@ -1249,6 +1279,9 @@ int main(int argc, char** argv) {
 
             if (!forcedUi.empty()) {
                 if (forcedUi == "budget")   hud.openWindow(Hud::Window::Budget);
+                if (forcedUi == "bands")    hud.openWindow(Hud::Window::Bands);
+                if (forcedUi == "arena")
+                    for (const BuildingInstance& b : registry.buildings()) if (MusicScene::seats(b) > 0) { hud.inspect(b.id); if (b.def->id == "concert_arena") break; }
                 if (forcedUi == "menu")     hud.openWindow(Hud::Window::Menu);
                 if (forcedUi == "people")   hud.openWindow(Hud::Window::People);
                 if (forcedUi == "home")

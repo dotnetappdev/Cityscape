@@ -17,7 +17,7 @@ namespace cityscape {
 
 // Everything here is either a plain number or a run of them, written low byte
 // first on every machine the game runs on.
-constexpr uint32_t kSaveVersion = 3;      // 2: buses. 3: railways
+constexpr uint32_t kSaveVersion = 4;      // 2: buses. 3: railways. 4: bands
 
 struct SaveAccess {
     struct Out {
@@ -113,6 +113,10 @@ struct SaveAccess {
 
         o.put(p.camera.focus); o.put(p.camera.distance); o.put(p.camera.yaw); o.put(p.camera.pitch);
         state(p.city, kSaveVersion, [&](const auto& v) { o.put(v); });
+        const MusicScene& m = p.city.music;
+        o.put(m.ticketPrice); o.put(m.booked); o.put(m.tonight); o.put(m.day); o.put(m.expected); o.put(m.sold01);
+        o.put(m.lastAudience); o.put(m.lastTakings); o.put(m.lastBand); o.put(uint32_t(m.bands.size()));
+        for (const Band& b : m.bands) { o.put(b.seed); o.put(b.genre); o.put(b.fame); o.put(b.gigs); o.run(b.members); }
     }
 
     static bool unpack(In& in, savegame::Parts p, const std::string& name) {
@@ -172,6 +176,23 @@ struct SaveAccess {
         CityState city;
         city.name = name;
         state(city, in.version, [&](auto& v) { in.get(v); });
+        if (in.version >= 4) {
+            MusicScene& m = city.music; uint32_t bands = 0;
+            in.get(m.ticketPrice); in.get(m.booked); in.get(m.tonight); in.get(m.day); in.get(m.expected); in.get(m.sold01);
+            in.get(m.lastAudience); in.get(m.lastTakings); in.get(m.lastBand); in.get(bands);
+            if (!in.ok || bands > 64) return false;
+            m.bands.resize(bands);
+            for (Band& b : m.bands) {
+                in.get(b.seed); in.get(b.genre); in.get(b.fame); in.get(b.gigs);
+                uint32_t n = 0; in.get(n);
+                if (!in.ok || n > 12) return false;
+                b.members.resize(n);
+                for (uint32_t& who : b.members) in.get(who);
+            }
+            const int most = int(bands);
+            if (m.tonight >= most || m.booked >= most || m.lastBand >= most) return false;
+            m.ticketPrice = std::clamp(m.ticketPrice, MusicScene::kCheapest, MusicScene::kDearest);
+        }
         if (!in.ok) return false;
 
         // A building this version no longer has leaves an empty plot.

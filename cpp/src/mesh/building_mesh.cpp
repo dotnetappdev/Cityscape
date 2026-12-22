@@ -1674,7 +1674,7 @@ void build(MeshBuilder& mb, const BuildingDef& def, int32_t seed) {
         case BuildingArchetype::Hospital:       hospital(mb, foot, def, rng); break;
         case BuildingArchetype::PoliceStation:  landmarks::policeStation(mb, foot, def.floors, rng); break;
         case BuildingArchetype::FireStation:    landmarks::fireStation(mb, foot, rng); break;
-        case BuildingArchetype::Stadium:        if (!venues::build(mb, def.id, foot, rng)) park(mb, foot, rng); break;
+        case BuildingArchetype::Stadium:        if (def.id == "concert_arena") landmarks::concertArena(mb, foot, rng); else if (def.id == "bandstand") landmarks::bandstand(mb, foot, rng); else if (!venues::build(mb, def.id, foot, rng)) park(mb, foot, rng); break;
         case BuildingArchetype::Terminal:       if (def.id == "train_station") railwayStation(mb, foot, rng); else landmarks::terminal(mb, foot, rng); break;
         case BuildingArchetype::Hangar:         if (def.id.rfind("runway", 0) == 0) landmarks::runway(mb, foot); else if (def.id == "airport_apron") landmarks::apron(mb, foot, seed); else if (def.id == "helipad") heliport(mb, foot); else landmarks::hangar(mb, foot, rng); break;
         case BuildingArchetype::ControlTower:   landmarks::controlTower(mb, foot, rng); break;
