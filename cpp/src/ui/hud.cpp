@@ -790,7 +790,7 @@ void Hud::drawAlerts(Frame& f) {
         f.box(x + 12, y + 15, 26, 26, 13, bad ? t.bad : t.good);
         f.text(x + 25, y + 28, 16, t.panel, bad ? "!" : "i", TextAlign::Centre);
         std::string title = it->title;
-        for (size_t i = 1; i < title.size(); ++i) title[i] = char(std::tolower(title[i]));
+        if (std::none_of(title.begin(), title.end(), [](unsigned char c) { return std::islower(c) != 0; })) for (size_t i = 1; i < title.size(); ++i) title[i] = char(std::tolower(title[i]));
         f.text(x + 50, y + 19, 14, t.ink, title);
         f.text(x + 50, y + 39, 12.5f, t.dim, it->detail);
         if (it->hasPlace && f.button(x + w - 88, y + 13, 48, 28, "Go", false, true, 13)) { f.out.goTo = true; f.out.place = it->place; }

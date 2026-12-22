@@ -46,7 +46,7 @@ std::string Household::relation(size_t i, size_t o) const {
     if (them.age > 64 && !me.child && me.age < them.age - 18) return "parent";
     if (them.child) return me.child ? "aged " + std::to_string(them.age) : them.age == 0 ? "the baby" : "aged " + std::to_string(them.age);
     if (me.child) return them.age > 64 ? "grandparent" : "parent";
-    return me.age > 64 && them.age < me.age - 18 ? "grown up" : "partner";
+    return me.age > 64 && them.age < me.age - 18 ? "grown-up child" : "partner";
 }
 
 Household Families::at(const BuildingRegistry& buildings, int32_t home, int which, double day) const {

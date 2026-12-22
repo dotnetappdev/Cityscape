@@ -72,8 +72,8 @@ Track make() {
     for (int i = 0; i < m; ++i, --left) {
         P(i).speed = v;
         float v2 = v * v + 2.0f * g * (P(i).at.y - P(i + 1).at.y) - 0.012f * v * v * out.step * 10.0f * 0.35f;
-        if (i < lift) v2 = std::max(v2, 0.9f * 0.9f);
-        else if (i < top + 4) v2 = 0.62f * 0.62f;
+        if (i < lift) v2 = std::max(v2, 1.25f * 1.25f);
+        else if (i < top + 4) v2 = 0.85f * 0.85f;
         v = std::sqrt(std::max(0.45f * 0.45f, v2));
         const float home = float(left) * out.step;                     // brakes into the station
         v = std::min(v, std::sqrt(0.25f * 0.25f + 2.0f * 1.9f * std::max(0.0f, home - 1.0f)) + 0.28f);

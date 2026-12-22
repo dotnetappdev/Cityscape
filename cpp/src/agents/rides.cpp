@@ -62,6 +62,8 @@ void Rides::update(const BuildingRegistry& buildings, const Funfair& fair, float
             for (int i = 0; i < kCars; ++i) {
                 const auto p = t.at(s - float(i) * kGap); const Vec3 side = cross(p.up, p.along).normalised();
                 const Mat4 m = basis(p.at, side, p.up, p.along); put(car_[i ? 1 : 0], m);
+                // Whoever is behind the camera has the front row to themselves.
+                if (i == 0 && (k.frame.transformPoint(p.at) - eye).length() < 0.6f) continue;
                 for (float e : {-0.04f, 0.04f}) rider(m * Mat4::translation({e, 0.025f, -0.025f}), p.along.y < -0.25f || p.speed > 3.0f);
             }
             const auto p = t.at(s);

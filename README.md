@@ -12,6 +12,8 @@ as the game runs. The one imported asset is the Inter typeface.
 | --- | --- |
 | ![Water pipes](docs/images/water-pipes.jpg) | ![Sewers](docs/images/sewers.jpg) |
 | ![Street life](docs/images/people-street.jpg) | ![The railway](docs/images/railway.jpg) |
+| ![The amusement park](docs/images/funfair.jpg) | ![A booster landing](docs/images/booster.jpg) |
+| ![Match day](docs/images/match.jpg) | ![Ice hockey](docs/images/hockey.jpg) |
 | ![After dark](docs/images/night.jpg) | ![The stadium](docs/images/football.jpg) |
 
 ## Building it

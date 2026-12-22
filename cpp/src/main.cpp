@@ -827,7 +827,7 @@ int main(int argc, char** argv) {
     if (shotPath.empty()) platform->startAudio(&Sound::callback, &sound);
     if (forcedFlight > SpaceProgram::kIdle) city.space.flight = forcedFlight;
     // --- following somebody, riding something, taking a picture, filming ---
-    struct Follow { enum { None, Person, Vehicle, Bike } kind = None; uint32_t id = 0; float heading = 0; bool turned = false; } follow;
+    struct Follow { enum { None, Person, Vehicle, Bike } kind = None; uint32_t id = 0; float heading = 0, lost = 0; bool turned = false; } follow;
     int rideKind = -1; int32_t rideAt = -1;
     Hud::Photo photo;
     if (forcedPhoto) { photo.on = true; photo.hour = city.hour; }
@@ -837,7 +837,7 @@ int main(int argc, char** argv) {
     if (filmFollow == "bus" || filmFollow == "car" || filmFollow == "lorry") for (const auto& v : agents.traffic().sightings()) if ((filmFollow == "bus") == (v.line >= 0) && (filmFollow != "lorry" || v.kind == VehicleKind::TractorUnit)) { follow.kind = Follow::Vehicle; follow.id = v.id; break; }
     if (filmFollow == "bike" && !street.riders().empty()) { follow.kind = Follow::Bike; follow.id = street.riders()[0].id; }
     if (filmFollow == "person") for (int i = 0; i < agents.personCount(); ++i) if (agents.person(i).valid) { follow.kind = Follow::Person; follow.id = agents.person(i).seed; break; }
-    if (follow.kind != Follow::None) camera.setDistance(6.0f);
+    if (follow.kind != Follow::None) camera.setDistance(follow.kind == Follow::Bike || follow.kind == Follow::Person ? 3.0f : 5.0f);
     rides.skip(rideClock);
     if (filmRide >= 0) for (const BuildingInstance& b : registry.buildings()) if (Funfair::holds(b) && (rideKind < 0)) { rideKind = filmRide; rideAt = b.id; }
     std::FILE *filmPictures = nullptr, *filmSound = nullptr;
@@ -926,14 +926,15 @@ int main(int argc, char** argv) {
             if (follow.kind == Follow::Person) for (int i = 0; i < agents.personCount() && !found; ++i) { const AgentManager::Person p = agents.person(i); if ((p.valid || p.inside) && p.seed == follow.id) { found = true; const Vec3 d = p.at - camera.focus(); if (std::hypot(d.x, d.z) > 0.004f && std::hypot(d.x, d.z) < 1.0f) heading = std::atan2(d.x, d.z) * kRad2Deg; at = p.at + Vec3{0, 0.26f, 0}; } }
             if (follow.kind == Follow::Vehicle) for (const auto& v : agents.traffic().sightings()) if (v.id == follow.id) { found = true; at = v.at + Vec3{0, 0.3f, 0}; heading = v.heading; }
             if (follow.kind == Follow::Bike) for (const auto& v : street.riders()) if (v.id == follow.id) { found = true; at = v.at + Vec3{0, 0.25f, 0}; heading = v.heading; }
-            if (!found) { hud.notify(follow.kind == Follow::Person ? "They have gone inside" : "They have reached the end of their journey", current); letGo(); }
+            if (!found && (follow.lost += dt) < 4.0f) {}         // turning round, or just out of sight
+            else if (!found) { hud.notify(follow.kind == Follow::Person ? "They have gone inside" : "They have reached the end of their journey", current); letGo(); }
             else {
-                follow.heading = heading;
+                follow.heading = heading; follow.lost = 0;
                 const Vec3 was = camera.focus(); const bool far = (at - was).length() > 3.0f; const float ease = far ? 1.0f : std::min(1.0f, dt * 9.0f);
                 camera.setFocus(was + (at - was) * ease);
                 // Swing round behind them, unless you are looking about.
                 if (input.down(MouseButton::Right) || input.down(Key::Q) || input.down(Key::E)) follow.turned = true;
-                if (!follow.turned) { const float off = std::fmod(heading + 180.0f + 28.0f - camera.yaw() + 540.0f + 720.0f, 360.0f) - 180.0f; camera.orbit(off * std::min(1.0f, dt * 1.6f), 0.0f); camera.setPitch(camera.pitch() + (15.0f - camera.pitch()) * std::min(1.0f, dt * 1.5f)); }
+                if (!follow.turned) { const float off = std::fmod(heading + 180.0f + 6.0f - camera.yaw() + 540.0f + 720.0f, 360.0f) - 180.0f; camera.orbit(off * std::min(1.0f, dt * 1.6f), 0.0f); camera.setPitch(camera.pitch() + (15.0f - camera.pitch()) * std::min(1.0f, dt * 1.5f)); }
             }
         }
         if (filmPictures && !filmShots.empty()) {
