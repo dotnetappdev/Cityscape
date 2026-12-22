@@ -123,7 +123,7 @@ bool ZoneSystem::tryGrowAt(WorldGrid& grid, BuildingRegistry& buildings,
     for (ZoneType z = zone; !chosen;) {
         const auto ladder = buildingdb::growablesFor(z);
         for (auto it = ladder.rbegin(); it != ladder.rend(); ++it)
-            if ((*it)->minLandValue <= landValue) { chosen = *it; break; }
+            if ((*it)->minLandValue <= landValue && (*it)->age <= age && (*it)->lastAge >= age) { chosen = *it; break; }
         if      (z == ZoneType::ResidentialHigh)   z = ZoneType::ResidentialMedium;
         else if (z == ZoneType::ResidentialMedium) z = ZoneType::ResidentialLow;
         else if (z == ZoneType::CommercialHigh)    z = ZoneType::CommercialLow;
@@ -187,6 +187,22 @@ bool ZoneSystem::footprintIsZoned(const WorldGrid& grid, Coord origin,
             if (t.isWater() || (t.flags & TF_Blocked) != 0) return false;
         }
     return true;
+}
+
+int ZoneSystem::renew(WorldGrid& grid, BuildingRegistry& buildings, int playerLevel, int most) {
+    int done = 0; const int n = int(buildings.buildings().size()); if (!n) return 0;
+    const int from = rng_.range(0, n);
+    for (int i = 0; i < n && done < most; ++i) {
+        const BuildingInstance& b = buildings.buildings()[size_t((from + i) % n)];
+        if (!b.def || !b.def->isGrowable || b.def->lastAge >= age || !b.isComplete()) continue;
+        const Coord at = b.origin; const int sx = b.sizeX(), sz = b.sizeZ(); const ZoneType zone = b.def->growsIn;
+        if (serviceCheck && !serviceCheck(at, zone)) continue;               // no power yet: they stay as they are
+        buildings.demolish(grid, at);
+        for (int z = at.z; z < at.z + sz; ++z) for (int x = at.x; x < at.x + sx; ++x) if (grid.inBounds(x, z)) paint(grid, {x, z}, zone);
+        for (int tries = 0; tries < 6; ++tries) if (tryGrowAt(grid, buildings, {at.x + rng_.range(0, sx), at.z + rng_.range(0, sz)}, zone, playerLevel)) break;
+        ++done;
+    }
+    return done;
 }
 
 // Buildings left without the services they need fall into disrepair and are

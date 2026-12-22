@@ -13,7 +13,7 @@ const Thumbnails::Rect* Thumbnails::find(const std::string& id) const {
 }
 
 void Thumbnails::build(const std::function<void(const Mesh&, const Mat4&, const Vec3&)>& draw) {
-    constexpr int kAtlas = 2048, kW = 204, kH = 170, kColumns = kAtlas / kW;
+    constexpr int kAtlas = 2720, kW = 204, kH = 170, kColumns = kAtlas / kW;
     gl::GenTextures(1, &texture_);
     gl::BindTexture(gl::TEXTURE_2D, texture_);
     gl::TexImage2D(gl::TEXTURE_2D, 0, gl::RGBA8, kAtlas, kAtlas, 0, gl::RGBA, gl::UNSIGNED_BYTE, nullptr);

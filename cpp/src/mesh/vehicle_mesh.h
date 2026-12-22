@@ -15,7 +15,9 @@ enum class VehicleKind : uint8_t {
     PoliceCar, FireEngine, Ambulance, Taxi, Harvester,
     Hatchback, Estate, Suv, Sports, Motorbike, SchoolBus, BoxTruck, Tipper, Tanker, Refuse,
     // The front half of an articulated lorry, and what it can pull.
-    TractorUnit, TrailerContainer, TrailerTanker, TrailerCurtain, TrailerTimber, Count
+    TractorUnit, TrailerContainer, TrailerTanker, TrailerCurtain, TrailerTimber,
+    // From other ages.
+    HorseCart, VintageCar, HoverCar, Count
 };
 
 namespace vehiclemesh {

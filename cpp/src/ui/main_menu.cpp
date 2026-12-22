@@ -1,4 +1,5 @@
 #include "ui/main_menu.h"
+#include "sim/ages.h"
 #include "ui/pixel_font.h"
 
 #include <algorithm>
@@ -164,7 +165,7 @@ void MainMenu::refreshPreview() {
 void MainMenu::newCity(Frame& f) {
     if (previewStale_) refreshPreview();
     const bool wide = f.W() >= 860;
-    const float w = std::min(f.W() - 20, wide ? 880.0f : 460.0f), h = std::min(f.H() - 16, wide ? 560.0f : 600.0f);
+    const float w = std::min(f.W() - 20, wide ? 880.0f : 460.0f), h = std::min(f.H() - 16, wide ? 620.0f : 660.0f);
     const float x = (f.W() - w) * 0.5f, y = (f.H() - h) * 0.5f;
     f.panel(x, y, w, h);
     f.text(x + 26, y + 36, 24, kGold, "Start a new city");
@@ -208,6 +209,9 @@ void MainMenu::newCity(Frame& f) {
     };
     choice("Size", size_, 3, [](int i) { return std::string(kSizes[i].name); }, [](int i) { return std::to_string(kSizes[i].tiles) + " tiles across"; }, true);
     choice("Money to start with", money_, 3, [](int i) { return std::string(kMoney[i].name); }, [](int i) { return "$" + commas(kMoney[i].funds); }, false);
+    f.text(lx, cy + 8, 14, kDim, "Start in the");
+    for (int i = 0; i < kAges; ++i) { const float cw = (lw - 8 * float(kAges - 1)) / float(kAges); std::string n = Ages::name(i); if (f.item(lx + float(i) * (cw + 8), cy + 20, cw, 34, n, true, age_ == i, "", lw > 420 ? 11.5f : 10.5f, TextAlign::Centre)) age_ = i; }
+    cy += 64;
 
     const float by = y + h - 60;
     if (wide) {

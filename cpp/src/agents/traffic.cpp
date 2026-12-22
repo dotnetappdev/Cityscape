@@ -96,6 +96,9 @@ Traffic::Car Traffic::make(const TrafficPlan& plan) {
         {83, VehicleKind::Motorbike}, {87, VehicleKind::BoxTruck}, {89, VehicleKind::Truck}, {91, VehicleKind::Tipper},
         {92, VehicleKind::Tanker}, {93, VehicleKind::Refuse}, {98, VehicleKind::TractorUnit}, {99, VehicleKind::PoliceCar}, {101, VehicleKind::Tractor}};
     for (const auto& m : mix) if (r < m.upTo) { c.kind = m.kind; break; }
+    if (plan.age <= 1) { c.kind = VehicleKind::HorseCart; return c; }
+    if (plan.age == 2) { c.kind = r < 26 ? VehicleKind::HorseCart : VehicleKind::VintageCar; return c; }
+    if (plan.age >= 4 && r < 46) { c.kind = VehicleKind::HoverCar; return c; }
     if ((c.kind == VehicleKind::PoliceCar && !plan.police) || (c.kind == VehicleKind::Tractor && !plan.farms)) c.kind = VehicleKind::Hatchback;
     if (c.kind == VehicleKind::TractorUnit) {
         const VehicleKind loads[] = {VehicleKind::TrailerContainer, VehicleKind::TrailerCurtain, VehicleKind::TrailerContainer,
@@ -142,9 +145,10 @@ void Traffic::follow(const WorldGrid& grid, const RoadNetwork& roads, const Traf
             }
         }
     }
-    if (drivable_.size() < 6) ordinary = 0;
+    if (drivable_.size() < 6 || plan.age == 0) ordinary = 0;
+    if (plan.age == 1) ordinary = ordinary / 3; else if (plan.age == 2) ordinary = ordinary * 2 / 3;
     const int most = int(drivable_.size()) / 14;
-    int want[3] = {ordinary, std::min(plan.cityBuses, most), plan.schoolRun ? std::min(plan.schoolBuses, most) : 0};
+    int want[3] = {ordinary, plan.age >= 2 ? std::min(plan.cityBuses, most) : 0, plan.age >= 3 && plan.schoolRun ? std::min(plan.schoolBuses, most) : 0};
     auto sort = [](const Car& c) { return c.kind == VehicleKind::Bus ? 1 : c.kind == VehicleKind::SchoolBus ? 2 : 0; };
     int have[3] = {};
     for (Car& c : cars_) if (!c.leaving && c.line < 0 && ++have[sort(c)] > want[sort(c)]) c.leaving = true;
@@ -157,7 +161,7 @@ void Traffic::follow(const WorldGrid& grid, const RoadNetwork& roads, const Traf
             c.variant = rng_.range(0, kVariants);
             c.towVariant = rng_.range(0, kVariants);
             const bool heavy = vehiclemesh::rawLength(c.kind) > 1.15f;
-            c.top = c.kind == VehicleKind::Tractor ? 1.5f : heavy ? rng_.range(2.0f, 2.6f) : rng_.range(2.6f, 3.8f);
+            c.top = c.kind == VehicleKind::HorseCart ? rng_.range(0.9f, 1.2f) : c.kind == VehicleKind::Tractor ? 1.5f : heavy ? rng_.range(2.0f, 2.6f) : rng_.range(2.6f, 3.8f);
             c.length = vehiclemesh::length(c.kind);
             c.retry = rng_.range(0.0f, 1.5f);
             cars_.push_back(std::move(c));

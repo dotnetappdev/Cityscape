@@ -121,6 +121,8 @@ struct BuildingDef {
     // ---- progression ----
     int requiredLevel = 0;
     int xpReward      = 10;
+    // The first age it can be built in, and the last it still looks right in.
+    int age = 3, lastAge = 4;
 
     std::string description;
 

@@ -102,6 +102,8 @@ public:
     // the driver's left, just past the stop line.
     bool  signalAt(Coord c, int d, Vec3& base, float& facing) const;
     float surfaceY(Coord c) const;
+    // Dirt tracks and cobbles have no lamps, lights or roundabouts.
+    void setAge(int age) { if (age != age_) { age_ = age; markAllDirty(); } }
     bool  isBridge(Coord c) const { return classAt(c) == RoadClass::Bridge; }
     // The height of whatever a vehicle is standing on at an exact position:
     // the draped carriageway, a bridge deck, or bare ground. Per-tile heights
@@ -127,6 +129,7 @@ private:
     // it, or the ground falls away beneath the downhill edge and the
     // carriageway hangs in the air like a diving board. These hold whatever
     // the tile being built needs, so the helpers below can sample it.
+    int age_ = 4;
     const WorldGrid* drapeGrid_ = nullptr;
     bool             drapeFlat_ = false;   // bridges: a level deck, not terrain
     float            drapeFlatY_ = 0.0f;

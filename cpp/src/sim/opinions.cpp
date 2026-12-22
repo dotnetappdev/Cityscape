@@ -29,6 +29,9 @@ Opinion of(const BuildingInstance& home, const CoverageFields& fields,
     at(Topic::Fire)    = saturate(fields.fire(c) * 2.4f)      * (1.0f - 0.6f * city.unanswered[1]);
     at(Topic::Health)  = saturate(fields.health(c) * 2.4f)    * (1.0f - 0.6f * city.unanswered[2]);
     at(Topic::Schools) = saturate(fields.education(c) * 2.4f);
+    // Nobody misses what has not been thought of yet.
+    if (home.offGrid()) at(Topic::Power) = at(Topic::Water) = at(Topic::Sewage) = 1.0f;
+    if (city.ages.age < int(Age::Machine)) { at(Topic::Fire) = std::max(at(Topic::Fire), 0.75f); at(Topic::Police) = std::max(at(Topic::Police), 0.6f); at(Topic::Schools) = std::max(at(Topic::Schools), 0.6f); }
     at(Topic::Parks)   = saturate(0.25f + fields.leisure(c) * 1.5f);
     at(Topic::Jobs)    = saturate(1.25f - std::max(0.0f, city.unemployment() - 0.3f) * 2.5f);
     at(Topic::Shops)   = city.shoppingWanted > 0

@@ -22,7 +22,7 @@ const std::vector<BuildingDef>& all();
 const BuildingDef* get(const std::string& id);
 
 std::vector<const BuildingDef*> inCategory(BuildCategory category,
-                                           int maxLevel = std::numeric_limits<int>::max());
+                                           int maxLevel = std::numeric_limits<int>::max(), int age = -1);
 
 // Everything newly available at a given level -- used by the level-up notice.
 std::vector<const BuildingDef*> unlockedAtLevel(int level);

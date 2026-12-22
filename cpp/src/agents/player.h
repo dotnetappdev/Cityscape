@@ -33,6 +33,7 @@ public:
         float turn = 0, look = 0;            // degrees this frame, right and up
         bool  run = false, up = false, down = false;
         bool  use = false, jump = false, view = false, car = false, back = false;
+        bool  flag = false, build = false, pilot = false;   // on other worlds
         bool  held = false, let = false, warp = false;     // the action button, for sport and timing
         int   pick = -1;                     // an answer to a list of choices
     };
@@ -49,6 +50,8 @@ public:
         float speed = 0, height = 0, throttle = 0;
         bool  target = false; float bearing = 0, far = 0;
         float fade = 0;
+        // Other worlds have their own gauges.
+        bool  bars = false; std::string barName[2], unit = "km/h", hint; float bar[2] = {1, 1};
     };
 
     bool on() const { return mode_ != Mode::Off; }

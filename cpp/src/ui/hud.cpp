@@ -280,7 +280,7 @@ void Hud::drawBar(Frame& f) {
             else {
                 openCategory(e.category);
                 // One tool in the box: pick it up straight away.
-                const auto options = buildingdb::inCategory(e.category, f.city.level);
+                const auto options = buildingdb::inCategory(e.category, f.city.level, f.city.ages.age);
                 if (options.size() == 1) f.out.tool = options[0];
             }
         }
@@ -305,7 +305,10 @@ void Hud::drawToolbox(Frame& f) {
     if (category_ == BuildCategory::Count) return;
     const Theme& t = f.t;
     std::vector<const BuildingDef*> items = buildingdb::inCategory(category_, 99);
-    std::stable_sort(items.begin(), items.end(), [](const BuildingDef* a, const BuildingDef* b) { return a->requiredLevel < b->requiredLevel; });
+    // What can be built now comes first, then what is to come. What has gone out of use is left out.
+    const int era = f.city.ages.age;
+    items.erase(std::remove_if(items.begin(), items.end(), [era](const BuildingDef* d) { return d->lastAge < era; }), items.end());
+    std::stable_sort(items.begin(), items.end(), [era](const BuildingDef* a, const BuildingDef* b) { const int x = std::max(0, a->age - era), y = std::max(0, b->age - era); return x != y ? x < y : a->requiredLevel < b->requiredLevel; });
     if (items.empty()) return;
 
     const float cw = 138, ch = 142, W = f.W();
@@ -358,7 +361,7 @@ void Hud::drawToolbox(Frame& f) {
     for (int i = 0; i < onPage; ++i) {
         const BuildingDef* d = items[size_t(page_ * perPage + i)];
         const float cx = x + 10 + float(i % columns) * cw, cy = y + 48 + float(i / columns) * ch;
-        const bool locked = d->requiredLevel > f.city.level, picked = f.tool == d;
+        const bool later = d->age > f.city.ages.age, locked = later || d->requiredLevel > f.city.level, picked = f.tool == d;
         const bool poor = int64_t(d->cost) > f.city.funds;
         bool hot = false;
         const int id = widgets_;
@@ -376,7 +379,7 @@ void Hud::drawToolbox(Frame& f) {
         while (name.size() > 3 && f.width(name, 13) > cw - 16) name = name.substr(0, name.size() - 3) + "..";
         f.text(cx + cw * 0.5f, cy + 104, 13, locked ? t.dim : t.ink, name, TextAlign::Centre);
         f.text(cx + cw * 0.5f, cy + 122, 13, locked ? t.dim : poor ? t.bad : t.dim,
-               locked ? "Opens at level " + std::to_string(d->requiredLevel)
+               later ? std::string(Ages::name(d->age)) : locked ? "Opens at level " + std::to_string(d->requiredLevel)
                       : money(d->cost) + (poor ? " (too dear)" : ""), TextAlign::Centre);
     }
 
@@ -676,7 +679,7 @@ void Hud::drawSettings(Frame& f) {
 
 void Hud::drawMenu(Frame& f) {
     const Theme& t = f.t;
-    const float w = std::min(360.0f, f.W() - 16), h = 62 + 9 * 44 + 10, x = (f.W() - w) * 0.5f, y = std::max(6.0f, (f.barTop - h) * 0.5f);
+    const float w = std::min(360.0f, f.W() - 16), h = 62 + 10 * 44 + 10, x = (f.W() - w) * 0.5f, y = std::max(6.0f, (f.barTop - h) * 0.5f);
     f.surface(x, y, w, h, 14);
     f.text(x + 22, y + 31, 21, t.ink, f.city.name);
     f.close(x + w - 46, y + 15);
@@ -687,6 +690,7 @@ void Hud::drawMenu(Frame& f) {
     if (row("Load a city"))      f.out.load = true;
     if (row("Walk around the city  (F)")) { f.out.walk = true; window_ = Window::None; }
     if (row("Take a photo  (P)")) { f.out.photo = true; window_ = Window::None; }
+    if (row("Ages and other worlds  (G)")) window_ = Window::Ages;
     if (row("Natural disasters  (X)")) window_ = Window::Disasters;
     if (row("Settings"))         window_ = Window::Settings;
     if (row("Main menu"))        f.out.mainMenu = true;
@@ -698,6 +702,12 @@ void Hud::drawLayers(Frame& f) {
     const Theme& t = f.t;
     const float bx = 14, bw = 104, by = f.barTop - 46;
     if (f.button(bx, by, bw, 34, layersOpen_ ? "Layers  X" : "Layers  V", layer_ != CityLayer::Normal, true, 14)) toggleLayers();
+    if (category_ == BuildCategory::Count || f.W() > 1500) {   // Which age this is, and how near the next one.
+        const Ages& a = f.city.ages; const bool ready = a.ready(f.city.population); const float aw = 178; bool hot = false;
+        if (f.control(bx + bw + 8, by, aw, 34, 8, true, hot)) window_ = window_ == Window::Ages ? Window::None : Window::Ages;
+        f.surface(bx + bw + 8, by, aw, 34, 8); f.box(bx + bw + 16, by + 9, 16, 16, 8, palette::hex(Ages::info(a.age).colour)); f.text(bx + bw + 40, by + (a.last() ? 17 : 13), 14, t.ink, Ages::name(a.age));
+        if (!a.last()) { f.box(bx + bw + 40, by + 24, aw - 52, 4, 2, t.track); f.box(bx + bw + 40, by + 24, std::max(4.0f, (aw - 52) * a.progress(f.city.population)), 4, 2, ready ? t.good : t.accent); if (ready) f.text(bx + bw + aw - 2, by + 13, 12, t.good, "Ready", TextAlign::Right); }
+    }
     if (!layersOpen_) return;
     const float w = 236, rows = float(int(CityLayer::Count));
     const float row = std::min(31.0f, (by - 130.0f) / rows), h = rows * row + 104, x = 14, y = std::max(6.0f, by - h - 8);
@@ -1095,6 +1105,36 @@ void Hud::drawLines(Frame& f) {
     f.text(x + 208, y + h - 29, 12.5f, t.dim, "People use buses that stop near their home and work.");
 }
 
+void Hud::drawAges(Frame& f) {
+    const Theme& t = f.t; Ages& a = f.city.ages; const Ages::Info& now = Ages::info(a.age); const int people = f.city.population;
+    const float w = std::min(f.W() - 16, 640.0f), h = 470, x = (f.W() - w) * 0.5f, y = std::max(8.0f, (f.barTop - h) * 0.5f);
+    f.surface(x, y, w, h, 14); f.text(x + 22, y + 30, 21, t.ink, now.name); f.close(x + w - 46, y + 14); f.text(x + 22, y + 56, 14, t.dim, now.about);
+    // The road so far.
+    const float cw = (w - 44) / float(kAges);
+    for (int i = 0; i < kAges; ++i) {
+        const float cx = x + 22 + cw * (float(i) + 0.5f), cy = y + 98; const Color c = palette::hex(Ages::info(i).colour);
+        if (i) f.box(cx - cw + 18, cy - 2, cw - 36, 4, 2, i <= a.age ? t.accent : t.track);
+        f.box(cx - 15, cy - 15, 30, 30, 15, i <= a.age ? c : t.track); if (i == a.age) f.outline(cx - 19, cy - 19, 38, 38, 19, 2.5f, t.ink); f.text(cx, cy, 14, i <= a.age ? Color{1, 1, 1, 1} : t.dim, std::to_string(i + 1), TextAlign::Centre); f.text(cx, cy + 32, 12.5f, i == a.age ? t.ink : t.dim, Ages::name(i), TextAlign::Centre);
+    }
+    float cy = y + 158; f.line(x + 22, cy, x + w - 22, cy, 1, t.edge);
+    if (!a.last()) {
+        const Ages::Info& next = Ages::info(a.age + 1); f.text(x + 22, cy + 24, 16, t.ink, std::string("To reach the ") + next.name);
+        const struct { std::string what, have; float share; bool met; } needs[] = {
+            {"People", number(people) + " of " + number(now.people), float(people) / float(now.people), a.peopleMet(people)},
+            {"Knowledge", number(int(a.knowledge)) + " of " + number(int(now.knowledge)), a.knowledge / now.knowledge, a.knowledgeMet()},
+            {now.landmarkName, a.hasLandmark ? "Built" : "Not built yet", a.hasLandmark ? 1.0f : 0.0f, a.hasLandmark}};
+        for (int i = 0; i < 3; ++i) { const float ny = cy + 46 + float(i) * 40; f.text(x + 22, ny + 14, 15, t.ink, needs[i].what); f.box(x + 180, ny + 8, w - 370, 12, 6, t.track); f.box(x + 180, ny + 8, std::max(12.0f, (w - 370) * saturate(needs[i].share)), 12, 6, needs[i].met ? t.good : t.accent); f.text(x + w - 22, ny + 14, 14, needs[i].met ? t.good : t.dim, needs[i].have, TextAlign::Right); }
+        char rate[96]; std::snprintf(rate, sizeof rate, "Your people learn %.1f an hour. More people and more places to learn speed it up.", double(a.perHour)); f.text(x + 22, cy + 182, 13, t.dim, rate);
+        f.text(x + 22, cy + 206, 13.5f, t.ink, std::string("It brings: ") + next.opens + ".");
+        const bool ready = a.ready(people); if (f.button(x + 22, y + h - 66, w - 44, 46, ready ? std::string("Enter the ") + next.name : "Not ready yet", ready, ready, 17)) { f.out.advance = true; window_ = Window::None; }
+    } else {
+        const bool centre = f.city.space.centre >= 0; f.text(x + 22, cy + 24, 16, t.ink, "Other worlds"); f.text(x + 22, cy + 48, 13.5f, t.dim, centre ? "Fly the lander down yourself, walk about, and build a base." : "Build a space centre to fly to them.");
+        const struct { const char* name; const char* note; int cost; int flags; const char* c; bool open; } worlds[] = {{"The Moon", "One sixth of the weight you have at home", 8000, a.flags, "B9BDC2", centre}, {"Mars", a.flags ? "Red dust, thin air and a pink sky" : "Land on the Moon first", 20000, a.marsFlags, "C2603A", centre && a.flags > 0}};
+        for (int i = 0; i < 2; ++i) { const float by = cy + 70 + float(i) * 84; const auto& q = worlds[i]; f.box(x + 22, by, w - 44, 74, 10, t.raised); f.box(x + 36, by + 14, 46, 46, 23, palette::hex(q.c)); f.text(x + 98, by + 24, 17, t.ink, q.name); f.text(x + 98, by + 48, 13, t.dim, q.flags ? std::string(q.note) + ". Landed " + std::to_string(q.flags) + (q.flags == 1 ? " time" : " times") : q.note); const bool can = q.open && f.city.funds >= q.cost; if (f.button(x + w - 176, by + 16, 140, 42, "Fly  " + money(q.cost), can, can, 15)) { f.out.voyage = i + 1; window_ = Window::None; } }
+        if (a.bases) f.text(x + 22, y + h - 24, 13.5f, t.ink, number(a.bases) + " base modules built on other worlds");
+    }
+}
+
 void Hud::drawDisasters(Frame& f) {
     const Theme& t = f.t;
     Disasters& d = f.city.disasters;
@@ -1172,24 +1212,24 @@ HudActions Hud::drawPhoto(UiRenderer& ui, CityState& city, const CitySimulation&
     return f.out;
 }
 
-HudActions Hud::drawPlayer(UiRenderer& ui, CityState& city, const CitySimulation& sim, const BuildingRegistry& registry, const Thumbnails& thumbs, const Player& me, const HudInput& input, float pixelScale) {
+HudActions Hud::drawPlayer(UiRenderer& ui, CityState& city, const CitySimulation& sim, const BuildingRegistry& registry, const Thumbnails& thumbs, const Player::View& v, bool walking, bool throttle, const HudInput& input, float pixelScale) {
     pointerOverUi_ = false; if (!input.held) dragging_ = -1; if (input.clicked) focus_ = -1;
     if (widgets_ > 0 && (input.next || input.previous)) focus_ = focus_ < 0 ? (input.next ? 0 : widgets_ - 1) : (focus_ + (input.next ? 1 : widgets_ - 1)) % widgets_;
     widgets_ = 0;
     const Theme t = theme();
     Frame f{*this, ui, city, sim, registry, thumbs, nullptr, 0.0f, input, scale(ui, pixelScale), t, {}};
-    const Player::View& v = me.view(); const Life& life = city.life; const float W = f.W(), H = f.H();
+    const Life& life = city.life; const float W = f.W(), H = f.H();
     if (v.fade > 0) f.box(0, 0, W, H, 0, Color{0, 0, 0, std::min(1.0f, v.fade)});
     // How you are.
     f.surface(14, H - 92, 236, 78, 12);
-    const char* what[] = {"Health", "Energy"}; const float full[] = {life.health / 100, life.energy / 100};
-    for (int i = 0; i < 2; ++i) { const float y = H - 72 + float(i) * 22; f.text(28, y, 13, t.ink, what[i]); f.box(84, y - 4, 152, 8, 4, t.track); f.box(84, y - 4, std::max(8.0f, 152 * saturate(full[i])), 8, 4, full[i] > 0.5f ? t.good : full[i] > 0.25f ? palette::hex("C98A12") : t.bad); }
-    f.text(28, H - 28, 14.5f, t.ink, money(life.cash)); f.text(236, H - 28, 13, t.dim, city.clockText(), TextAlign::Right);
+    const std::string what[] = {v.bars ? v.barName[0] : "Health", v.bars ? v.barName[1] : "Energy"}; const float full[] = {v.bars ? v.bar[0] : life.health / 100, v.bars ? v.bar[1] : life.energy / 100};
+    for (int i = 0; i < 2; ++i) { const float y = H - 72 + float(i) * 22; f.text(28, y, 13, t.ink, what[i]); f.box(88, y - 4, 148, 8, 4, t.track); f.box(88, y - 4, std::max(8.0f, 148 * saturate(full[i])), 8, 4, full[i] > 0.5f ? t.good : full[i] > 0.25f ? palette::hex("C98A12") : t.bad); }
+    f.text(28, H - 28, 14.5f, t.ink, money(v.bars ? city.funds : int64_t(life.cash))); f.text(236, H - 28, 13, t.dim, city.clockText(), TextAlign::Right);
     // Speed, height and throttle.
     if (v.vehicle) {
         const float w = v.flying ? 250.0f : 130.0f, x = W - w - 14; f.surface(x, H - 92, w, 78, 12); char s[32];
-        std::snprintf(s, sizeof s, "%d", int(v.speed + 0.5f)); f.text(x + 18, H - 60, 28, t.ink, s); f.text(x + 18, H - 32, 13, t.dim, "km/h");
-        if (v.flying) { std::snprintf(s, sizeof s, "%d", int(v.height + 0.5f)); f.text(x + 112, H - 60, 28, t.ink, s); f.text(x + 112, H - 32, 13, t.dim, "metres up"); if (me.craft() != Player::Craft::Helicopter) { f.box(x + w - 30, H - 82, 12, 58, 5, t.track); f.box(x + w - 30, H - 24 - 58 * v.throttle, 12, 58 * v.throttle, 5, t.accent); } }
+        std::snprintf(s, sizeof s, "%d", int(v.speed + 0.5f)); f.text(x + 18, H - 60, 28, t.ink, s); f.text(x + 18, H - 32, 13, t.dim, v.unit);
+        if (v.flying) { std::snprintf(s, sizeof s, "%d", int(v.height + 0.5f)); f.text(x + 112, H - 60, 28, t.ink, s); f.text(x + 112, H - 32, 13, t.dim, "metres up"); if (throttle) { f.box(x + w - 30, H - 82, 12, 58, 5, t.track); f.box(x + w - 30, H - 24 - 58 * v.throttle, 12, 58 * v.throttle, 5, t.accent); } }
     }
     const auto banner = [&](const std::string& s, float y, float size, const Color& ink) { const float w = f.width(s, size) + 34; f.surface((W - w) * 0.5f, y, w, size + 21, 10); f.text(W * 0.5f, y + (size + 21) * 0.5f, size, ink, s, TextAlign::Centre); };
     float top = 14;
@@ -1216,7 +1256,7 @@ HudActions Hud::drawPlayer(UiRenderer& ui, CityState& city, const CitySimulation
         const float w = 340, x = (W - w) * 0.5f, y = H - 128; f.surface(x - 14, y - 14, w + 28, 44, 12); f.box(x, y, w, 16, 8, t.track); if (v.to > v.from) f.box(x + w * saturate(v.from), y, w * (saturate(v.to) - saturate(v.from)), 16, 5, t.good); f.box(x + w * saturate(v.power) - 3, y - 6, 6, 28, 3, t.ink);
     }
     if (!v.prompt.empty()) banner(v.prompt, H - 74, 16, t.ink);
-    else if (me.mode() == Player::Mode::Walk) { const std::string s = "Shift run   Space jump   C car   V view   Esc back to being mayor"; if (W > 1000) banner(s, H - 48, 13, t.dim); }
+    else if (walking || !v.hint.empty()) { const std::string s = !v.hint.empty() ? v.hint : "Shift run   Space jump   C car   V view   Esc back to being mayor"; if (W > 1000) banner(s, H - 48, 13, t.dim); }
     return f.out;
 }
 
@@ -1257,6 +1297,7 @@ HudActions Hud::draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
     else if (window_ == Window::Districts) drawDistricts(f);
     else if (window_ == Window::Lines)    drawLines(f);
     else if (window_ == Window::Disasters) drawDisasters(f);
+    else if (window_ == Window::Ages) drawAges(f);
     else if (window_ == Window::Junction) drawJunction(f);
     if (focus_ >= widgets_) focus_ = -1;
     return f.out;

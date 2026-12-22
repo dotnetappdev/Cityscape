@@ -53,6 +53,8 @@ struct BuildingInstance {
     // Shops: today's trade so far, and yesterday's for the record.
     int visitsToday = 0, visitsYesterday = 0;
     int takingsToday = 0, takingsYesterday = 0;
+    // Candles and buckets: nothing here is on the mains.
+    bool offGrid() const { return def && def->age < 2 && def->powerDemand <= 0.01f; }
     bool isShop() const {
         return def && (def->archetype == BuildingArchetype::Shop ||
                        def->archetype == BuildingArchetype::BigBox ||
@@ -83,6 +85,7 @@ struct BuildingInstance {
 class BuildingRegistry {
     friend struct SaveAccess;
 public:
+    int age = 4;                 // nothing from later than this can be built
     static constexpr int kChunkSize = 24;
 
     void initialise(const WorldGrid& grid, const RoadNetwork& roads);

@@ -32,6 +32,10 @@ inline constexpr int kRide = 100, kSit = 120, kSitCheer = 121;
 // Ground an adult covers in one full stride.
 inline constexpr float kStride = 0.30f;
 
+// What people wear follows the age the city is in: skins, tunics, or what the
+// future has in store. Meshes already built do not change.
+void setAge(int age);
+
 // Team colours, worn over whatever they would have had on.
 struct Kit { Color top, legs, head; bool shorts = false; int hat = 0; };     // hat: 0 none, 1 helmet, 2 cap
 

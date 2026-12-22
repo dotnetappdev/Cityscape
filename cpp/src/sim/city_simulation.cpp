@@ -60,7 +60,8 @@ void CitySimulation::update(WorldGrid& grid, RoadNetwork& roads, BuildingRegistr
         alerts_.back().hasPlace = true;
         alerts_.back().place = at;
     };
-    emergencies_.update(grid, roads, buildings, fields_, city, days);
+    // Before there were engines to send, people saw to it themselves.
+    if (city.ages.age >= int(Age::Machine)) emergencies_.update(grid, roads, buildings, fields_, city, days);
 
     city.disasters.update(clock, realSeconds * std::min(speed, 3.0f), city.population, grid, roads, buildings, emergencies_);
     if (!city.disasters.title.empty()) { post(city, city.disasters.title, city.disasters.detail, city.disasters.severity); alerts_.back().hasPlace = true; alerts_.back().place = city.disasters.kind == Calamity::Tornado && city.disasters.warned() ? city.disasters.from + city.disasters.heading * 14.0f : city.disasters.at; }
@@ -113,7 +114,7 @@ void CitySimulation::tickDay(WorldGrid& grid, RoadNetwork& roads, BuildingRegist
     const float evening = Daylight::ease(16.0f, 19.0f, city.hour) * (1.0f - Daylight::ease(21.5f, 24.0f, city.hour));
     const float asleep  = 1.0f - Daylight::ease(5.0f, 8.0f, city.hour);
     utilities_.setConditions(city.sunlight, 0.9f + 0.2f * evening - 0.25f * asleep,
-                             float(roadTiles_) * 0.03f * (1.0f - sky.day));
+                             city.ages.age >= int(Age::Machine) ? float(roadTiles_) * 0.03f * (1.0f - sky.day) : 0.0f);
     city.solarNow = utilities_.solarNow();
     utilities_.savesEnergy = [&city](Coord c) { return city.districts.has(c, Policy::SaveEnergy); };
     utilities_.recalculate(grid, roads, buildings);
@@ -178,11 +179,20 @@ void CitySimulation::tickDay(WorldGrid& grid, RoadNetwork& roads, BuildingRegist
                            zone == ZoneType::CommercialHigh ||
                            zone == ZoneType::Office;
         if (dense && city.districts.has(c, Policy::LowRise)) return false;
-        if (!utilities_.isPowered(c)) return false;
+        if (city.ages.age >= int(Age::Machine) && !utilities_.isPowered(c)) return false;
         if (dense && !utilities_.isWatered(c)) return false;
         return true;
     };
 
+    zones_.age = buildings.age = city.ages.age;
+    city.ages.update(days, city.population, buildings);
+    static_assert(kSlowTickDays > 0.0f);
+    if (city.ages.ready(city.population) && !toldReady_) { toldReady_ = true; post(city, "Ready for the " + std::string(Ages::name(city.ages.age + 1)), "Press G to take the city there", 1); }
+    if (!city.ages.ready(city.population)) toldReady_ = false;
+    {   // An old house is only pulled down where the new one would have power and water.
+        const auto grow = zones_.serviceCheck; if (city.ages.age >= int(Age::Machine)) zones_.serviceCheck = [this](Coord c, ZoneType) { return utilities_.isPowered(c) && utilities_.isWatered(c); };
+        zones_.renew(grid, buildings, city.level, 2); zones_.serviceCheck = grow;
+    }
     zones_.tickGrowth(grid, buildings, city.level, 4);
     zones_.tickDecay(grid, buildings, days);
     buildings.refresh(grid);
@@ -414,12 +424,14 @@ void CitySimulation::updateEconomy(const BuildingRegistry& buildings, CityState&
 
     // Tuned against the soak test: a city with its services working and its
     // people employed should run a modest surplus at the usual tax rate.
-    const float prosperity = 0.7f + city.happiness * 0.7f;
+    // Early ages have little to tax, and little to pay for.
+    static constexpr float kWealth[kAges] = {0.40f, 0.62f, 0.90f, 1.0f, 1.0f};
+    const float wealth = kWealth[std::clamp(city.ages.age, 0, kAges - 1)], prosperity = (0.7f + city.happiness * 0.7f) * wealth;
     auto rate = [](int tax) { return float(tax) / float(Budget::kNeutralTax); };
     book.inResidential = int((float(city.population) * rate(book.taxResidential) + homeTax) * prosperity);
     book.inCommercial  = int((commercialStaff * rate(book.taxCommercial) + tradeTax) * 1.2f * prosperity);
     book.inIndustrial  = int((industrialStaff * rate(book.taxIndustrial) + worksTax) * 1.8f * prosperity);
-    book.inSales       = int(float(city.shoppingDone) * float(book.taxCommercial) / 100.0f);
+    book.inSales       = int(float(city.shoppingDone) * float(book.taxCommercial) / 100.0f * wealth);
     // Gate money and fares: the big venues, the railway and the airport earn
     // some of their keep, as far as they are staffed.
     int stations = 0; bool runway = false, control = false; float gate = 0.0f, flights = 0.0f;
@@ -436,7 +448,7 @@ void CitySimulation::updateEconomy(const BuildingRegistry& buildings, CityState&
 
     int upkeep = 0;
     for (int d = 0; d < int(Department::Count); ++d) {
-        if (d == int(Department::Roads)) cost[d] += float(roadTiles_) * 0.45f + float(city.lines.buses() * Budget::kBusCost);   // upkeep of every tile
+        if (d == int(Department::Roads)) cost[d] += float(roadTiles_) * (city.ages.age == 0 ? 0.08f : city.ages.age == 1 ? 0.2f : 0.45f) + float(city.lines.buses() * Budget::kBusCost);   // upkeep of every tile
         if (d == int(Department::Roads))     cost[d] += float(book.cityBuses * Budget::kBusCost);
         if (d == int(Department::Education)) cost[d] += float(book.schoolBuses * Budget::kBusCost);
         book.out[d] = int(cost[d] * float(book.funding[d]) / 100.0f + 0.5f);

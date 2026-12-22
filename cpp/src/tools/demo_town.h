@@ -32,6 +32,6 @@ struct TownReport {
 // Districts with rules of their own, and two bus lines, for a town this made.
 void planTown(const WorldGrid& grid, const RoadNetwork& roads, Coord centre, Districts& districts, BusLines& lines);
 TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& registry,
-                     Coord centre, int32_t seed, int radius = 29);
+                     Coord centre, int32_t seed, int radius = 29, int age = 4);
 
 } // namespace cityscape::demo

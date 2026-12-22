@@ -1,4 +1,5 @@
 #include "mesh/building_mesh.h"
+#include "mesh/age_mesh.h"
 #include "mesh/citizen_mesh.h"
 #include "mesh/landmarks.h"
 #include "mesh/military_mesh.h"
@@ -1624,6 +1625,7 @@ void build(MeshBuilder& mb, const BuildingDef& def, int32_t seed) {
         return;
     }
     if (!def.like.empty()) { BuildingDef look = def; look.id = def.like; look.like.clear(); build(mb, look, seed); return; }
+    if (agemesh::build(mb, def, foot, rng)) return;
     if (def.id == "storm_shelter") {
         // Low, thick and half buried, with a siren on a mast.
         const Color concrete = palette::hex("A5A39B"), dark = palette::hex("6E7276"), amber = palette::hex("E0A021");
@@ -1706,6 +1708,7 @@ void clutter(MeshBuilder& mb, const Vec3& foot, float y, Rng& rng) { rooftopClut
 }
 
 float estimateHeight(const BuildingDef& def) {
+    if (const float h = agemesh::height(def.id); h > 0) return h;
     if (!def.parts.empty()) { float top = 0.3f; for (const ModPart& p : def.parts) top = std::max(top, p.at.y + p.size.y); return top; }
     // Rough, but good enough for camera framing and placement previews. The
     // tall outliers are the ones worth getting roughly right.

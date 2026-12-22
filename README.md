@@ -90,6 +90,7 @@ You may need the usual SDL2 build dependencies (`libx11-dev`, `libxext-dev`,
 | `N` | Districts: paint part of the city and give it its own rules and tax |
 | `L` | Bus lines: draw your own, stop by stop |
 | `F` | Walk around the city yourself |
+| `G` | The ages, and flights to other worlds |
 | `X` | Natural disasters: start one, switch each kind on or off, choose how often they happen, rebuild afterwards |
 | `P` | Photo mode: time of day, sky, lens and soft focus |
 | Click a person, car or bike | Meet them, or ride along with them |
@@ -144,6 +145,33 @@ seconds at normal speed. The speeds are pause, 1x, 3x and 10x.
 - **Buses.** The number of school and city buses is set in the Schools and
   Transport toolboxes.
 
+### The ages
+
+Start a new city in any of five ages, and take it through the rest. Press `G` to see how near the next one is.
+
+| Age | What it is like | To leave it |
+|---|---|---|
+| Stone Age | Huts, dirt tracks, people in hides, no power or pipes | 90 people, 30 knowledge, a stone circle |
+| Middle Ages | Timber houses, cobbles, horse carts, castles, windmills | 220 people, 180 knowledge, a castle |
+| Machine Age | Brick, coal, water mains, railways, the first cars | 600 people, 600 knowledge, a railway station |
+| Tech Age | Towers, airports, hospitals, stadiums | 1,200 people, 1,500 knowledge, a university |
+| Space Age | Sky gardens, fusion power, hover cars, rockets | |
+
+People gather knowledge, and places to learn speed it up: a painted cave, a monastery, then schools. When a new age begins, the roads and traffic change at once and old houses are replaced a few at a time. From the Machine Age on, that needs power and water, so build those first. Cities saved before there were ages open in the Space Age with everything unlocked.
+
+### The Moon and Mars
+
+With a space centre in the Space Age, press `G` and fly to the Moon. Land there once and Mars opens up.
+
+| Key | |
+|---|---|
+| Coming down | `Space` fires the engine, `W` `A` `S` `D` steer, `R` lets the pilot land her |
+| On foot | `W` `A` `S` `D` and the mouse, `Space` leaps, `E` climbs on the rover or flies home |
+| `F` | Plant the city's flag |
+| `B` | Build the next base module, for $1,500. The base is there again next time |
+
+Five rock samples are lying about on each trip, worth $600 each.
+
 ### Down in the city
 
 Press `F`, or click somebody and choose *Be them*. `Esc` makes you the mayor again.
@@ -188,6 +216,8 @@ Useful while developing, and for reproducing a particular view.
 | `--layer N` | Open a layer: 1 water, 2 sewers, 3 power, 4 to 12 the maps |
 | `--settle S` | Let the streets run for S seconds before a screenshot |
 | `--incident NAME` | Set off a `fire`, `crime` or `medical` call |
+| `--age N` | The age to start in, 0 for the Stone Age to 4 for the Space Age |
+| `--play moon`, `--play mars` | Go straight there. Add `--play-near land`, `walk`, `base` or `rover` |
 | `--play WHAT` | Begin in the street: `walk`, `car`, `heli`, `light`, `airliner`, `jet`, `work`, `penalties`, `ice`, `hoops`, `fieldgoals`, `batting`, `golf` or `rally` |
 | `--play-near ID`, `--play-keys T KEYS` | Start at a building; hold these keys from T seconds, such as `w,shift` |
 | `--disasters-only N` | Allow only one kind of disaster, 0 to 5 |

@@ -77,6 +77,7 @@ uniform vec3  uMoon;         // towards the moon
 uniform float uDay;          // 1 day, 0 night
 uniform float uGlow;         // orange at sunrise and sunset
 uniform float uOvercast;     // 0 clear, 1 solid cloud
+uniform float uSpace;        // 1 on the Moon, 2 on Mars
 
 float hash21(vec2 p) {
     vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -105,6 +106,8 @@ vec3 tonemap(vec3 x) {
 // Clear air in a direction, without clouds. Distance fades to this.
 vec3 airAt(vec3 d) {
     float up = clamp(d.y, 0.0, 1.0);
+    if (uSpace > 1.5) return mix(vec3(0.62, 0.37, 0.24), vec3(0.34, 0.21, 0.16), pow(up, 0.6)) + vec3(0.10, 0.16, 0.24) * pow(max(dot(d, uTrueSun), 0.0), 14.0);
+    if (uSpace > 0.5) return vec3(0.0);
     vec3 dayAir   = mix(vec3(0.50, 0.62, 0.74), vec3(0.10, 0.24, 0.55), pow(up, 0.5));
     vec3 nightAir = mix(vec3(0.022, 0.032, 0.062), vec3(0.004, 0.007, 0.020), pow(up, 0.5));
     dayAir = mix(dayAir, vec3(0.44, 0.47, 0.50), uOvercast * 0.85) * (1.0 - 0.3 * uOvercast);
@@ -117,6 +120,7 @@ vec3 airAt(vec3 d) {
 // The sky as a mirror or an empty pixel sees it.
 vec3 skyAt(vec3 d) {
     vec3 sky = airAt(d);
+    if (uSpace > 0.5) return sky;
     float cloud = smoothstep(0.62 - 0.35 * uOvercast, 0.86, fbm(d.xz / max(d.y + 0.22, 0.1) * 1.5));
     vec3 lit = mix(vec3(0.018, 0.024, 0.04), mix(vec3(0.9), vec3(0.42), uOvercast), uDay);
     lit = mix(lit, vec3(0.95, 0.48, 0.28), uGlow * 0.5 * (1.0 - uOvercast));
@@ -164,6 +168,7 @@ uniform float     uFieldStrength;       // 0 no map
 uniform float     uFieldColoured;       // the map is colours already
 uniform float     uFieldSafe;           // orange to blue instead of red to green
 uniform float     uGhost;               // 1 fades the town to look underneath
+uniform float     uAge;                 // 0 dirt tracks, 1 cobbles, 2 and on tarmac
 uniform vec2      uWindowsLit;          // share of rooms with a light on: homes, work
 
 out vec4 FragColor;
@@ -213,6 +218,21 @@ vec3 surfaceTexture(int m, vec3 albedo, vec3 p, vec3 n, inout float roughness) {
     }
     if (m == 5 || m == 12) {                        // tarmac, and the paint on it
         float w = fwidth(p.x) + fwidth(p.z);
+        if (uAge < 0.5) {                           // trodden earth, wheel ruts and stones
+            float n1 = fbm(p.xz * 1.3), n2 = fbm(p.xz * 5.0 + 9.0);
+            vec3 earth = mix(vec3(0.185, 0.125, 0.070), vec3(0.290, 0.215, 0.130), n1) * (0.72 + 0.5 * n2);
+            float pebble = step(0.86, hash21(floor(p.xz * 26.0))) * (1.0 - smoothstep(0.02, 0.09, w));
+            earth = mix(earth, vec3(0.34, 0.31, 0.26), pebble * 0.55);
+            roughness = 0.97;
+            return mix(earth, vec3(0.075, 0.120, 0.030), smoothstep(0.60, 0.74, vnoise(p.xz * 2.7 + 40.0)) * 0.55);
+        }
+        if (uAge < 1.5) {                           // cobbles, each a little different
+            vec2 q = p.xz * 9.0, cell = floor(q); float d1 = 9.0, d2 = 9.0; vec2 who = cell;
+            for (int j = -1; j <= 1; ++j) for (int i = -1; i <= 1; ++i) { vec2 g = cell + vec2(i, j); vec2 o = g + 0.5 + 0.36 * (vec2(hash21(g), hash21(g + 19.0)) - 0.5) - q; float d = dot(o, o); if (d < d1) { d2 = d1; d1 = d; who = g; } else if (d < d2) d2 = d; }
+            float gap = smoothstep(0.02, 0.16, sqrt(d2) - sqrt(d1)), far = smoothstep(0.03, 0.12, w);
+            vec3 cob = mix(vec3(0.150, 0.140, 0.125), vec3(0.265, 0.245, 0.215), mix(hash21(who + 3.0), 0.5, far)) * (0.8 + 0.35 * fbm(p.xz * 1.7));
+            return mix(vec3(0.070, 0.058, 0.042), cob * (1.0 - 0.25 * d1), mix(gap, 0.8, far));
+        }
         float near = 1.0 - smoothstep(0.02, 0.10, w);
         float grain = mix(1.0, 0.80 + 0.40 * hash21(floor(p.xz * 74.0)), near);
         float age = fbm(p.xz * 0.23 + 31.0);
@@ -250,6 +270,10 @@ vec3 surfaceTexture(int m, vec3 albedo, vec3 p, vec3 n, inout float roughness) {
         float left = smoothstep(0.30, 0.46, worn + mix(0.40, 0.22, old) - smoothstep(0.4, 0.75, age) * 0.30 * old) * (1.0 - clamp(crack, 0.0, 1.0));
         return mix(road, albedo * (0.62 + 0.25 * fbm(p.xz * 5.0)), left * 0.92);
     }
+    if (m == 11 && uAge < 0.5) {                    // the grassy edge of a track
+        vec3 verge = mix(vec3(0.225, 0.165, 0.095), vec3(0.095, 0.140, 0.040), smoothstep(0.38, 0.58, fbm(p.xz * 2.1)));
+        return verge * (0.75 + 0.45 * fbm(p.xz * 6.0));
+    }
     if (m == 11) {                                  // flagstones and kerbs
         vec2 g = an.y > 0.75 ? p.xz : vec2(p.x + p.z, p.y * 0.0);
         vec2 b = courses(g, an.y > 0.75 ? vec2(0.20, 0.13) : vec2(0.33, 9.0), 0.004, 0.5);
@@ -264,11 +288,21 @@ vec3 surfaceTexture(int m, vec3 albedo, vec3 p, vec3 n, inout float roughness) {
         if (an.y <= 0.75) c *= 0.72;                 // kerb faces catch the splash
         return c;
     }
+    if (m == 16) {                                  // dust that has never been swept
+        float w = fwidth(p.x) + fwidth(p.z), near = 1.0 - smoothstep(0.03, 0.25, w);
+        vec3 c = albedo * (0.78 + 0.40 * fbm(p.xz * 0.8)) * (0.86 + 0.28 * mix(0.5, vnoise(p.xz * 23.0), near));
+        for (int k = 0; k < 2; ++k) {               // pits too small to model
+            float s = k == 0 ? 1.7 : 5.3; vec2 q = p.xz * s + float(k) * 7.0, cell = floor(q); vec2 o = fract(q) - 0.5 - 0.4 * (vec2(hash21(cell), hash21(cell + 4.0)) - 0.5); float r = 0.10 + 0.22 * hash21(cell + 2.0), d = length(o) / r;
+            float side = dot(o / r, normalize(uTrueSun.xz)); if (hash21(cell + 6.0) > 0.45) c *= 1.0 + near * 0.55 * (d < 1.0 ? side * d : -side * max(0.0, 1.0 - (d - 1.0) * 2.5) * 0.45);
+        }
+        return c * mix(1.0, 0.75 + 0.5 * hash21(floor(p.xz * 90.0)), near * 0.35);
+    }
     if (m == 13) {                                  // concrete that has stood in the rain
         float along = an.x > an.z ? p.z : p.x;
         float streak = smoothstep(0.42, 0.78, fbm(vec2(along * 7.0, p.y * 0.8 + 3.0)));
         float broad = fbm(uv * 1.3 + 8.0);
         vec3 c = albedo * (0.60 + 0.40 * broad) * (0.92 + 0.16 * vnoise(uv * 55.0));
+        if (uAge < 1.5) c *= mix(vec3(0.80, 0.70, 0.56), vec3(0.50, 0.55, 0.34), smoothstep(0.45, 0.65, fbm(uv * 2.6)));      // dry stone and moss, before concrete
         c = mix(c, vec3(0.045, 0.043, 0.036), streak * 0.55 * step(an.y, 0.75));      // black runs
         c = mix(c, vec3(0.19, 0.095, 0.040), smoothstep(0.74, 0.84, fbm(vec2(along * 3.1 + 40.0, p.y * 0.5))) * 0.45 * step(an.y, 0.75));   // rust
         c = mix(c, vec3(0.060, 0.080, 0.030), smoothstep(0.55, 0.75, fbm(uv * 2.6 + 21.0)) * 0.40);   // moss
@@ -836,6 +870,25 @@ out vec4 FragColor;
 void main() {
     vec3 d = normalize(vFar - vNear);
     vec3 c = skyAt(vec3(d.x, max(d.y, 0.02), d.z));
+    if (uSpace > 0.5) {
+        c += vec3(1.0, 0.96, 0.90) * smoothstep(0.99955, 0.99975, dot(d, uTrueSun)) * 9.0 + vec3(1.0, 0.93, 0.85) * pow(max(dot(d, uTrueSun), 0.0), 900.0) * 1.1;
+        if (uSpace < 1.5) {
+            // Stars by the thousand, and the Earth, blue and white, half lit.
+            vec3 a = abs(d); vec2 q = a.y > max(a.x, a.z) ? d.xz / a.y : a.x > a.z ? d.yz / a.x + 5.0 : d.xy / a.z + 11.0;
+            vec2 g = q * 90.0, cell = floor(g); float who = hash21(cell); vec2 o = fract(g) - 0.5 - 0.6 * (vec2(hash21(cell + 3.0), hash21(cell + 8.0)) - 0.5);
+            float star = step(0.90, who) * (1.0 - smoothstep(0.0, 0.10 + 0.10 * hash21(cell + 5.0), length(o))) * (0.25 + 1.6 * pow(hash21(cell + 13.0), 5.0));
+            float cosr = dot(d, uMoon); const float R = 0.075;
+            vec3 ex = normalize(cross(vec3(0, 1, 0), uMoon)), ey = cross(uMoon, ex); vec2 e = vec2(dot(d, ex), dot(d, ey)) / R; float rr = dot(e, e);
+            if (cosr > 0.0 && rr < 1.0) {
+                vec3 n = normalize(ex * e.x + ey * e.y - uMoon * sqrt(1.0 - rr)); vec2 m = e * 2.1 + 4.0;
+                vec3 globe = mix(vec3(0.03, 0.12, 0.36), vec3(0.13, 0.22, 0.07), smoothstep(0.50, 0.56, fbm(m)));
+                globe = mix(globe, vec3(0.92), smoothstep(0.46, 0.70, fbm(m * vec2(1.3, 2.4) + 9.0)) * 0.9); globe = mix(globe, vec3(0.95), smoothstep(0.80, 0.92, abs(e.y)));
+                float lightOn = smoothstep(-0.08, 0.35, dot(n, uTrueSun)); c = globe * lightOn * 1.15 + vec3(0.20, 0.42, 0.9) * pow(rr, 5.0) * 0.5 * lightOn;
+            } else c += vec3(0.85, 0.90, 1.0) * star + vec3(0.16, 0.34, 0.8) * exp(-max(rr - 1.0, 0.0) * 9.0) * 0.35 * step(0.0, cosr);
+        }
+        FragColor = vec4(toGamma(tonemap(c * uExposure)), 1.0);
+        return;
+    }
     float clear = 1.0 - uOvercast * 0.9;
     c += vec3(1.0, 0.85, 0.6) * smoothstep(0.9993, 0.9997, dot(d, uTrueSun)) * 6.0 * clear * uDay;
     float moon = smoothstep(0.9990, 0.9993, dot(d, uMoon));

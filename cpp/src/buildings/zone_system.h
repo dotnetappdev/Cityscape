@@ -41,6 +41,11 @@ public:
                     int playerLevel, int maxStarts = 3);
     void tickDecay(WorldGrid& grid, BuildingRegistry& buildings, float days);
 
+    // The age the city is in. Only its own kind of building grows, and older
+    // ones are pulled down and replaced a few at a time.
+    int age = 4;
+    int renew(WorldGrid& grid, BuildingRegistry& buildings, int playerLevel, int most);
+
     static Color zoneColor(ZoneType zone);
 
     // Running totals, so a soak test can tell growth from abandonment.

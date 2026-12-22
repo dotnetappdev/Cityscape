@@ -1780,12 +1780,64 @@ void buildPlaceables() {
     }
 }
 
+// ---- the ages ---------------------------------------------------------------
+// What belongs to one age only, and when everything else is invented.
+void buildAges() {
+    const auto grow = [](const char* id, const char* name, BuildingArchetype a, ZoneType z, int tier, int sx, int sz, int floors, int res, int jobs, int cost, float value, int age, int last, float dirt = 0.0f) {
+        addGrowable(id, name, a, z, tier, sx, sz, floors, res, jobs, cost, value, dirt); BuildingDef& d = g_all.back(); d.age = age; d.lastAge = last;
+        if (age < 2) d.powerDemand = d.waterDemand = d.sewageOutput = 0.0f;      // candles, buckets and a hole in the ground
+    };
+    using A = BuildingArchetype; using Z = ZoneType;
+    grow("grow_stone_hut",       "Hut",            A::Cottage, Z::ResidentialLow, 0, 2, 2, 1,  3,  0,  30, 0.00f, 0, 0);
+    grow("grow_stone_longhouse", "Longhouse",      A::House,   Z::ResidentialLow, 1, 3, 2, 1,  6,  0,  60, 0.30f, 0, 0);
+    grow("grow_stone_barter",    "Barter stall",   A::Shop,    Z::CommercialLow,  0, 2, 2, 1,  0,  4,  35, 0.00f, 0, 0);
+    grow("grow_stone_flint",     "Flint workshop", A::Factory, Z::Industrial,     0, 2, 2, 1,  0,  5,  45, 0.00f, 0, 0, 0.5f);
+    grow("grow_med_cottage",     "Thatched cottage", A::Cottage, Z::ResidentialLow, 0, 2, 2, 1,  4, 0,  60, 0.00f, 1, 1);
+    grow("grow_med_townhouse",   "Timber house",   A::House,   Z::ResidentialLow, 1, 2, 2, 3,  6,  0, 110, 0.28f, 1, 1);
+    grow("grow_med_shop",        "Merchant's shop", A::Shop,   Z::CommercialLow,  0, 2, 2, 3,  2,  5, 100, 0.00f, 1, 1);
+    grow("grow_med_smithy",      "Smithy",         A::Factory, Z::Industrial,     0, 2, 2, 1,  0,  8, 110, 0.00f, 1, 1, 2.0f);
+    grow("grow_space_home",      "Dome home",      A::House,   Z::ResidentialLow, 2, 2, 2, 1, 12,  0, 400, 0.30f, 4, 4);
+    grow("grow_space_garden",    "Sky garden",     A::Tower,   Z::ResidentialMedium, 2, 3, 3, 8, 210, 10, 2400, 0.40f, 4, 4);
+    grow("grow_space_shop",      "Holo store",     A::Shop,    Z::CommercialLow,  2, 3, 2, 1,  0, 30, 700, 0.30f, 4, 4);
+    grow("grow_space_spire",     "Science spire",  A::Tower,   Z::Office,         2, 4, 4, 11, 0, 300, 4600, 0.50f, 4, 4);
+    grow("grow_space_works",     "Robot works",    A::Factory, Z::Industrial,     3, 3, 3, 1,  0, 40, 1300, 0.20f, 4, 4, 1.0f);
+
+    const auto place = [](const char* id, const char* name, BuildCategory c, A a, int sx, int sz, int cost, int upkeep, int jobs, ServiceKind s, float radius, float value, int age, int last, const char* about) {
+        BuildingDef d; d.id = id; d.displayName = name; d.category = c; d.archetype = a; d.sizeX = sx; d.sizeZ = sz; d.cost = cost; d.upkeepPerDay = upkeep; d.jobs = jobs; d.service = s; d.serviceRadius = radius; d.serviceStrength = 1.0f; d.landValueBonus = value; d.age = age; d.lastAge = last; d.requiredLevel = 0; d.xpReward = 60; d.maxSlope = 1.6f; d.iconColor = palette::hex("A8834E"); d.description = about; add(std::move(d));
+    };
+    place("big_fire",     "Great fire",    BuildCategory::Leisure,   A::Plaza,       2, 2,  40, 1,  0, ServiceKind::Leisure,   13, 5, 0, 0, "Somewhere warm to sit, eat and tell stories.");
+    place("healer_hut",   "Healer's hut",  BuildCategory::Services,  A::Cottage,     2, 2,  80, 2,  4, ServiceKind::Health,    18, 2, 0, 1, "Herbs, bandages and good advice.");
+    place("watch_post",   "Watchtower",    BuildCategory::Services,  A::ControlTower, 2, 2, 70, 2,  4, ServiceKind::Police,    20, 1, 0, 1, "Somebody always has an eye out for trouble.");
+    place("painted_cave", "Painted cave",  BuildCategory::Education, A::SchoolBlock, 3, 2, 120, 2,  8, ServiceKind::Education, 20, 4, 0, 0, "The elders teach here. Adds to what your people know.");
+    place("stone_circle", "Stone circle",  BuildCategory::Leisure,   A::Monument,    4, 4, 600, 3,  0, ServiceKind::Faith,     26, 9, 0, 4, "A great work, lined up with the sun. Needed to reach the Middle Ages.");
+    place("castle",       "Castle",        BuildCategory::Services,  A::Monument,    5, 5, 2600, 14, 24, ServiceKind::Police,  34, 14, 1, 4, "Walls, towers and a keep. Needed to reach the Machine Age.");
+    place("monastery",    "Monastery",     BuildCategory::Education, A::SchoolBlock, 3, 3, 480, 6, 14, ServiceKind::Education, 26, 6, 1, 1, "Monks copy books and teach. Adds to what your people know.");
+    place("med_inn",      "Inn",           BuildCategory::Leisure,   A::Shop,        3, 2, 260, 4,  8, ServiceKind::Leisure,   16, 4, 1, 1, "A bed, a fire and a mug of something.");
+    { BuildingDef d; d.id = "power_fusion"; d.displayName = "Fusion plant"; d.category = BuildCategory::Power; d.archetype = A::PowerPlant; d.sizeX = d.sizeZ = 4; d.cost = 9000; d.upkeepPerDay = 40; d.jobs = 24; d.powerProduced = 1400; d.waterDemand = 8; d.utilityRadius = 40; d.age = 4; d.xpReward = 400; d.iconColor = palette::hex("6FE3FF"); d.description = "A small star in a magnetic bottle. A great deal of power and no smoke at all."; add(std::move(d)); }
+
+    // Everything else, by when it was invented. The rest is the Tech Age.
+    static const char* first[3][60] = {
+        {"zone_res_low", "zone_com_low", "zone_industry", "zone_farm", "zone_park", "road_dirt", "path_foot", "pasture_cows", "pasture_sheep", "orchard", "granary", "well", "cemetery", "quarry", "move_building", "terrain_raise", "terrain_lower", "terrain_level", "plant_trees", "demolish"},
+        {"road_street", "road_bridge", "farmhouse", "barn", "stable", "windmill", "market", "church", "lumber_mill", "plaza", "monument", "lighthouse", "dock"},
+        {"zone_res_med", "road_avenue", "grow_res_cottage", "grow_res_house", "grow_res_terrace", "grow_com_shop", "grow_com_parade", "grow_ind_workshop", "grow_ind_works", "grow_ind_plant", "greenhouse", "irrigation_pump", "power_coal", "power_hydro", "power_substation", "water_pump", "water_tower", "water_treatment", "sewage_outlet", "sewage_septic", "sewage_treatment", "police_post", "fire_post", "clinic", "town_hall", "school_primary", "school_high", "library", "park_small", "playground", "sports_field", "bandstand", "golf_course", "funfair", "stadium", "bus_depot", "rail_track", "train_station", "ferry_terminal", "army_base", "naval_yard", "workshop", "factory", "warehouse", "district_paint", "district_rub", "bus_line", "storm_shelter", "university"}};
+    for (BuildingDef& d : g_all) {
+        for (int a = 0; a < 3; ++a) for (const char* id : first[a]) if (id && d.id == id) d.age = a;
+        if (d.id == "space_centre") d.age = 4;
+        if (d.id == "university") { d.age = 3; d.requiredLevel = std::min(d.requiredLevel, 6); }
+        if (d.id == "train_station" || d.id == "rail_track") d.requiredLevel = std::min(d.requiredLevel, 3);
+        if (d.id == "well" || d.id == "granary" || d.id == "quarry" || d.id == "cemetery" || d.id == "market" || d.id == "church" || d.id == "windmill" || d.id == "farmhouse" || d.id == "barn" || d.id == "stable" || d.id == "road_street" || d.id == "road_bridge") d.requiredLevel = std::min(d.requiredLevel, 1);
+        if (d.age < 2 && d.age > 0 && d.powerDemand > 0 && (d.id == "market" || d.id == "church" || d.id == "farmhouse" || d.id == "barn" || d.id == "windmill" || d.id == "stable" || d.id == "lumber_mill")) d.powerDemand = d.waterDemand = d.sewageOutput = 0.0f;
+        if (d.id == "granary" || d.id == "well" || d.id == "quarry") d.powerDemand = d.waterDemand = d.sewageOutput = 0.0f;
+    }
+}
+
 void buildAll() {
     g_all.clear();
-    g_all.reserve(128);
+    g_all.reserve(200);
     buildZoning();
     buildPlaceables();
     buildGrowables();
+    buildAges();
 
     for (BuildingDef& d : mods::load(g_all)) g_all.push_back(std::move(d));
     g_byId.clear();
@@ -1808,13 +1860,13 @@ const BuildingDef* get(const std::string& id) {
     return it != g_byId.end() ? it->second : nullptr;
 }
 
-std::vector<const BuildingDef*> inCategory(BuildCategory category, int maxLevel) {
+std::vector<const BuildingDef*> inCategory(BuildCategory category, int maxLevel, int age) {
     ensureBuilt();
     std::vector<const BuildingDef*> result;
     for (const BuildingDef& d : g_all)
         // The build category is where the growables live when a player wants
         // to put one up directly instead of zoning and waiting.
-        if (d.category == category && d.requiredLevel <= maxLevel &&
+        if (d.category == category && d.requiredLevel <= maxLevel && (age < 0 || (d.age <= age && d.lastAge >= age)) &&
             (!d.isGrowable || category == BuildCategory::Buildings))
             result.push_back(&d);
     return result;

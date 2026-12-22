@@ -237,9 +237,23 @@ int buildAirport(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& registry
 }
 
 // Something that wants a place of its own at the end of a road.
+// What an age would build where the modern town has this.
+const BuildingDef* fitting(const BuildingDef* d, int age, Rng& rng) {
+    if (!d) return nullptr;
+    const auto any = [&](std::initializer_list<const char*> ids) { return buildingdb::get(*(ids.begin() + rng.range(0, int(ids.size())))); };
+    const bool shop = d->archetype == BuildingArchetype::Shop || d->archetype == BuildingArchetype::BigBox, works = d->growsIn == ZoneType::Industrial || d->id == "warehouse";
+    if (age == 4) return d->id == "grow_off_tower" ? any({"grow_space_spire", "grow_off_tower"}) : d->id == "grow_res_block" || d->id == "grow_res_tower" ? any({"grow_space_garden", "grow_res_tower", "grow_space_garden"}) : d->id == "grow_res_house" && rng.chance(0.4f) ? any({"grow_space_home"}) : d->id == "grow_com_parade" && rng.chance(0.6f) ? any({"grow_space_shop"}) : d->growsIn == ZoneType::Industrial && rng.chance(0.4f) ? any({"grow_space_works"}) : d;
+    if (d->age <= age && d->lastAge >= age && !(age < 2 && d->isGrowable && d->age > age)) return d;
+    if (!d->isGrowable && d->id != "warehouse") return nullptr;
+    if (age == 0) return shop ? any({"grow_stone_barter"}) : works ? any({"grow_stone_flint"}) : any({"grow_stone_hut", "grow_stone_hut", "grow_stone_longhouse"});
+    if (age == 1) return shop ? any({"grow_med_shop"}) : works ? any({"grow_med_smithy"}) : any({"grow_med_cottage", "grow_med_townhouse", "grow_med_townhouse"});
+    return shop ? any({"grow_com_parade", "grow_com_shop"}) : works ? any({"grow_ind_works"}) : any({"grow_res_terrace", "grow_res_house", "grow_res_terrace"});
+}
+
 int buildOutpost(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& registry, Coord centre, int radius, const char* id, int away, Shore shore) {
     const BuildingDef* def = buildingdb::get(id);
     Site s;
+    if (def && def->age > registry.age) return 0;
     if (!def || !claimSite(grid, roads, centre, radius, def->sizeX, def->sizeZ + 1, def->sizeX / 2, def->sizeZ, away, shore, s)) { std::printf("outpost  : no room for %s\n", id); return 0; }
     // The road up the hill may have pulled the corners about.
     const Coord p = tileOf(s, 0, 0), q = tileOf(s, def->sizeX - 1, def->sizeZ - 1); const Coord o{std::min(p.x, q.x), std::min(p.z, q.z)};
@@ -274,7 +288,7 @@ void planTown(const WorldGrid& grid, const RoadNetwork& roads, Coord centre, Dis
 }
 
 TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& registry,
-                     Coord centre, int32_t seed, int radius) {
+                     Coord centre, int32_t seed, int radius, int age) {
     TownReport report;
     report.centre = centre;
     Rng rng(seed);
@@ -350,6 +364,7 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
     report.roadTiles   = roads.tileCount();
     report.bridgeTiles = bridges;
 
+    registry.age = age;
     // ---- buildings ---------------------------------------------------------
     // Density falls off with distance from the centre, the way a real town
     // thins out: towers downtown, houses in the middle, farms at the edge.
@@ -380,6 +395,18 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
                                      buildingdb::get("plaza"),
                                      buildingdb::get("market")};
 
+    // What this age is known for.
+    static const char* pride[5][9] = {{"stone_circle", "big_fire", "painted_cave", "healer_hut", "watch_post", "big_fire", "well", "healer_hut", nullptr}, {"castle", "monastery", "market", "church", "med_inn", "watch_post", "stone_circle", "healer_hut", "med_inn"}, {"castle", nullptr}, {nullptr}, {"power_fusion", "castle", nullptr}};
+    if (age == 4) for (int i = 0; i < 26; ++i) {                // a skyline, before the houses take the middle
+        const BuildingDef* def = buildingdb::get(i < 2 ? "power_fusion" : i % 3 == 0 ? "grow_space_spire" : i % 3 == 1 ? "grow_space_garden" : i % 6 == 2 ? "grow_res_tower" : "grow_space_garden");
+        for (int attempt = 0; attempt < 700; ++attempt) { const float a = rng.range(0.0f, kTwoPi), d = i < 2 ? rng.range(14.0f, 24.0f) : rng.range(1.0f, 15.0f); if (tryPlace(grid, registry, *def, {centre.x + int(std::cos(a) * d), centre.z + int(std::sin(a) * d)}, rng, report.buildings, report.rejected)) break; }
+    }
+    for (const char* id : pride[age]) if (const BuildingDef* def = id ? buildingdb::get(id) : nullptr)
+        for (int attempt = 0; attempt < 1500; ++attempt) {
+            const float a = rng.range(0.0f, kTwoPi), d = rng.range(2.0f, float(radius) * (def->sizeX > 3 ? 1.1f : 0.6f));
+            if (tryPlace(grid, registry, *def, {centre.x + int(std::cos(a) * d) - def->sizeX / 2, centre.z + int(std::sin(a) * d) - def->sizeZ / 2}, rng, report.buildings, report.rejected)) break;
+        }
+
     // Utilities, placed out towards the edge of town the way a player would
     // keep a power station away from the housing.
     const BuildingDef* utilities[] = {buildingdb::get("power_coal"),
@@ -393,7 +420,8 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
     // Several of each: one pump does not reach a whole town, and a city that
     // is permanently half-supplied slowly loses its buildings.
     for (const BuildingDef* def : utilities) {
-        if (!def) continue;
+        if (!def || def->age > age) continue;
+        if (age == 4 && (def->id == "power_coal" || def->id == "power_gas")) continue;       // fusion does it all
         // Substations and towers are what carry the grid out to the edge of
         // town, so there are more of them than there are sources.
         const int wanted = def->id == "power_substation" ? 6
@@ -415,7 +443,7 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
 
     // A railway along one side of town, where it is all dry land and only ever
     // meets a street square on, with a station either end.
-    {
+    if (age >= 2) {
         int best = 1 << 30, at = 0; bool alongX = true;
         const int reach = radius + 14;
         for (int pass = 0; pass < 2; ++pass)
@@ -456,7 +484,7 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
     }
     // A harbour, wherever a street comes nearest the water: the widest water it
     // can find, so the ships have somewhere to come from.
-    if (const BuildingDef* def = buildingdb::get("dock")) {
+    if (const BuildingDef* def = buildingdb::get("dock"); def && age >= def->age) {
         Coord spot = Coord::invalid(); int turn = 0; float best = -1.0f;
         for (int z = centre.z - radius - 14; z <= centre.z + radius + 14; ++z)
             for (int x = centre.x - radius - 14; x <= centre.x + radius + 14; ++x)
@@ -468,7 +496,7 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
                 }
         if (spot.valid() && registry.place(grid, *def, spot, turn, 3) >= 0) { ++report.buildings; std::printf("harbour  : dock at %d %d\n", spot.x, spot.z); }
     }
-    report.buildings += buildAirport(grid, roads, registry, centre, radius);
+    if (age >= 3) report.buildings += buildAirport(grid, roads, registry, centre, radius);
     report.buildings += buildOutpost(grid, roads, registry, centre, radius, "naval_yard", 3, Shore::Touching);
     report.buildings += buildOutpost(grid, roads, registry, centre, radius, "ferry_terminal", 1, Shore::Touching);
     report.buildings += buildOutpost(grid, roads, registry, centre, radius, "space_centre", 16, Shore::Near);
@@ -486,7 +514,7 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
     for (const char* id : {"concert_arena", "race_track", "american_football", "baseball_park", "ice_rink", "stadium", "university", "hospital", "school_high",
                            "swimming_pool", "tennis_courts", "basketball_court", "bandstand", "travel_agent", "helipad", "sports_field"}) {
         const BuildingDef* def = buildingdb::get(id);
-        if (!def) continue;
+        if (!def || def->age > age) continue;
         for (int attempt = 0; attempt < 2600; ++attempt) {
             const float a = rng.range(0.0f, kTwoPi), d = rng.range(float(radius) * (def->sizeX > 3 ? 0.62f : 0.35f), float(radius) + 12.0f);
             const Coord origin{centre.x + int(std::cos(a) * d) - def->sizeX / 2, centre.z + int(std::sin(a) * d) - def->sizeZ / 2};
@@ -496,7 +524,7 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
 
     // Landmarks first, so they get the best plots near the centre.
     for (const BuildingDef* def : civic) {
-        if (!def) continue;
+        if (!def || def->age > age) continue;
         for (int attempt = 0; attempt < 90; ++attempt) {
             const Coord origin{centre.x + rng.range(-12, 13), centre.z + rng.range(-12, 13)};
             if (tryPlace(grid, registry, *def, origin, rng, report.buildings, report.rejected))
@@ -508,7 +536,7 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
     // each in its own quarter of the town.
     for (const char* id : {"police_post", "fire_post", "school_primary", "clinic"}) {
         const BuildingDef* def = buildingdb::get(id);
-        for (int n = 0; def && n < 3; ++n)
+        for (int n = 0; def && def->age <= age && n < 3; ++n)
             for (int attempt = 0; attempt < 400; ++attempt) {
                 const float a = (float(n) + rng.range(0.0f, 1.0f)) * kTwoPi / 3.0f;
                 const float d = rng.range(float(radius) * 0.4f, float(radius) * 0.75f);
@@ -555,6 +583,7 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
                 else
                     def = houses[rng.range(0, 3)];
             }
+            def = fitting(def, age, rng);
             if (!def) continue;
 
             // Step off the road by one tile, then back off by the footprint on
@@ -607,6 +636,8 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
                                                                       : ZoneType::ResidentialLow;
             else                       zone = roll < 0.82f ? ZoneType::Farmland
                                                            : ZoneType::ResidentialLow;
+            if (age < 2 && (zone == ZoneType::ResidentialHigh || zone == ZoneType::ResidentialMedium)) zone = ZoneType::ResidentialLow;
+            if (age < 3 && zone == ZoneType::CommercialHigh) zone = ZoneType::CommercialLow;
             t.zone = zone;
             ++report.zonedTiles;
             if (zone == ZoneType::Farmland) {

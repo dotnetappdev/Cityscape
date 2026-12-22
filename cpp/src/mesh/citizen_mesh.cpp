@@ -124,8 +124,13 @@ void face(MeshBuilder& mb, const Head& hd, const Color& skinTone, const Color& h
 
 } // namespace
 
+static int gAge = 3;
+void setAge(int age) { gAge = age; }
+
 void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail, const Kit* kit) {
     Rng rng(seed);
+    const bool old = gAge < 2 && !kit && role < CitizenRole::Soldier; const CitizenRole trade = role;
+    if (old && role != CitizenRole::Child) role = role == CitizenRole::Student ? CitizenRole::Child : CitizenRole::Resident;
     const bool child = role == CitizenRole::Child || (role == CitizenRole::Student && rng.chance(0.5f));
     const bool woman = rng.chance(0.5f);
     const bool uniform = role == CitizenRole::Officer || role == CitizenRole::Firefighter || role == CitizenRole::Medic || role == CitizenRole::Worker || role >= CitizenRole::Soldier;
@@ -166,6 +171,17 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
         default: break;
     }
 
+    if (old && gAge == 0) {
+        // Hides and furs, belted, to the knee.
+        const Color hides[] = {palette::hex("8A6038"), palette::hex("6B4A2E"), palette::hex("A5835A"), palette::hex("594332"), palette::hex("7D6F5C")};
+        top = legs = pick(rng, hides); lower = pose >= kRide ? Shorts : Dress; upper = Tee; shoe = palette::hex("4A3423"); hairTone = natural[rng.range(0, 5)];
+    } else if (old) {
+        const Color wool[] = {palette::hex("7B3B2E"), palette::hex("3F5A46"), palette::hex("37496B"), palette::hex("8C6F3D"), palette::hex("6E5876"), palette::hex("9A8F78"), palette::hex("5C4A3A")}, hose[] = {palette::hex("5B4B3B"), palette::hex("6D6656"), palette::hex("3E3A36")};
+        top = pick(rng, wool); inner = palette::hex("E3D8C0"); if (woman && pose < kRide) { lower = Dress; legs = top; upper = Shirt; } else { lower = Trousers; legs = pick(rng, hose); upper = trade == CitizenRole::Farmer ? Shirt : Coat; } shoe = palette::hex("3E2A1C");
+    } else if (gAge >= 4 && !kit && role == CitizenRole::Resident && rng.chance(0.6f)) {
+        const Color suits[] = {palette::hex("E9EDEF"), palette::hex("2F8FA6"), palette::hex("C9582F"), palette::hex("3B4170"), palette::hex("9FAAB1")};
+        top = legs = pick(rng, suits); lower = Trousers; upper = Tee; shoe = palette::hex("F2F4F5");
+    }
     if (kit) { top = kit->top; legs = kit->legs; lower = kit->shorts ? Shorts : Trousers; upper = kit->shorts ? Tee : Shirt; shoe = palette::hex("1B1C20"); }
     mb.pushMatrix();
     mb.scale(tall);

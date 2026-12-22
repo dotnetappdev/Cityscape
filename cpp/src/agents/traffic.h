@@ -30,6 +30,7 @@ struct TrafficPlan {
     bool schoolRun = false;       // the hours school buses are out
     bool police = false;
     bool farms = false;
+    int  age = 4;                 // whose vehicles are about
     const BusLines* lines = nullptr;
     const Districts* districts = nullptr;
 };

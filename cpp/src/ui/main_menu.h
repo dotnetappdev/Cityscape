@@ -32,6 +32,7 @@ public:
     const TerrainSettings& terrain() const { return terrain_; }
     const std::string& cityName() const { return name_; }
     int64_t startingFunds() const;
+    int startingAge() const { return age_; }
     const std::string& savePath() const { return chosen_; }
     void fail(const std::string& message) { message_ = message; }
     // Shown while a map is being built or a file read.
@@ -55,7 +56,7 @@ private:
 
     std::string name_ = "New Haven";
     bool   typing_ = false;
-    int    kind_ = 0, size_ = 1, money_ = 1;
+    int    kind_ = 0, size_ = 1, money_ = 1, age_ = 0;
     TerrainSettings terrain_;
     std::vector<Color> preview_;
     bool   previewStale_ = true;

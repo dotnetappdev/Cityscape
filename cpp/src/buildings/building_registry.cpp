@@ -62,7 +62,7 @@ PlacementResult BuildingRegistry::airportRules(const BuildingDef& def, Coord ori
 PlacementResult BuildingRegistry::validate(const BuildingDef& def, Coord origin,
                                            int rotation, int playerLevel, int funds) const {
     if (!grid_ || !roads_) return PlacementResult::OutOfBounds;
-    if (def.requiredLevel > playerLevel) return PlacementResult::Locked;
+    if (def.requiredLevel > playerLevel || def.age > age) return PlacementResult::Locked;
     if (def.cost > funds)                return PlacementResult::TooExpensive;
 
     const int sx = (rotation % 2 == 0) ? def.sizeX : def.sizeZ;

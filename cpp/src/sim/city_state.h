@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 #pragma once
 
+#include "sim/ages.h"
 #include "sim/life.h"
 #include "sim/bus_lines.h"
 #include "sim/districts.h"
@@ -96,6 +97,7 @@ struct CityState {
     Matches matches;
     Families families;
     Disasters disasters;
+    Ages ages;
     Life life;                 // the player, when they go for a walk
 
     // ---- networks ----

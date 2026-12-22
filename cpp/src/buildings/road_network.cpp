@@ -479,7 +479,7 @@ void RoadNetwork::rebuildChunk(const WorldGrid& grid, int chunkIndex) {
 }
 
 bool RoadNetwork::isRoundabout(Coord c) const {
-    if (!inBounds(c)) return false;
+    if (!inBounds(c) || age_ < 2) return false;
     const RoadClass rc = classAt(c);
     if (rc != RoadClass::Street && rc != RoadClass::Avenue) return false;
 
@@ -498,6 +498,7 @@ bool RoadNetwork::isRoundabout(Coord c) const {
 }
 
 bool RoadNetwork::isSignalised(Coord c) const {
+    if (age_ < 2) return false;
     const RoadClass rc = classAt(c);
     if (const Junction j = controlAt(c).kind; j != Junction::Automatic) return j == Junction::Lights && (rc == RoadClass::Street || rc == RoadClass::Avenue) && waysAt(c) >= 3;
     return (rc == RoadClass::Street || rc == RoadClass::Avenue) && maskAt(c) == 0xF &&
@@ -635,6 +636,7 @@ void RoadNetwork::addTrafficSignal(const Vec3& pos, float facing) {
 }
 
 bool RoadNetwork::lampAt(Coord c, Vec3& base, float& facing) const {
+    if (age_ < 2) return false;
     const RoadClass rc = classAt(c);
     if (rc != RoadClass::Street && rc != RoadClass::Avenue && rc != RoadClass::Highway &&
         rc != RoadClass::Bridge) return false;

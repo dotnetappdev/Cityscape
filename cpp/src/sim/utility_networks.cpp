@@ -98,6 +98,7 @@ void UtilityNetworks::recalculate(const WorldGrid& grid, const RoadNetwork& road
         b.hasPower  = poweredByNetwork && (b.def->powerDemand  <= 0.01f || (vital && powerRatio > 0.2f) ||
                                            ration(b.id, powerRatio));
         // Big venues bring their own generators.
+        if (b.offGrid()) b.hasPower = b.hasWater = b.hasSewage = true;
         if (b.isComplete() && (Funfair::holds(b) || Matches::seats(b))) b.hasPower = true;
         b.hasWater  = wateredByNetwork && (b.def->waterDemand  <= 0.01f || ration(b.id, waterRatio));
         b.hasSewage = seweredByNetwork && (b.def->sewageOutput <= 0.01f || ration(b.id, sewageRatio));

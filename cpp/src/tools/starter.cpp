@@ -7,12 +7,12 @@
 namespace cityscape::starter {
 
 void build(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& buildings, CityState& city, Coord site) {
-    const int64_t before = city.funds;
+    const int64_t before = city.funds; const int age = buildings.age = city.ages.age; const char* street = age == 0 ? "road_dirt" : "road_street";
     auto cost = [](const char* id) { const BuildingDef* d = buildingdb::get(id); return d ? int64_t(d->cost) : 0; };
     std::vector<Coord> laid;
     auto pave = [&](int x, int z) {
-        if (city.funds < cost("road_street") || !roads.place(grid, {x, z}, RoadClass::Street)) return;
-        city.funds -= cost("road_street");
+        if (city.funds < cost(street) || !roads.place(grid, {x, z}, age == 0 ? RoadClass::Dirt : RoadClass::Street)) return;
+        city.funds -= cost(street);
         laid.push_back({x, z});
     };
     // Three streets joined by three.
@@ -41,7 +41,9 @@ void build(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& buildings, Cit
                 }
         std::printf("starter  : nowhere for %s\n", id);
     };
-    for (const char* id : {"power_coal", "water_pump", "water_tower", "sewage_septic", "police_post", "fire_post"}) put(id);
+    if (age == 0) for (const char* id : {"big_fire", "well", "painted_cave", "healer_hut", "watch_post", "stone_circle"}) put(id);
+    else if (age == 1) for (const char* id : {"well", "market", "church", "monastery", "watch_post", "castle"}) put(id);
+    else for (const char* id : {"power_coal", "water_pump", "water_tower", "sewage_septic", "police_post", "fire_post"}) put(id);
 
     int homes = 0, trade = 0;
     for (const Coord& c : laid)

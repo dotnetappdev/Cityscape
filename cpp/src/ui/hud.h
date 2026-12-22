@@ -54,13 +54,15 @@ struct HudActions {
     bool  photo = false;
     bool  walk = false; uint32_t walkAs = 0;   // step into the city, perhaps as somebody
     int   answer = -1;                      // which choice was clicked
+    bool  advance = false;                  // into the next age
+    int   voyage = 0;                       // 1 to the Moon, 2 to Mars
     int   disaster = -1;                    // start this one
     bool  rebuild = false, junction = false;
 };
 
 class Hud {
 public:
-    enum class Window { None, Budget, Settings, Building, People, Person, Menu, Bands, Travel, Districts, Lines, Disasters, Junction };
+    enum class Window { None, Budget, Settings, Building, People, Person, Menu, Bands, Travel, Districts, Lines, Disasters, Junction, Ages };
 
     HudActions draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
                     const BuildingRegistry& registry, const Thumbnails& thumbs,
@@ -71,7 +73,7 @@ public:
     struct Photo { bool on = false, blur = true, take = false; float hour = 12.0f, lens = 38.0f; int sky = 0; };
     HudActions drawPhoto(UiRenderer& ui, CityState& city, const CitySimulation& sim, const BuildingRegistry& registry, const Thumbnails& thumbs, Photo& photo, const HudInput& input, float pixelScale);
     // What you see when you are down in the city yourself.
-    HudActions drawPlayer(UiRenderer& ui, CityState& city, const CitySimulation& sim, const BuildingRegistry& registry, const Thumbnails& thumbs, const Player& me, const HudInput& input, float pixelScale);
+    HudActions drawPlayer(UiRenderer& ui, CityState& city, const CitySimulation& sim, const BuildingRegistry& registry, const Thumbnails& thumbs, const Player::View& v, bool walking, bool throttle, const HudInput& input, float pixelScale);
     const std::string& citizenName() const { return citizen_.name; }
     uint32_t citizenSeed() const { return citizen_.seed; }
 
@@ -130,6 +132,7 @@ private:
     void drawDistricts(Frame& f);
     void drawLines(Frame& f);
     void drawDisasters(Frame& f);
+    void drawAges(Frame& f);
     void drawJunction(Frame& f);
     JunctionView junction_;
     Theme theme() const;
