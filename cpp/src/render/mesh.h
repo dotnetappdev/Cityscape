@@ -148,6 +148,9 @@ public:
     // break into facets. World space only: normals are not transformed.
     void addSmoothTriangle(const Vec3 (&p)[3], const Vec3 (&n)[3], const Color (&c)[3]);
 
+    // A smooth sheet of shared points, `columns` to a row, front face to the
+    // side that rows x columns turn towards.
+    void addGrid(const std::vector<Vec3>& p, const std::vector<Vec3>& n, const std::vector<Color>& c, int columns);
     void addBox(const Vec3& centre, const Vec3& size, const Color& wall,
                 std::optional<Color> top = std::nullopt,
                 std::optional<Color> bottom = std::nullopt);

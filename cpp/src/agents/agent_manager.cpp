@@ -10,7 +10,7 @@ namespace {
 
 // Vehicles drive on the left of the centre line, pedestrians keep to the kerb.
 constexpr float kVehicleLane    = 0.17f;
-constexpr float kPedestrianLane = 0.38f;
+constexpr float kPedestrianLane = 0.44f;
 
 float shortestTurn(float from, float to) {
     float delta = std::fmod(to - from + 540.0f, 360.0f) - 180.0f;
@@ -41,18 +41,12 @@ void AgentManager::initialise(const WorldGrid& grid, const RoadNetwork& roads, i
                 vehiclemesh::build(mb, VehicleKind(k), 3000 + k * 131 + v * 17);
             });
 
-    firstPedestrianTemplate_ = int(templates_.size());
-
-    for (int r = 0; r < int(CitizenRole::Count); ++r)
-        for (int v = 0; v < 3; ++v)
-            addTemplate([&](MeshBuilder& mb) {
-                citizenmesh::build(mb, CitizenRole(r), 6000 + r * 97 + v * 23);
-            });
+    people_.assign(size_t(int(CitizenRole::Count) * kLooks * citizenmesh::kPoses * 2), {});
 
     builder.clear();
     builder.pushSurface(surfaces::Paint);
-    builder.addGroundedBox({0.075f, 0.09f, 0.0f}, {0.05f, 0.08f, 0.07f}, palette::hex("E8F0F4"));
-    builder.addBox({0.075f, 0.13f, 0.0f}, {0.052f, 0.02f, 0.072f}, palette::hex("D8574A"));
+    builder.addGroundedBox({0.056f, 0.062f, 0.006f}, {0.026f, 0.06f, 0.05f}, palette::hex("E8F0F4"));
+    builder.addBox({0.056f, 0.094f, 0.006f}, {0.027f, 0.018f, 0.051f}, palette::hex("D8574A"));
     builder.popSurface();
     bagTemplate_ = {builder.vertices(), builder.indices()};
     const Color lens[] = {palette::hex("FF4030"), palette::hex("FFB52E"), palette::hex("38E07A")};
@@ -134,7 +128,7 @@ AgentManager::Person AgentManager::person(int index) const {
     const Agent& a = agents_[size_t(index)];
     if (!a.onFoot || a.path.empty() || a.errand == Agent::Errand::Inside) return p;
     static const char* jobs[] = {"Resident", "Builder", "Farmer", "Child", "Police officer", "Firefighter", "Nurse", "Out shopping", "Student"};
-    p.job = jobs[std::clamp((a.templateIndex - firstPedestrianTemplate_) / 3, 0, 8)];
+    p.job = jobs[std::clamp(a.templateIndex / kLooks, 0, 8)];
     p.home = a.homeId;
     p.seed = uint32_t(index) * 7919u + 101u;
     p.at = a.position;
@@ -163,10 +157,12 @@ void AgentManager::addCrews(const RoadNetwork& roads) {
         const Vec3 side{in.z, 0.0f, -in.x};
         for (int k = 0; k < 2; ++k) {
             Vec3 p = road + in * (r.kind == Trouble::Fire ? 0.36f : 0.46f) + side * (k == 0 ? -0.24f : 0.2f);
-            p.y = roads.surfaceYAt(p.x, p.z) + std::fabs(std::sin(clock_ * 3.0f + float(k))) * 0.008f;
+            p.y = roads.walkYAt(p.x, p.z);
             const float facing = std::atan2(in.x, in.z) * kRad2Deg + (k == 0 ? 14.0f : -12.0f);
-            appendTransformed(templates_[size_t(firstPedestrianTemplate_ + int(role) * 3 + k)],
-                              Mat4::translation(p) * Mat4::rotationY(facing * kDeg2Rad));
+            // One gets on with it while the other looks on, turn about.
+            const bool busy = std::fmod(clock_ * 0.35f + float(k) * 0.5f, 1.0f) < 0.6f;
+            drawPerson(int(role) * kLooks + k, busy ? citizenmesh::kWork : citizenmesh::kStand,
+                       Mat4::translation(p) * Mat4::rotationY(facing * kDeg2Rad));
         }
     }
 }
@@ -245,24 +241,28 @@ bool AgentManager::runErrand(const RoadNetwork& roads, Agent& agent, float dt) {
     const Vec3 dir = to / d;
     agent.position.x += dir.x * std::min(d, agent.speed * dt);
     agent.position.z += dir.z * std::min(d, agent.speed * dt);
-    agent.position.y = roads.surfaceYAt(agent.position.x, agent.position.z);
+    agent.position.y = roads.walkYAt(agent.position.x, agent.position.z);
     // The shop floor is level even where the ground outside it is not.
     if (d < 0.5f && agent.errand == Errand::ToDoor)
         agent.position.y = std::max(agent.position.y, agent.door.y);
     agent.heading = std::atan2(dir.x, dir.z) * kRad2Deg;
-    agent.bobPhase += dt * agent.speed * 11.0f;
-    const Mat4 t = Mat4::translation(agent.position) * Mat4::rotationY(agent.heading * kDeg2Rad);
-    appendTransformed(templates_[size_t(agent.templateIndex)], t);
-    if (agent.bag > 0.0f) appendTransformed(bagTemplate_, t);
+    agent.bobPhase += dt * agent.speed / citizenmesh::kStride * kTwoPi;
+    drawWalker(agent, true);
     return true;
 }
 
 AgentManager::Agent AgentManager::makePedestrian() {
     Agent a;
     a.onFoot = true;
-    const CitizenRole role = CitizenRole(rng_.range(0, int(CitizenRole::Count)));
-    a.templateIndex = firstPedestrianTemplate_ + int(role) * 3 + rng_.range(0, 3);
-    a.speed      = rng_.range(0.5f, 0.85f);
+    // Mostly ordinary people; a uniform is the exception.
+    static constexpr std::pair<CitizenRole, float> kMix[] = {
+        {CitizenRole::Resident, 0.46f}, {CitizenRole::Shopper, 0.14f}, {CitizenRole::Student, 0.11f}, {CitizenRole::Child, 0.09f},
+        {CitizenRole::Worker, 0.08f}, {CitizenRole::Farmer, 0.05f}, {CitizenRole::Officer, 0.03f}, {CitizenRole::Medic, 0.02f}, {CitizenRole::Firefighter, 0.02f}};
+    float roll = rng_.range(0.0f, 1.0f);
+    CitizenRole role = CitizenRole::Resident;
+    for (const auto& [r, share] : kMix) { role = r; if ((roll -= share) <= 0.0f) break; }
+    a.templateIndex = int(role) * kLooks + rng_.range(0, kLooks);
+    a.speed      = rng_.range(0.4f, 0.62f);
     a.laneOffset = rng_.sign() * kPedestrianLane;
     a.bobPhase   = rng_.range(0.0f, kTwoPi);
     return a;
@@ -349,15 +349,14 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
         const Vec3 forward = (b - a).normalised();
         const Vec3 right{forward.z, 0.0f, -forward.x};
 
-        // Advance along the current segment. On a roundabout the lane swings
-        // wide, which carries traffic round the outside of the island instead
-        // of straight over the top of it.
-        float lane = agent.laneOffset;
-        if (roads.isRoundabout(next) || roads.isRoundabout(current)) {
-            const float wide = 0.31f;
-            lane = lane < 0.0f ? std::min(lane, -wide) : std::max(lane, wide);
+        // Along the pavement on the same side all the way. At a turn, make for
+        // where the two pavements meet rather than cutting across the junction.
+        Vec3 target = b + right * agent.laneOffset;
+        if (agent.pathIndex + 2 < agent.path.size()) {
+            const Coord after = agent.path[agent.pathIndex + 2];
+            const Vec3 onward{float(after.x - next.x), 0.0f, float(after.z - next.z)};
+            if (std::fabs(dot(onward, forward)) < 0.5f) target += Vec3{onward.z, 0.0f, -onward.x} * agent.laneOffset;
         }
-        const Vec3 target = b + right * lane;
         Vec3 flat{agent.position.x, 0.0f, agent.position.z};
         const Vec3 toTarget = target - flat;
         const float distance = toTarget.length();
@@ -375,7 +374,7 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
         // the middle of the tile being driven towards. Sampling the next
         // tile sank traffic into the road on every slope and dropped it
         // through the carriageway at the crest of a hill.
-        float groundY = roads.surfaceYAt(flat.x, flat.z);
+        float groundY = roads.walkYAt(flat.x, flat.z);
 
         // Nothing is ever allowed under the ground. Bridges aside, this is
         // the floor: if the road lookup disagrees with the terrain, the
@@ -391,19 +390,9 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
         agent.heading += shortestTurn(agent.heading, desired) *
                          std::min(1.0f, dt * (agent.onFoot ? 10.0f : 6.0f));
 
-        Mat4 transform = Mat4::translation(agent.position) *
-                         Mat4::rotationY(agent.heading * kDeg2Rad);
-
-        if (agent.onFoot) {
-            // A small bob is the entire walk cycle at this zoom.
-            agent.bobPhase += dt * agent.speed * 11.0f;
-            const float bob = std::sin(agent.bobPhase) * 0.012f;
-            transform = Mat4::translation(agent.position + Vec3{0.0f, bob, 0.0f}) *
-                        Mat4::rotationY(agent.heading * kDeg2Rad);
-        }
-
-        appendTransformed(templates_[size_t(agent.templateIndex)], transform);
-        if (agent.bag > 0.0f) appendTransformed(bagTemplate_, transform);
+        const bool walking = pace > 0.0f;
+        if (walking) agent.bobPhase += dt * agent.speed / citizenmesh::kStride * kTwoPi;
+        drawWalker(agent, walking);
     }
 
     addCrews(roads);
@@ -455,6 +444,30 @@ void AgentManager::appendTransformed(const Template& tpl, const Mat4& transform)
 
     indices_.reserve(indices_.size() + tpl.indices.size());
     for (uint32_t i : tpl.indices) indices_.push_back(base + i);
+}
+
+const AgentManager::Template& AgentManager::person(int look, int pose, int detail) {
+    Template& t = people_[size_t((look * citizenmesh::kPoses + pose) * 2 + detail)];
+    if (t.vertices.empty()) {
+        MeshBuilder mb;
+        citizenmesh::build(mb, CitizenRole(look / kLooks), 6000 + look * 97, pose, detail);
+        t = {mb.vertices(), mb.indices()};
+    }
+    return t;
+}
+
+void AgentManager::drawPerson(int look, int pose, const Mat4& at) {
+    const Vec3 p = at.transformPoint({0.0f, 0.0f, 0.0f});
+    appendTransformed(person(look, pose, (p - viewer_).length() < 20.0f ? 1 : 0), at);
+}
+
+void AgentManager::drawWalker(const Agent& agent, bool walking) {
+    using namespace citizenmesh;
+    const float turn = agent.bobPhase / kTwoPi;
+    const int pose = walking ? int((turn - std::floor(turn)) * float(kWalkPoses)) % kWalkPoses : kStand;
+    const Mat4 t = Mat4::translation(agent.position) * Mat4::rotationY(agent.heading * kDeg2Rad);
+    drawPerson(agent.templateIndex, pose, t);
+    if (agent.bag > 0.0f) appendTransformed(bagTemplate_, t);
 }
 
 void AgentManager::draw() const { mesh_.draw(); }

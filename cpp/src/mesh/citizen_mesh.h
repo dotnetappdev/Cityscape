@@ -1,9 +1,10 @@
 // ---------------------------------------------------------------------------
 //  People.
 //
-//  Citizens are built facing +Z and standing on y=0. At city-builder zoom a
-//  bob and a leg swing is all the walk cycle anyone can see, so the model is
-//  deliberately simple and the motion is done by the agent.
+//  Built facing +Z and standing on y=0, as smooth jointed bodies: a torso,
+//  arms and legs that bend at the elbow and knee, a head with a face and hair.
+//  A walk is a set of poses the agent steps through; the stride is as long as
+//  the ground covered, so feet do not slide.
 // ---------------------------------------------------------------------------
 #pragma once
 
@@ -18,12 +19,18 @@ enum class CitizenRole : uint8_t {
 
 namespace citizenmesh {
 
-// Overall height in world units. A citizen is deliberately small against a
-// house: at this zoom, true scale would make them invisible specks.
+// Overall height in world units.
 inline constexpr float kAdultHeight = 0.34f;
-inline constexpr float kChildHeight = 0.22f;
+inline constexpr float kChildHeight = 0.24f;
 
-void build(MeshBuilder& mb, CitizenRole role, int32_t seed);
+// Poses 0 to kWalkPoses-1 are one full stride, left foot then right.
+inline constexpr int kWalkPoses = 12;
+inline constexpr int kStand = kWalkPoses, kWork = kWalkPoses + 1, kPoses = kWalkPoses + 2;
+// Ground an adult covers in one full stride.
+inline constexpr float kStride = 0.30f;
+
+// `detail` 1 has a face and round limbs; 0 is for people seen from far off.
+void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose = kStand, int detail = 1);
 
 } // namespace citizenmesh
 } // namespace cityscape

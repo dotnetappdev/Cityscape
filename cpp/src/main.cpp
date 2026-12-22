@@ -284,7 +284,7 @@ int main(int argc, char** argv) {
         showcaseCamera.setDistanceLimits(1.0f, 900.0f);
         // Frame the whole scene, including its depth, rather than assuming a
         // single row along X.
-        showcaseCamera.setFocus({sceneWidth * 0.5f, 1.0f, sceneDepth * 0.5f});
+        showcaseCamera.setFocus({sceneWidth * 0.5f, showcaseName == "people" ? 0.2f : 1.0f, sceneDepth * 0.5f});
         showcaseCamera.setDistance(camDistance > 0.0f
                                    ? camDistance
                                    : std::max(sceneWidth, sceneDepth) * 0.9f + 4.0f);
@@ -650,11 +650,22 @@ int main(int argc, char** argv) {
         for (float t = 0.0f; t < settleSeconds; t += 0.05f) {
             sim.update(*grid, roads, registry, city, 0.05f, 1.0f);
             movers.update(*grid, roads, registry, sim.emergencies(), 0.05f);
+            agents.setViewer(camera.eye());
             agents.update(*grid, roads, 0.05f);
             if (int(t) != int(t + 0.05f)) agents.traffic().report(roads);
             slide = std::max(slide, agents.traffic().worstSlide());
             overlaps += agents.traffic().overlapping(); stuck += agents.traffic().standing(); ++frames;
         }
+        // The busiest bit of pavement, for pointing a test camera at.
+        Vec3 busiest{}; int most = 0;
+        for (int i = 0; i < agents.personCount(); ++i) {
+            const AgentManager::Person p = agents.person(i);
+            if (!p.valid) continue;
+            int near = 0;
+            for (int k = 0; k < agents.personCount(); ++k) near += agents.person(k).valid && (agents.person(k).at - p.at).length() < 1.6f;
+            if (near > most) { most = near; busiest = p.at; }
+        }
+        std::printf("transport: busiest pavement %.1f %.1f, %d people\n", double(busiest.x), double(busiest.z), most);
         registry.refresh(*grid);
         std::printf("transport: %d trains, %d stations, %d runways, %d helicopters\n", movers.trains().count(), movers.trains().stations(), movers.runways(), movers.helicopters());
         std::printf("traffic  : %d vehicles, worst slide %.0f degrees, %.2f overlaps and %.1f stuck at a time\n",
@@ -849,6 +860,7 @@ int main(int argc, char** argv) {
             const int pieces = std::max(1, int(std::ceil(span / 0.05f)));
             for (int i = 0; i < pieces; ++i) {
                 movers.update(*grid, roads, registry, sim.emergencies(), span / float(pieces));
+                agents.setViewer(camera.eye());
                 agents.update(*grid, roads, span / float(pieces));
             }
             static float sinceReport = 0.0f;

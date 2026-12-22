@@ -3,11 +3,16 @@
 A city building game in C++ — farmland, roads, zoning, utilities, services and
 traffic, in the spirit of SimCity and Manor Lords.
 
-Every mesh, texture, font and sound in the game is generated in code. There
-are no imported art assets at all: the trees, the buildings, the vehicles and
-the people are all built from procedural geometry at runtime.
+The trees, buildings, vehicles, people and textures are all built in code at
+runtime. The one imported asset is the Inter typeface. There is no sound yet.
 
-![The city](docs/images/town.png)
+![The city](docs/images/town.jpg)
+
+| | |
+| --- | --- |
+| ![Water pipes](docs/images/water-pipes.jpg) | ![Sewers](docs/images/sewers.jpg) |
+| ![Street life](docs/images/people-street.jpg) | ![The railway](docs/images/railway.jpg) |
+| ![After dark](docs/images/night.jpg) | ![The stadium](docs/images/football.jpg) |
 
 ## Building it
 
@@ -67,6 +72,8 @@ You may need the usual SDL2 build dependencies (`libx11-dev`, `libxext-dev`,
 | `F12` | Screenshot (written beside the executable) |
 | `1`–`9`, `0`, `-`, `=` | Open a toolbox: zones, roads, buildings and so on |
 | `B` | Bulldoze |
+| `V` | Layers: pipes, sewers and cables under the streets, and maps of each service |
+| `Ctrl`+`S` | Save the city |
 | `[` `]` | Previous or next item in the open toolbox |
 | `Space`, `,` `.` | Pause, slower, faster |
 | `Tab`, `Shift`+`Tab`, `Enter` | Move around the menus without a mouse |
@@ -77,6 +84,20 @@ Click the money panel for the budget: taxes, department funding and loans.
 With no tool in hand, click a building to see its staff, services and trade.
 High contrast and colour-blind friendly themes are in the menu at the right of
 the toolbar.
+
+The clock runs through a full day and night, with an hour passing every 7.5
+seconds at normal speed. The speeds are pause, 1x, 3x and 10x.
+
+- **Layers** (`V`) fades the town to show water pipes, sewers or power cables.
+  Grey pipes are dry, and a building in red has no connection. The other layers
+  colour the ground by police, fire, health, schools, parks, land value,
+  pollution or traffic.
+- **Ratings.** People rate the city out of five and say what is wrong. Click the
+  face in the bottom bar.
+- **Railways** are in the Transport toolbox. Drag track past a station on each
+  side; a train starts by itself, and barriers close where track crosses a road.
+- **Buses.** The number of school and city buses is set in the Schools and
+  Transport toolboxes.
 
 ## Command line
 
@@ -92,10 +113,16 @@ Useful while developing, and for reproducing a particular view.
 | `--focus X Z` | Camera focus tile |
 | `--scenery F` | Scenery density, 0 to 1 |
 | `--layers MASK` | Draw only some layers: 1 ground, 2 roads, 4 buildings, 8 scenery, 16 water |
-| `--showcase NAME` | Render one catalogue: `trees`, `buildings`, `rocks`, `flowers`, `audit` |
+| `--showcase NAME` | Render one catalogue: `trees`, `buildings`, `rocks`, `flowers`, `people`, `vehicles`, `audit` |
 | `--warmup N`, `--simtest N` | Run N days before drawing, or run N days and print a report |
 | `--ui NAME` | Open `budget`, `settings`, `shop` or a toolbox key |
 | `--text-size N`, `--high-contrast`, `--colour-safe` | Accessibility settings |
+| `--new`, `--starter`, `--load PATH` | Start an empty city, a small one, or a saved one |
+| `--menu` | Start at the title screen, which is also what no flags does |
+| `--time H` | Hour of the day, 0 to 24 |
+| `--layer N` | Open a layer: 1 water, 2 sewers, 3 power, 4 to 11 the maps |
+| `--settle S` | Let the streets run for S seconds before a screenshot |
+| `--incident NAME` | Set off a `fire`, `crime` or `medical` call |
 | `--shot PATH` | Write a PNG and exit |
 | `--fullscreen`, `--no-vsync` | As they sound |
 
@@ -111,8 +138,7 @@ cpp/src/
   buildings/  the catalogue, roads, zoning, placement
   sim/        economy, population, utilities, services
   agents/     pathfinding, citizens, traffic
-  ui/         pixel font, widgets, HUD, menus
-  audio/      synthesis and the music tracker
+  ui/         text, widgets, HUD, menus
   save/       binary save format
   tools/      showcase scenes, demo town, render tests
 unity/        the earlier Unity/C# version, kept for reference

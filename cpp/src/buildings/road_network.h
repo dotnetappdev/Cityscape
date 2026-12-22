@@ -97,6 +97,8 @@ public:
     // the draped carriageway, a bridge deck, or bare ground. Per-tile heights
     // are not enough now that roads follow the terrain between tiles.
     float surfaceYAt(float worldX, float worldZ) const;
+    // The same for somebody on foot, who steps up on to the pavement.
+    float walkYAt(float worldX, float worldZ) const;
 
     void refresh(const WorldGrid& grid);   // rebuilds any dirty chunks
     void draw() const;

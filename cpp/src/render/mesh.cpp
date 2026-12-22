@@ -164,6 +164,17 @@ void MeshBuilder::addSmoothTriangle(const Vec3 (&p)[3], const Vec3 (&n)[3], cons
     }
 }
 
+void MeshBuilder::addGrid(const std::vector<Vec3>& p, const std::vector<Vec3>& n, const std::vector<Color>& c, int columns) {
+    const uint32_t base = uint32_t(vertices_.size()), w = uint32_t(columns);
+    for (size_t i = 0; i < p.size(); ++i)
+        vertices_.push_back({transformPoint(p[i]), current_.transformDirection(n[i]).normalised(), c[i].packed(), surface_});
+    for (uint32_t i = 0; i + w < uint32_t(p.size()); i += w)
+        for (uint32_t k = 0; k + 1 < w; ++k) {
+            const uint32_t a = base + i + k, b = a + w;
+            for (uint32_t q : {a, b, b + 1, a, b + 1, a + 1}) indices_.push_back(q);
+        }
+}
+
 void MeshBuilder::addQuad(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d,
                           const Color& color) {
     addTriangle(a, b, c, color);

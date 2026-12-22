@@ -1,4 +1,5 @@
 #include "tools/showcase.h"
+#include "mesh/citizen_mesh.h"
 #include "mesh/vehicle_mesh.h"
 #include "mesh/nature.h"
 #include "mesh/building_mesh.h"
@@ -105,6 +106,7 @@ int auditBuildings() {
                 const float area = cross(b.position - a.position,
                                          c.position - a.position).length() * 0.5f;
                 if (area < 1.2f) continue;
+                if (def.id == "swimming_pool") continue;   // white poolside tiles, on purpose
                 const uint32_t col = a.color;
                 const int r = int(col & 0xFF), g = int((col >> 8) & 0xFF),
                           bl = int((col >> 16) & 0xFF);
@@ -152,6 +154,19 @@ bool build(const std::string& name, MeshBuilder& mb, float& widthOut, float& dep
                 mb.popMatrix();
             }
         widthOut = 8.4f; depthOut = 7.2f;
+        return true;
+    }
+    if (name == "people") {
+        // Two rows of people, the back row walking.
+        for (int i = 0; i < 18; ++i) {
+            const bool back = i >= 9;
+            mb.pushMatrix();
+            mb.translate({float(i % 9) * 0.24f + 0.2f, 0.0f, back ? 0.2f : 0.75f});
+            mb.rotateY(back ? 55.0f : float(i % 3 - 1) * 16.0f);
+            citizenmesh::build(mb, CitizenRole(i % 9), 6000 + ((i % 9) * 8 + (back ? 3 : 1)) * 97, back ? i % 9 + 1 : citizenmesh::kStand, 1);
+            mb.popMatrix();
+        }
+        widthOut = 2.3f; depthOut = 1.0f;
         return true;
     }
     if (name == "trees") {

@@ -202,8 +202,8 @@ inline constexpr Color ClothingLegs[] = {
     hex("3A4252"), hex("2E3038"), hex("5A4A3A"), hex("46506B"), hex("6B6256")
 };
 inline constexpr Color SkinTones[] = {
-    hex("F0C8A0"), hex("D9A87C"), hex("B07B4F"), hex("8A5A36"),
-    hex("5E3A22"), hex("3E2617"), hex("FAD9BC")
+    hex("DDAE86"), hex("CB9468"), hex("B07B4F"), hex("8A5A36"),
+    hex("5E3A22"), hex("3E2617"), hex("E6BC9A")
 };
 inline constexpr Color HairTones[] = {
     hex("2B2119"), hex("4A3524"), hex("7A5230"), hex("B8893F"),

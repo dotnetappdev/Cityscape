@@ -42,6 +42,8 @@ public:
     // Crews and their vehicles are drawn with the rest of the traffic.
     void setEmergencies(const class Emergencies* e) { emergencies_ = e; }
     struct Person { int32_t home = -1; uint32_t seed = 0; Vec3 at{}; const char* job = ""; bool valid = false; };
+    // Where the camera is, so people near it get the detailed models.
+    void setViewer(const Vec3& eye) { viewer_ = eye; }
     int  personCount() const { return int(agents_.size()); }
     Person person(int index) const;
     int  shoppersInside() const { return inside_; }
@@ -55,10 +57,19 @@ public:
     int strandedCount()  const { return stranded_; }
 
 private:
+    struct Agent;
     struct Template {
         std::vector<Vertex>   vertices;
         std::vector<uint32_t> indices;
     };
+
+    // People are modelled the first time each pose is needed.
+    static constexpr int kLooks = 8;        // different people in each role
+    const Template& person(int look, int pose, int detail);
+    void drawPerson(int look, int pose, const Mat4& at);
+    void drawWalker(const Agent& agent, bool walking);
+    std::vector<Template> people_;
+    Vec3 viewer_{};
 
     struct Agent {
         int   templateIndex = 0;
@@ -99,7 +110,6 @@ private:
     void  appendTransformed(const Template& tpl, const Mat4& transform);
 
     std::vector<Template> templates_;
-    int firstPedestrianTemplate_ = 0;
 
     std::vector<Agent>  agents_;
     std::vector<Coord>  drivable_;

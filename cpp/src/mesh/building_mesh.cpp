@@ -1,4 +1,5 @@
 #include "mesh/building_mesh.h"
+#include "mesh/citizen_mesh.h"
 #include "mesh/venues.h"
 
 #include <algorithm>
@@ -1546,12 +1547,13 @@ void railwayStation(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     mb.popSurface();
     for (int i = 0; i < 30; ++i) mb.addBox({-foot.x * 0.445f + foot.x * 0.89f * (float(i) + 0.5f) / 30.0f, 0.81f, back + 0.035f}, {0.07f, i % 2 ? 0.08f : 0.11f, 0.014f}, palette::hex("EFE9DA"));
     for (int i = 0; i < 6; ++i) mb.addCylinder({-foot.x * 0.4f + foot.x * 0.8f * float(i) / 5.0f, 0.15f, back + 0.2f}, 0.022f, 0.018f, 0.7f, 8, iron, true);
-    const Color coats[] = {palette::hex("2D4F86"), palette::hex("7A2F45"), palette::hex("4A4F57"), palette::hex("B98A3A")};
+    // People waiting for the train.
     for (int i = 0; i < 9; ++i) {
-        const Vec3 p{rng.range(-0.44f, 0.44f) * foot.x, 0.15f, back + rng.range(0.16f, 0.44f)};
-        mb.addGroundedBox(p, {0.05f, 0.13f, 0.04f}, palette::hex("2C3442"));
-        mb.addGroundedBox(p + Vec3{0, 0.13f, 0}, {0.065f, 0.11f, 0.045f}, coats[i % 4]);
-        mb.addFacetedSphere(p + Vec3{0, 0.275f, 0}, {0.03f, 0.034f, 0.03f}, 3, 8, i % 3 ? palette::hex("D9A07A") : palette::hex("6E4A34"));
+        mb.pushMatrix();
+        mb.translate({rng.range(-0.44f, 0.44f) * foot.x, 0.15f, back + rng.range(0.16f, 0.44f)});
+        mb.rotateY(180.0f + rng.range(-50.0f, 50.0f));
+        citizenmesh::build(mb, i % 3 == 2 ? CitizenRole::Shopper : CitizenRole::Resident, rng.range(1, 90000), citizenmesh::kStand, 0);
+        mb.popMatrix();
     }
     for (float x : {-0.28f, 0.0f, 0.28f}) mb.addBox({foot.x * x, 0.24f, back + 0.5f}, {0.4f, 0.03f, 0.1f}, palette::hex("6B4A30"));
 }

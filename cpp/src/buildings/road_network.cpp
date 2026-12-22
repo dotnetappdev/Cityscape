@@ -420,6 +420,22 @@ float RoadNetwork::surfaceYAt(float worldX, float worldZ) const {
     return onRoad ? ground + kSurfaceLift : ground;
 }
 
+float RoadNetwork::walkYAt(float worldX, float worldZ) const {
+    const float road = surfaceYAt(worldX, worldZ);
+    const Coord c{int(std::floor(worldX)), int(std::floor(worldZ))};
+    if (!grid_ || !inBounds(c)) return road;
+    const RoadClass rc = class_[size_t(index(c))];
+    if (rc != RoadClass::Street && rc != RoadClass::Avenue) return road;
+    const float half = surfaceWidth(rc) * 0.5f;
+    const Vec2 at{worldX - float(c.x) - 0.5f, worldZ - float(c.z) - 0.5f};
+    bool kerb = std::fabs(at.x) > half && std::fabs(at.y) > half;
+    for (int d = 0; d < 4; ++d) {
+        const Coord s = gridmath::kNeighbours4[size_t(d)];
+        kerb = kerb || ((maskAt(c) & (1u << d)) == 0 && at.x * float(s.x) + at.y * float(s.z) > half);
+    }
+    return kerb ? road + 0.07f : road;
+}
+
 float RoadNetwork::neighbourSurfaceY(const WorldGrid& grid, Coord n) const {
     if (classAt(n) == RoadClass::Bridge) return grid.getWaterLevel(n.x, n.z) + 0.55f;
     return grid.get(n.x, n.z).height + kSurfaceLift;
