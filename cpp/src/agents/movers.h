@@ -1,0 +1,57 @@
+// ---------------------------------------------------------------------------
+//  Everything that moves but does not drive on the streets: trains and the
+//  gates that shut for them, aeroplanes, helicopters, and racing cars.
+// ---------------------------------------------------------------------------
+#pragma once
+
+#include "agents/trains.h"
+#include "render/particles.h"
+#include "sim/emergencies.h"
+
+#include <vector>
+
+namespace cityscape {
+
+class Movers {
+public:
+    void initialise(int32_t seed);
+    void follow(const WorldGrid& grid, const RoadNetwork& roads, const BuildingRegistry& buildings);
+    void update(const WorldGrid& grid, RoadNetwork& roads, const BuildingRegistry& buildings,
+                const Emergencies& emergencies, float dt);
+    void draw() const { batch_.draw(); }
+    // Navigation lights, headlamps, contrails and exhaust.
+    void lights(Particles& p, float night) const;
+
+    const Trains& trains() const { return trains_; }
+    int runways() const { return int(runways_.size()); }
+    int helicopters() const { return int(helis_.size()); }
+
+private:
+    struct Runway { int32_t id; Vec3 centre, axis; float length, clock; };
+    struct Heli {
+        int32_t base; int livery;
+        Vec3 pad, at, velocity{}, target{};
+        float heading = 0.0f, wait = 6.0f, spin = 0.0f, tiltX = 0.0f, tiltZ = 0.0f;
+        int   legs = 0;           // stops left before it goes home
+        bool  out = false;
+    };
+    struct Flying { Vec3 at; float heading, pitch, roll; bool lights, contrail; };
+
+    bool plane(const Runway& r, const WorldGrid& grid, Flying& out) const;
+
+    ActorBatch batch_;
+    Trains trains_;
+    std::vector<Runway> runways_;
+    std::vector<Heli> helis_;
+    std::vector<Flying> flying_;
+    struct Track { Vec3 centre, foot; float turn; };
+    std::vector<Track> tracks_;
+    std::vector<Coord> crossings_;
+    std::vector<float> gate_;       // 0 up, 1 down
+    const RoadNetwork* roads_ = nullptr;
+    Rng   rng_{1};
+    float clock_ = 0.0f, mapWidth_ = 0.0f, mapDepth_ = 0.0f;
+    int plane_ = 0, light_ = 0, heliBody_[3] = {}, rotor_ = 0, tailRotor_ = 0, racer_[6] = {}, gateArm_ = 0;
+};
+
+} // namespace cityscape

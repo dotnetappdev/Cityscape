@@ -28,6 +28,6 @@ struct TownReport {
 };
 
 TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& registry,
-                     Coord centre, int32_t seed, int radius = 26);
+                     Coord centre, int32_t seed, int radius = 29);
 
 } // namespace cityscape::demo

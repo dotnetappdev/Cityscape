@@ -11,7 +11,11 @@ namespace {
 std::vector<BuildingDef>                             g_all;
 std::unordered_map<std::string, const BuildingDef*>  g_byId;
 
-void add(BuildingDef&& def) { g_all.push_back(std::move(def)); }
+void add(BuildingDef&& def) {
+    // Families, not one person to a house: enough people for the jobs there are.
+    if (def.isGrowable && def.residents > 0) def.residents = int(float(def.residents) * 1.8f + 0.5f);
+    g_all.push_back(std::move(def));
+}
 
 // Zoning tools paint intent; the simulation grows the actual buildings.
 void addZone(const char* id, const char* name, const Color& color,
@@ -1080,7 +1084,7 @@ void buildPlaceables() {
         d.id              = "sports_field";
         d.displayName     = "Sports field";
         d.category        = BuildCategory::Leisure;
-        d.archetype       = BuildingArchetype::Park;
+        d.archetype       = BuildingArchetype::Stadium;
         d.sizeX           = 4;
         d.sizeZ           = 3;
         d.cost            = 320;
@@ -1091,19 +1095,49 @@ void buildPlaceables() {
         d.serviceRadius   = 16.0f;
         d.serviceStrength = 0.9f;
         d.landValueBonus  = 7.0f;
-        d.requiredLevel   = 3;
+        d.requiredLevel   = 2;
         d.xpReward        = 70;
         d.iconColor       = palette::hex("6FA83F");
         d.description     = "Pitches and courts. Keeps a growing population content.";
         add(std::move(d));
     }
+    // --- sport ---
+    {
+        struct Venue { const char* id; const char* name; int x, z, cost, upkeep, jobs, level; float radius, strength, power, noise; const char* colour; const char* about; };
+        const Venue all[] = {
+            {"basketball_court",  "Basketball court",          2, 2,  160,  3,  1, 1,  9.0f, 0.55f,  1.0f,  2.0f, "C4763A", "Two hoops, a hard court and somewhere to sit."},
+            {"tennis_courts",     "Tennis courts",             3, 3,  280,  5,  2, 1, 12.0f, 0.70f,  1.0f,  1.0f, "2F66A3", "Two fenced courts. Quiet, and good for the neighbourhood."},
+            {"swimming_pool",     "Swimming pool",             4, 3,  520, 12,  8, 2, 16.0f, 0.90f,  6.0f,  3.0f, "2FA4C4", "Lanes, diving boards and a slide. Popular in July."},
+            {"baseball_park",     "Baseball park",             6, 6, 1500, 26, 22, 4, 26.0f, 1.30f, 12.0f,  8.0f, "1F6043", "A diamond, a green wall to clear, and stands behind the plate."},
+            {"american_football", "American football stadium", 8, 6, 3800, 70, 60, 5, 40.0f, 1.80f, 26.0f, 14.0f, "8E1F2D", "A hundred yards, two end zones and a very big screen."},
+            {"race_track",        "Racing circuit",           10, 7, 4400, 75, 45, 6, 38.0f, 1.70f, 18.0f, 20.0f, "C8232B", "Cars race here day and night. Loud: keep it away from bedrooms."},
+        };
+        for (const Venue& v : all) {
+            BuildingDef d;
+            d.id = v.id; d.displayName = v.name;
+            d.category = BuildCategory::Leisure;
+            d.archetype = BuildingArchetype::Stadium;
+            d.sizeX = v.x; d.sizeZ = v.z; d.cost = v.cost; d.upkeepPerDay = v.upkeep; d.jobs = v.jobs;
+            d.powerDemand = v.power;
+            d.waterDemand = v.id == std::string("swimming_pool") ? 14.0f : float(v.x) * 0.6f;
+            d.sewageOutput = d.waterDemand * 0.7f;
+            d.service = ServiceKind::Leisure; d.serviceRadius = v.radius; d.serviceStrength = v.strength;
+            d.noisePerDay = v.noise;
+            d.landValueBonus = v.noise > 12.0f ? 2.0f : 8.0f;
+            d.requiredLevel = v.level;
+            d.xpReward = v.cost / 8;
+            d.iconColor = palette::hex(v.colour);
+            d.description = v.about;
+            add(std::move(d));
+        }
+    }
     {
         BuildingDef d;
         d.id              = "stadium";
-        d.displayName     = "Stadium";
+        d.displayName     = "Football stadium";
         d.category        = BuildCategory::Leisure;
         d.archetype       = BuildingArchetype::Stadium;
-        d.sizeX           = 6;
+        d.sizeX           = 7;
         d.sizeZ           = 5;
         d.cost            = 4200;
         d.upkeepPerDay    = 80;
@@ -1116,7 +1150,7 @@ void buildPlaceables() {
         d.serviceStrength = 2.0f;
         d.noisePerDay     = 14.0f;
         d.landValueBonus  = 10.0f;
-        d.requiredLevel   = 8;
+        d.requiredLevel   = 6;
         d.xpReward        = 450;
         d.iconColor       = palette::hex("46B0E0");
         d.description     = "A landmark that lifts the whole city - and jams every road near it.";
@@ -1212,10 +1246,47 @@ void buildPlaceables() {
     }
     {
         BuildingDef d;
+        d.id = "rail_track"; d.displayName = "Railway track";
+        d.category = BuildCategory::Transport;
+        d.isRoadTool = true;
+        d.cost = 18; d.upkeepPerDay = 1;
+        d.requiresRoad = false; d.requiresFlat = false; d.maxSlope = 1.9f; d.rotatable = false;
+        d.requiredLevel = 1; d.xpReward = 1;
+        d.iconColor = palette::hex("6B5A4A");
+        d.description = "Drag to lay it. Crosses straight streets, and rivers on arches. Trains run by themselves.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id = "train_station"; d.displayName = "Railway station";
+        d.category = BuildCategory::Transport;
+        d.archetype = BuildingArchetype::Terminal;
+        d.sizeX = 5; d.sizeZ = 2; d.cost = 900; d.upkeepPerDay = 18; d.jobs = 14;
+        d.powerDemand = 6.0f; d.waterDemand = 3.0f; d.sewageOutput = 2.0f;
+        d.service = ServiceKind::Transit; d.serviceRadius = 22.0f; d.serviceStrength = 1.0f;
+        d.landValueBonus = 8.0f; d.requiredLevel = 1; d.xpReward = 120;
+        d.iconColor = palette::hex("8E2430");
+        d.description = "Put its back to the track and trains will call. Two on a line earn fares.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id = "helipad"; d.displayName = "Heliport";
+        d.category = BuildCategory::Transport;
+        d.archetype = BuildingArchetype::Hangar;
+        d.sizeX = 2; d.sizeZ = 2; d.cost = 650; d.upkeepPerDay = 14; d.jobs = 5;
+        d.powerDemand = 3.0f; d.noisePerDay = 7.0f;
+        d.requiredLevel = 3; d.xpReward = 90;
+        d.iconColor = palette::hex("A9302B");
+        d.description = "Sightseeing flights over the city. Police stations and hospitals bring their own.";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
         d.id             = "runway";
         d.displayName    = "Runway";
         d.category       = BuildCategory::Transport;
-        d.archetype      = BuildingArchetype::Plaza;
+        d.archetype      = BuildingArchetype::Hangar;
         d.sizeX          = 12;
         d.sizeZ          = 3;
         d.cost           = 1800;
@@ -1223,8 +1294,8 @@ void buildPlaceables() {
         d.requiresRoad   = false;
         d.noisePerDay    = 20.0f;
         d.landValueBonus = -10.0f;
-        d.maxSlope       = 0.6f;
-        d.requiredLevel  = 6;
+        d.maxSlope       = 1.6f;
+        d.requiredLevel  = 4;
         d.xpReward       = 220;
         d.iconColor      = palette::hex("44484E");
         d.description    = "Long, flat and loud. Aircraft need one before they will land.";
@@ -1248,7 +1319,7 @@ void buildPlaceables() {
         d.serviceRadius   = 30.0f;
         d.serviceStrength = 1.2f;
         d.noisePerDay     = 12.0f;
-        d.requiredLevel   = 7;
+        d.requiredLevel   = 5;
         d.xpReward        = 420;
         d.iconColor       = palette::hex("7FA9C4");
         d.description     = "Connects the city to the world. Needs a runway and a lot of road.";

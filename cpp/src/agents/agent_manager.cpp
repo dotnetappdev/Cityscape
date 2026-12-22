@@ -367,7 +367,7 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
             continue;
         }
 
-        const float pace = agent.speed;
+        const float pace = roads.isCrossingShut(next) && !roads.isCrossingShut(current) ? 0.0f : agent.speed;
         const Vec3 step = toTarget / distance * std::min(distance, pace * dt);
         flat += step;
 

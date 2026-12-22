@@ -56,6 +56,8 @@ void RoadNetwork::initialise(const WorldGrid& grid) {
     chunks_.clear();
     chunks_.resize(size_t(chunksX_) * size_t(chunksZ_));
     chunkDirty_.assign(size_t(chunksX_) * size_t(chunksZ_), 0);
+    rails_.initialise(grid);
+    shut_.clear();
 }
 
 RoadClass RoadNetwork::classAt(Coord c) const {
@@ -135,6 +137,14 @@ bool RoadNetwork::place(WorldGrid& grid, Coord c, RoadClass roadClass) {
     if (overWater && roadClass != RoadClass::Bridge) return false;
     if ((tile.flags & TF_Blocked) != 0 && !overWater) return false;
     if (tile.buildingId >= 0) return false;
+    // A street may go over a railway only where the track runs straight, and
+    // then only from side to side.
+    if (rails_.has(c)) {
+        const uint8_t m = rails_.maskAt(c);
+        if ((m != 0x3 && m != 0xC) || roadClass == RoadClass::Bridge) return false;
+        const bool railX = m == 0x3;
+        if (railX ? hasRoad({c.x - 1, c.z}) || hasRoad({c.x + 1, c.z}) : hasRoad({c.x, c.z - 1}) || hasRoad({c.x, c.z + 1})) return false;
+    }
 
     const size_t i = size_t(index(c));
     if (class_[i] == roadClass) return false;
@@ -215,7 +225,7 @@ void RoadNetwork::refreshMask(Coord c) {
     mask_[i] = mask;
 }
 
-void RoadNetwork::markAllDirty() { std::fill(chunkDirty_.begin(), chunkDirty_.end(), uint8_t(1)); }
+void RoadNetwork::markAllDirty() { rails_.markAllDirty(); std::fill(chunkDirty_.begin(), chunkDirty_.end(), uint8_t(1)); }
 
 float RoadNetwork::deckYAt(Coord c, float x, float z) const {
     const float tx = clampf(x - float(c.x), 0.0f, 1.0f), tz = clampf(z - float(c.z), 0.0f, 1.0f);
@@ -422,6 +432,7 @@ void RoadNetwork::refresh(const WorldGrid& grid) {
             rebuildChunk(grid, int(i));
             chunkDirty_[i] = 0;
         }
+    rails_.refresh(grid, *this);
 }
 
 void RoadNetwork::rebuildChunk(const WorldGrid& grid, int chunkIndex) {
@@ -439,6 +450,12 @@ void RoadNetwork::rebuildChunk(const WorldGrid& grid, int chunkIndex) {
             buildTile(grid, {x, z}, class_[i], mask_[i], wear_[i]);
         }
 
+    // Everything was laid as tarmac; sort out which bits are something else.
+    const uint32_t paint = palette::RoadMarking.packed(), slab = palette::Pavement.packed(), kerb = palette::KerbFace.packed();
+    builder_.resurface([&](uint32_t colour, const Surface& s) {
+        if (s.material != surfaces::AsphaltTex) return s;
+        return colour == paint ? surfaces::RoadPaint : colour == slab || colour == kerb ? surfaces::Paving : s;
+    });
     builder_.toMesh(chunks_[size_t(chunkIndex)]);
 }
 
@@ -952,7 +969,7 @@ void RoadNetwork::buildBridgeStructure(const WorldGrid& grid, Coord c, float dec
     const Vec3 centre = tileCentre(c, deckY);
     const float x = float(c.x), z = float(c.z);
 
-    builder_.pushSurface(surfaces::Matt);
+    builder_.pushSurface(surfaces::OldConcrete);
     addDrapedPrism(x, z, x + 1.0f, z + 1.0f, -0.2f, -0.02f, palette::Concrete);
 
     // A parapet wherever the deck does not carry on into another road.
@@ -996,6 +1013,7 @@ void RoadNetwork::forEachNeighbour(Coord c, bool onFoot,
 
 void RoadNetwork::draw() const {
     for (const Mesh& m : chunks_) m.draw();
+    rails_.draw();
 }
 
 RoadClass RoadNetwork::classForTool(const std::string& buildingId) {

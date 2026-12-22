@@ -8,6 +8,7 @@
 // ---------------------------------------------------------------------------
 #pragma once
 
+#include "buildings/rail_network.h"
 #include "render/mesh.h"
 #include "world/grid.h"
 
@@ -32,6 +33,14 @@ public:
     void initialise(const WorldGrid& grid);
 
     int tileCount() const { return tileCount_; }
+
+    // The railway shares the ground with the streets, so it is kept here.
+    RailNetwork&       rails()       { return rails_; }
+    const RailNetwork& rails() const { return rails_; }
+    // Level crossings with a train coming. Set afresh every step.
+    void openCrossings() { shut_.clear(); }
+    void closeCrossing(Coord c) { shut_.push_back(c); }
+    bool isCrossingShut(Coord c) const { for (const Coord& s : shut_) if (s == c) return true; return false; }
 
     RoadClass classAt(Coord c) const;
     bool  hasRoad(Coord c)    const { return classAt(c) != RoadClass::None; }
@@ -166,6 +175,8 @@ private:
     std::vector<float>     wear_;      // 0-1, rises with traffic, drives the worn look
     std::vector<float>     traffic_;   // smoothed volume per tile, for the overlay
 
+    RailNetwork rails_;
+    std::vector<Coord> shut_;
     std::vector<Mesh>    chunks_;
     std::vector<uint8_t> chunkDirty_;
     int chunksX_ = 0, chunksZ_ = 0;

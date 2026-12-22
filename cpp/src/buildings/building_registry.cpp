@@ -53,7 +53,7 @@ PlacementResult BuildingRegistry::validate(const BuildingDef& def, Coord origin,
         for (int x = origin.x; x < origin.x + sx; ++x) {
             const Tile t = grid_->get(x, z);
             if (t.buildingId >= 0)       return PlacementResult::Occupied;
-            if (roads_->hasRoad({x, z})) return PlacementResult::Occupied;
+            if (roads_->hasRoad({x, z}) || (t.flags & TF_Rail) != 0) return PlacementResult::Occupied;
             if (t.isWater()) anyWater = true; else allWater = false;
             if ((t.flags & TF_Blocked) != 0 && !def.placeOnWater)
                 return PlacementResult::TooSteep;

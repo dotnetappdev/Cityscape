@@ -17,7 +17,7 @@ namespace cityscape {
 
 // Everything here is either a plain number or a run of them, written low byte
 // first on every machine the game runs on.
-constexpr uint32_t kSaveVersion = 2;      // 2: buses
+constexpr uint32_t kSaveVersion = 3;      // 2: buses. 3: railways
 
 struct SaveAccess {
     struct Out {
@@ -81,6 +81,7 @@ struct SaveAccess {
         o.run(g.rawCorners()); o.run(g.rawWaterLevels());
 
         o.run(p.roads.class_); o.run(p.roads.deck_); o.run(p.roads.wear_);
+        o.run(p.roads.rails_.track_);
 
         const auto& all = p.buildings.instances_;
         o.put(uint32_t(all.size()));
@@ -129,6 +130,8 @@ struct SaveAccess {
         in.run(grid->rawCorners(), corners); in.run(grid->rawWaterLevels(), n);
         std::vector<RoadClass> classes; std::vector<float> deck, wear;
         in.run(classes, n); in.run(deck, corners); in.run(wear, n);
+        std::vector<uint8_t> track(n, 0);
+        if (in.version >= 3) in.run(track, n);
 
         uint32_t count = 0; in.get(count);
         if (!in.ok || count > n) return false;
@@ -192,6 +195,8 @@ struct SaveAccess {
                 if (p.roads.class_[size_t(z) * size_t(w) + size_t(x)] != RoadClass::None) ++p.roads.tileCount_;
                 p.roads.refreshMask({x, z});
             }
+        p.roads.rails_.track_ = std::move(track);
+        for (uint8_t t : p.roads.rails_.track_) p.roads.rails_.count_ += t != 0;
         p.roads.markAllDirty();
 
         p.buildings.instances_ = std::move(all);

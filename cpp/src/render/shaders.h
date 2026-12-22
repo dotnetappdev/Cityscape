@@ -148,6 +148,11 @@ uniform float     uTopDepthRange;       // world units covered by 0..1
 // a height of the ground.
 uniform sampler2D uLightMap;
 uniform vec2      uLightScale;          // world to texture; 0 switches it off
+uniform sampler2D uFieldMap;            // r how good, g whether to show it
+uniform vec2      uFieldScale;
+uniform float     uFieldStrength;       // 0 no map
+uniform float     uFieldSafe;           // orange to blue instead of red to green
+uniform float     uGhost;               // 1 fades the town to look underneath
 uniform vec2      uWindowsLit;          // share of rooms with a light on: homes, work
 
 out vec4 FragColor;
@@ -195,10 +200,68 @@ vec3 surfaceTexture(int m, vec3 albedo, vec3 p, vec3 n, inout float roughness) {
         float lapShade = mix(1.0, 0.72 + 0.42 * lap, 1.0 - smoothstep(0.3, 0.9, w));
         return albedo * (0.76 + 0.48 * b.y) * lapShade * grime * (1.0 - 0.45 * b.x);
     }
-    if (m == 5) {                                   // asphalt
-        float patches = smoothstep(0.55, 0.62, fbm(p.xz * 0.9 + 40.0));
-        float grain = 0.84 + 0.32 * hash21(floor(p.xz * 70.0));
-        return albedo * mix(1.0, 0.8, patches) * grain * (0.85 + 0.3 * fbm(p.xz * 3.0));
+    if (m == 5 || m == 12) {                        // tarmac, and the paint on it
+        float w = fwidth(p.x) + fwidth(p.z);
+        float near = 1.0 - smoothstep(0.02, 0.10, w);
+        float grain = mix(1.0, 0.80 + 0.40 * hash21(floor(p.xz * 74.0)), near);
+        float age = fbm(p.xz * 0.23 + 31.0);         // some streets are older than others
+        vec3 road = albedo;
+        if (m == 12) road = vec3(0.050, 0.053, 0.058);
+        road *= grain * (0.80 + 0.42 * fbm(p.xz * 2.7));
+        // Bleached and polished where the wheels run, dark with oil between.
+        road = mix(road, road * 1.45 + 0.010, smoothstep(0.45, 0.75, age) * 0.6);
+        // Squares dug up for pipes and filled with newer tar.
+        vec2 cell = floor(p.xz / vec2(1.7, 1.3)), in_ = fract(p.xz / vec2(1.7, 1.3));
+        float dug = step(0.74, hash21(cell + 5.0));
+        vec2 lo = vec2(0.14 + 0.2 * hash21(cell), 0.16 + 0.2 * hash21(cell + 9.0)), hi = lo + vec2(0.22 + 0.25 * hash21(cell + 3.0), 0.18 + 0.2 * hash21(cell + 7.0));
+        vec2 q = in_ + (vnoise(p.xz * 14.0) - 0.5) * 0.025;
+        float inside = step(lo.x, q.x) * step(q.x, hi.x) * step(lo.y, q.y) * step(q.y, hi.y);
+        vec2 b = min(abs(q - lo), abs(q - hi));
+        float seam = inside * (1.0 - smoothstep(0.004, 0.020, min(b.x, b.y)));
+        road = mix(road, vec3(0.026, 0.027, 0.030) * grain, dug * inside * 0.75);
+        road = mix(road, vec3(0.010), dug * seam * 0.8);
+        // Cracks: the lines where two noises agree, only in old tarmac.
+        float c1 = abs(vnoise(p.xz * 3.1 + vnoise(p.xz * 9.0) * 0.8) - 0.5);
+        float c2 = abs(vnoise(p.xz * 6.7 + 13.0 + vnoise(p.xz * 17.0) * 0.6) - 0.5);
+        float crack = (1.0 - smoothstep(0.006, 0.020 + w, c1)) + 0.7 * (1.0 - smoothstep(0.005, 0.016 + w, c2)) * smoothstep(0.55, 0.7, age);
+        crack *= smoothstep(0.42, 0.62, age + 0.25 * vnoise(p.xz * 1.1)) * (1.0 - smoothstep(0.03, 0.12, w));
+        road = mix(road, vec3(0.009, 0.009, 0.010), clamp(crack, 0.0, 1.0) * 0.8);
+        // Oil and drips.
+        float oil = smoothstep(0.70, 0.80, vnoise(p.xz * 2.3 + 71.0)) * smoothstep(0.35, 0.6, vnoise(p.xz * 11.0));
+        road = mix(road, vec3(0.014, 0.014, 0.017), oil * 0.55);
+        roughness = mix(roughness, 0.45, oil * 0.6);
+        if (m == 5) return road;
+        // Paint, flaked and rubbed through to the tarmac.
+        float worn = fbm(p.xz * 9.0) * 0.6 + vnoise(p.xz * 41.0) * 0.4;
+        float left = smoothstep(0.30, 0.46, worn + 0.22 - smoothstep(0.4, 0.75, age) * 0.30) * (1.0 - clamp(crack, 0.0, 1.0));
+        return mix(road, albedo * (0.62 + 0.25 * fbm(p.xz * 5.0)), left * 0.92);
+    }
+    if (m == 11) {                                  // flagstones and kerbs
+        vec2 g = an.y > 0.75 ? p.xz : vec2(p.x + p.z, p.y * 0.0);
+        vec2 b = courses(g, an.y > 0.75 ? vec2(0.20, 0.13) : vec2(0.33, 9.0), 0.004, 0.5);
+        float dirt = fbm(p.xz * 1.9 + 3.0);
+        vec3 c = albedo * (0.60 + 0.34 * b.y) * (0.72 + 0.50 * dirt);
+        // Broken slabs, moss in the joints, gum and grime.
+        float broken = 1.0 - smoothstep(0.006, 0.022, abs(vnoise(p.xz * 5.3 + b.y * 9.0) - 0.5));
+        c *= 1.0 - 0.45 * broken * step(0.72, b.y);
+        vec3 joint = mix(vec3(0.060, 0.055, 0.045), vec3(0.045, 0.070, 0.022), smoothstep(0.45, 0.65, dirt));
+        c = mix(c, joint, b.x * 0.85);
+        c *= 1.0 - 0.35 * smoothstep(0.72, 0.80, vnoise(p.xz * 23.0)) * step(0.75, an.y);
+        if (an.y <= 0.75) c *= 0.72;                 // kerb faces catch the splash
+        return c;
+    }
+    if (m == 13) {                                  // concrete that has stood in the rain
+        float along = an.x > an.z ? p.z : p.x;
+        float streak = smoothstep(0.42, 0.78, fbm(vec2(along * 7.0, p.y * 0.8 + 3.0)));
+        float broad = fbm(uv * 1.3 + 8.0);
+        vec3 c = albedo * (0.60 + 0.40 * broad) * (0.92 + 0.16 * vnoise(uv * 55.0));
+        c = mix(c, vec3(0.045, 0.043, 0.036), streak * 0.55 * step(an.y, 0.75));      // black runs
+        c = mix(c, vec3(0.19, 0.095, 0.040), smoothstep(0.74, 0.84, fbm(vec2(along * 3.1 + 40.0, p.y * 0.5))) * 0.45 * step(an.y, 0.75));   // rust
+        c = mix(c, vec3(0.060, 0.080, 0.030), smoothstep(0.55, 0.75, fbm(uv * 2.6 + 21.0)) * 0.40);   // moss
+        float crack = 1.0 - smoothstep(0.005, 0.02 + fwidth(uv.x), abs(vnoise(uv * 2.4 + vnoise(uv * 8.0)) - 0.5));
+        c *= 1.0 - 0.5 * crack * smoothstep(0.5, 0.65, broad);
+        float shutter = 1.0 - smoothstep(0.004, 0.012 + fwidth(along), abs(fract(along) - 0.5) - 0.488);
+        return c * (1.0 - 0.0 * shutter);
     }
     if (m == 6) {                                   // turf, soil, sand, snow
         float w     = fwidth(p.x) + fwidth(p.z);
@@ -423,6 +486,23 @@ void main() {
     } else {
         // Painted lamps are bulbs, not beacons, until it gets dark.
         lit = mix(lit, albedo * mix(0.9, 1.9, dark), 1.0 - vColor.a);
+    }
+
+    if (uFieldStrength > 0.0) {
+        // A map laid over the town: the town goes grey, the ground takes colour.
+        vec2 f = texture(uFieldMap, vWorldPos.xz * uFieldScale).rg;
+        vec3 bad = mix(vec3(0.62, 0.05, 0.04), vec3(0.80, 0.26, 0.01), uFieldSafe);
+        vec3 mid = mix(vec3(0.78, 0.50, 0.04), vec3(0.62, 0.60, 0.55), uFieldSafe);
+        vec3 fine = mix(vec3(0.05, 0.42, 0.10), vec3(0.02, 0.17, 0.62), uFieldSafe);
+        vec3 ramp = f.r < 0.5 ? mix(bad, mid, f.r * 2.0) : mix(mid, fine, f.r * 2.0 - 1.0);
+        float grey = dot(lit, vec3(0.3, 0.55, 0.15));
+        float flatness = n.y > 0.75 && (material == 6 || material == 5 || material == 11 || material == 12) ? 1.0 : 0.42;
+        lit = mix(lit, vec3(grey) * 0.85 + 0.03, uFieldStrength);
+        lit = mix(lit, ramp * (0.35 + grey * 1.1), uFieldStrength * f.g * flatness);
+    }
+    if (uGhost > 0.0) {
+        float grey = dot(lit, vec3(0.3, 0.55, 0.15));
+        lit = mix(lit, vec3(0.020, 0.028, 0.040) + vec3(grey) * vec3(0.10, 0.12, 0.15), uGhost);
     }
 
     // Distance fades to the sky behind it. Done before the tone curve so the

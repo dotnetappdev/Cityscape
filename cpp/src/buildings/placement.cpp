@@ -60,6 +60,23 @@ void PlacementController::applyRoadDrag(WorldGrid& grid, RoadNetwork& roads,
                                         BuildingRegistry& registry, CityState& city) {
     if (!tool_ || !tool_->isRoadTool) return;
 
+    if (tool_->id == "rail_track") {
+        std::vector<Coord> run;
+        for (const Coord& c : dragTiles_) {
+            if (int64_t(tool_->cost) > city.funds) break;
+            const bool had = roads.rails().has(c);
+            if (!had && !roads.rails().place(grid, roads, c)) continue;
+            if (!had) { city.funds -= tool_->cost; city.xp += tool_->xpReward; }
+            run.push_back(c);
+        }
+        roads.rails().grade(grid, roads, run);
+        roads.markAllDirty();
+        roads.refresh(grid);
+        registry.reseat(grid);
+        registry.refresh(grid);
+        return;
+    }
+
     const RoadClass rc = RoadNetwork::classForTool(tool_->id);
     if (rc == RoadClass::None) return;
 
@@ -160,7 +177,7 @@ void PlacementController::update(const InputState& input, const Camera& camera,
                 for (const Coord& c : dragTiles_) {
                     if (!grid.inBounds(c)) continue;
                     Tile& t = grid.at(c);
-                    if (t.isWater() || t.hasRoad() || t.isOccupied()) continue;
+                    if (t.isWater() || t.hasRoad() || t.isOccupied() || (t.flags & TF_Rail)) continue;
                     if (int64_t(tool_->cost) > city.funds) break;
                     if (t.zone == zone) continue;
                     t.zone = zone;
@@ -325,7 +342,8 @@ bool PlacementController::bulldoze(WorldGrid& grid, RoadNetwork& roads,
     bool did = false;
 
     if (registry.demolish(grid, c)) { registry.refresh(grid); did = true; }
-    if (roads.remove(grid, c))      { roads.refresh(grid);    did = true; }
+    if (roads.remove(grid, c))      { roads.rails().markAllDirty(); roads.refresh(grid); did = true; }
+    if (roads.rails().remove(grid, c)) { roads.refresh(grid); did = true; }
 
     // Clearing a tile clears what it was set aside for too, so a bulldozed
     // area can be zoned for something else straight away.

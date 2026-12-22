@@ -258,7 +258,10 @@ void CitySimulation::updatePopulation(BuildingRegistry& buildings, CityState& ci
         int wantedStaff = 0;
         for (const BuildingInstance& b : buildings.buildings())
             if (b.def && b.def->jobs > 0 && b.isComplete() && essential(b) == (pass == 0)) wantedStaff += b.staffedJobs;
-        const float share = wantedStaff > left ? float(left) / float(wantedStaff) : 1.0f;
+        // Services come first, but never take more than half the town: somebody
+        // has to mind the shops.
+        const int offered = pass == 0 ? std::min(left, workforce / 2) : left;
+        const float share = wantedStaff > offered ? float(offered) / float(wantedStaff) : 1.0f;
         float owed = 0.0f;
         int taken = 0;
         for (BuildingInstance& b : buildings.mutableBuildings()) {
@@ -367,10 +370,22 @@ void CitySimulation::updateEconomy(const BuildingRegistry& buildings, CityState&
     // people employed should run a modest surplus at the usual tax rate.
     const float prosperity = 0.7f + city.happiness * 0.7f;
     auto rate = [](int tax) { return float(tax) / float(Budget::kNeutralTax); };
-    book.inResidential = int(float(city.population) * 1.5f * prosperity * rate(book.taxResidential));
+    book.inResidential = int(float(city.population) * 1.0f * prosperity * rate(book.taxResidential));
     book.inCommercial  = int(commercialStaff * 1.2f * prosperity * rate(book.taxCommercial));
     book.inIndustrial  = int(industrialStaff * 1.8f * prosperity * rate(book.taxIndustrial));
     book.inSales       = int(float(city.shoppingDone) * float(book.taxCommercial) / 100.0f);
+    // Gate money and fares: the big venues, the railway and the airport earn
+    // some of their keep, as far as they are staffed.
+    int stations = 0; bool runway = false; float gate = 0.0f, flights = 0.0f;
+    for (const BuildingInstance& b : buildings.buildings()) {
+        if (!b.def || !b.isComplete()) continue;
+        if (b.def->archetype == BuildingArchetype::Stadium) gate += float(b.staffedJobs) * 1.7f;
+        stations += b.def->id == "train_station";
+        runway |= b.def->id == "runway";
+        if (b.def->id == "airport_terminal") flights += float(b.staffedJobs) * 2.4f;
+    }
+    if (stations >= 2) gate += float(stations) * std::min(34.0f, 8.0f + float(city.population) * 0.03f);
+    book.inSales += int(gate + (runway ? flights : 0.0f));
 
     int upkeep = 0;
     for (int d = 0; d < int(Department::Count); ++d) {

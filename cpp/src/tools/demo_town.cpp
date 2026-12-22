@@ -210,7 +210,7 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
         // town, so there are more of them than there are sources.
         const int wanted = def->id == "power_substation" ? 6
                          : def->sewageCapacity > 0.01f   ? 5
-                         : def->waterProduced  > 0.01f   ? 6 : 2;
+                         : def->waterProduced  > 0.01f   ? 8 : 3;
         for (int n = 0; n < wanted; ++n)
             // Each one tries its own sector first, so they spread round the
             // town instead of all serving the same corner of it.
@@ -223,6 +223,87 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
                              -1, true))
                     break;
             }
+    }
+
+    // A railway along one side of town, where it is all dry land and only ever
+    // meets a street square on, with a station either end.
+    {
+        int best = 1 << 30, at = 0; bool alongX = true;
+        const int reach = radius + 14;
+        for (int pass = 0; pass < 2; ++pass)
+            for (int k = -radius - 3; k <= radius + 3; ++k) {
+                if (std::abs(k) < radius / 3) continue;
+                int score = std::abs(std::abs(k) - radius * 2 / 3);
+                for (int i = -reach; i <= reach && score < best; ++i) {
+                    const Coord c = pass == 0 ? Coord{centre.x + i, centre.z + k} : Coord{centre.x + k, centre.z + i};
+                    if (!grid.inBounds(c)) { score += 40; continue; }
+                    if (roads.rails().refuses(grid, roads, c)) score += 1000;
+                    else if (roads.hasRoad(c) && (roads.maskAt(c) == 0x3) == (pass == 0)) score += 1000;    // running along the street
+                    if (grid.at(c).isWater()) score += 12;
+                }
+                if (score < best) { best = score; at = k; alongX = pass == 0; }
+            }
+        if (best < 1000) {
+            std::vector<Coord> run;
+            for (int i = -reach; i <= reach; ++i) {
+                const Coord c = alongX ? Coord{centre.x + i, centre.z + at} : Coord{centre.x + at, centre.z + i};
+                if (roads.rails().place(grid, roads, c)) run.push_back(c);
+            }
+            roads.rails().grade(grid, roads, run);
+            const BuildingDef* station = buildingdb::get("train_station");
+            for (int half : {-1, 1}) {
+                bool done = false;
+                for (int i = 4; i <= radius && !done; ++i)
+                    for (int side : {0, 1}) {
+                        const int along = half * i;
+                        // Its back to the track, whichever side it stands on.
+                        Coord o; int turn;
+                        if (alongX) { o = {centre.x + along, side ? centre.z + at + 1 : centre.z + at - station->sizeZ}; turn = side ? 0 : 2; }
+                        else        { o = {side ? centre.x + at + 1 : centre.x + at - station->sizeZ, centre.z + along}; turn = side ? 1 : 3; }
+                        if (registry.validate(*station, o, turn) != PlacementResult::Ok) continue;
+                        if (registry.place(grid, *station, o, turn, rng.range(0, 1 << 20)) >= 0) { ++report.buildings; done = true; break; }
+                    }
+            }
+        }
+    }
+    // Somewhere to play, and the big things that need the room, before the
+    // houses take it all.
+    for (const char* id : {"race_track", "american_football", "baseball_park", "university", "hospital", "school_high",
+                           "swimming_pool", "tennis_courts", "basketball_court", "helipad", "sports_field"}) {
+        const BuildingDef* def = buildingdb::get(id);
+        if (!def) continue;
+        for (int attempt = 0; attempt < 2600; ++attempt) {
+            const float a = rng.range(0.0f, kTwoPi), d = rng.range(float(radius) * (def->sizeX > 3 ? 0.62f : 0.35f), float(radius) + 12.0f);
+            const Coord origin{centre.x + int(std::cos(a) * d) - def->sizeX / 2, centre.z + int(std::sin(a) * d) - def->sizeZ / 2};
+            if (tryPlace(grid, registry, *def, origin, rng, report.buildings, report.rejected)) break;
+        }
+    }
+
+    // The airfield goes on the nearest long flat stretch outside town, and the
+    // terminal is only worth having if there is one.
+    if (const BuildingDef* strip = buildingdb::get("runway")) {
+        Coord best = Coord::invalid(); int turn = 0; float nearest = 1.0e9f;
+        for (int z = 2; z < grid.depth() - 14; ++z)
+            for (int x = 2; x < grid.width() - 14; ++x)
+                for (int r = 0; r < 2; ++r) {
+                    const float dx = float(x + (r ? 1 : 6) - centre.x), dz = float(z + (r ? 6 : 1) - centre.z), d = std::sqrt(dx * dx + dz * dz);
+                    if (d < float(radius) + 5.0f || d >= nearest || d > 85.0f) continue;
+                    if (registry.validate(*strip, {x, z}, r) != PlacementResult::Ok) continue;
+                    nearest = d; best = {x, z}; turn = r;
+                }
+        if (best.valid() && registry.place(grid, *strip, best, turn, 1) >= 0) {
+            ++report.buildings;
+            const BuildingDef* hall = buildingdb::get("airport_terminal");
+            Coord spot = Coord::invalid(); int face = 0; float close = 1.0e9f;
+            for (int z = centre.z - radius - 8; z < centre.z + radius + 8; ++z)
+                for (int x = centre.x - radius - 8; x < centre.x + radius + 8; ++x)
+                    for (int r = 0; r < 4; ++r) {
+                        const float d = std::hypot(float(x - best.x), float(z - best.z));
+                        if (d >= close || registry.validate(*hall, {x, z}, r) != PlacementResult::Ok || !frontsRoad(grid, *hall, {x, z}, r)) continue;
+                        close = d; spot = {x, z}; face = r;
+                    }
+            if (spot.valid() && registry.place(grid, *hall, spot, face, 2) >= 0) ++report.buildings;
+        }
     }
 
     // Landmarks first, so they get the best plots near the centre.

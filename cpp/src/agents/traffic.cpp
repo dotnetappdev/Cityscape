@@ -197,7 +197,8 @@ float Traffic::room(const RoadNetwork& roads, size_t self) const {
         const float line = float(k) - 0.5f - 0.05f;           // where to stop short of this tile
         const bool before = front <= line + 0.12f;
 
-        if (junction && k > first && before) {
+        if (k > first && before && roads.isCrossingShut(c)) { clear = std::min(clear, line - front); break; }
+        if ((junction || roads.rails().has(c)) && k > first && before) {
             bool hold = false, patient = true;
             if (roads.isSignalised(c)) {
                 const Light l = lightAt(c, std::fabs(in.z) > 0.5f, clock_);

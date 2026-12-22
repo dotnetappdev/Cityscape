@@ -449,7 +449,7 @@ void Hud::drawBudget(Frame& f) {
         entry("Tax on homes", b.inResidential, false);
         entry("Tax on business", b.inCommercial, false);
         entry("Tax on industry", b.inIndustrial, false);
-        entry("Sales tax from shoppers", b.inSales, false);
+        entry("Shoppers, tickets and fares", b.inSales, false);
         cy += 5; f.text(rx, cy, 15, t.accent, "Money out, each hour"); cy += step;
         entry("Transport", b.out[0], true);
         entry("Police and fire", b.out[1], true);
@@ -567,6 +567,50 @@ void Hud::drawMenu(Frame& f) {
     if (row("Settings"))         window_ = Window::Settings;
     if (row("Main menu"))        f.out.mainMenu = true;
     if (row("Quit the game"))    f.out.quit = true;
+}
+
+// Which layer of the city to look at, with a key to what the colours mean.
+void Hud::drawLayers(Frame& f) {
+    const Theme& t = f.t;
+    const float bx = 14, bw = 104, by = f.barTop - 46;
+    if (f.button(bx, by, bw, 34, layersOpen_ ? "Layers  X" : "Layers  V", layer_ != CityLayer::Normal, true, 14)) toggleLayers();
+    if (!layersOpen_) return;
+    const float w = 236, rows = float(int(CityLayer::Count));
+    const float row = std::min(31.0f, (by - 130.0f) / rows), h = rows * row + 104, x = 14, y = std::max(6.0f, by - h - 8);
+    f.surface(x, y, w, h, 12);
+    for (int i = 0; i < int(CityLayer::Count); ++i) {
+        const CityLayer l = CityLayer(i);
+        const float ry = y + 8 + float(i) * row;
+        bool hot = false;
+        if (f.control(x + 8, ry, w - 16, row - 3, 6, true, hot)) layer_ = l;
+        if (layer_ == l) f.box(x + 8, ry, w - 16, row - 3, 6, t.accent); else if (hot) f.box(x + 8, ry, w - 16, row - 3, 6, t.edge);
+        static const char* chips[] = {"9AA3AD", "3FA9F5", "6FBF4A", "FFD23F", "4F7FD4", "E0562A", "D43A6B", "6A5BB8", "4F9A35", "C98A12", "7A6A58", "5F6B78"};
+        f.box(x + 16, ry + row * 0.5f - 7.5f, 12, 12, 6, palette::hex(chips[i]));
+        f.text(x + 38, ry + row * 0.5f - 1.5f, 14, layer_ == l ? t.onAccent : t.ink, CityLayers::name(l));
+    }
+    const float ky = y + 14 + rows * row;
+    f.line(x + 14, ky, x + w - 14, ky, 1, t.edge);
+    if (layer_ == CityLayer::Normal) { f.text(x + 16, ky + 22, 12.5f, t.dim, "Pick one to see under the"); f.text(x + 16, ky + 39, 12.5f, t.dim, "streets or map the city."); return; }
+    const auto lines = f.ui.wrap(CityLayers::about(layer_), 12.5f * f.S, (w - 32) * f.S);
+    for (size_t i = 0; i < std::min<size_t>(2, lines.size()); ++i) f.text(x + 16, ky + 18 + float(i) * 16, 12.5f, t.dim, lines[i]);
+    if (CityLayers::isMap(layer_)) {
+        const bool safe = settings_.colourSafe;
+        for (int i = 0; i < 24; ++i) {
+            const float k = float(i) / 23.0f;
+            const Color bad = palette::hex(safe ? "E88A1E" : "D23B35"), mid = palette::hex(safe ? "CFCCC4" : "E5BE3A"), fine = palette::hex(safe ? "2F72D6" : "3FAE55");
+            f.box(x + 50 + float(i) * 5.4f, ky + 56, 5.6f, 11, 0, k < 0.5f ? lerp(bad, mid, k * 2) : lerp(mid, fine, k * 2 - 1));
+        }
+        const bool backwards = layer_ == CityLayer::Pollution || layer_ == CityLayer::Traffic;
+        f.text(x + 16, ky + 62, 12, t.ink, backwards ? "Bad" : "Poor");
+        f.text(x + w - 16, ky + 62, 12, t.ink, backwards ? "Clear" : "Good", TextAlign::Right);
+    } else {
+        const CityState& c = f.city;
+        const float have = layer_ == CityLayer::Water ? c.waterSupplied : layer_ == CityLayer::Sewage ? c.sewageCapacity : c.powerSupplied;
+        const float want = layer_ == CityLayer::Water ? c.waterDemanded : layer_ == CityLayer::Sewage ? c.sewageProduced : c.powerDemanded;
+        const float reach = layer_ == CityLayer::Water ? c.waterServed : layer_ == CityLayer::Sewage ? c.sewageServed : c.powerServed;
+        f.text(x + 16, ky + 56, 13, want > have ? t.bad : t.good, (layer_ == CityLayer::Sewage ? "Can treat " : "Makes ") + number(int(have)) + ", needs " + number(int(want)));
+        f.text(x + 16, ky + 74, 13, reach < 0.95f ? t.bad : t.good, "Reaches " + percent(reach) + " of buildings");
+    }
 }
 
 // What to do first, ticked off as it is done. It goes away by itself.
@@ -773,6 +817,7 @@ HudActions Hud::draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
     drawToolbox(f);
     if (window_ == Window::Menu) drawMenu(f);
     drawGuide(f);
+    drawLayers(f);
     if (!note_.empty() && now_ < noteUntil_) {
         const float w = f.width(note_, 16) + 36;
         f.surface((f.W() - w) * 0.5f, 14, w, 38, 10);

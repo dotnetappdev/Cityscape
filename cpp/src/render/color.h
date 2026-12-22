@@ -187,10 +187,12 @@ inline constexpr Color MetalSteel   = hex("A7ADB5");
 inline constexpr Color MetalRust    = hex("8A5A3C");
 
 // ---- agents ----
+// Roughly what is parked outside: white, black, greys and silver first.
 inline constexpr Color CarBodies[] = {
-    hex("C23B3B"), hex("2F6FB5"), hex("E0E0E0"), hex("2E2E33"),
-    hex("6FA83F"), hex("E8B23A"), hex("7A4FA8"), hex("3FA89B"),
-    hex("B5B8BE"), hex("8C3F5A")
+    hex("E4E5E3"), hex("23262A"), hex("7B8086"), hex("B4B8BB"),
+    hex("4A5058"), hex("274B7E"), hex("8F2A28"), hex("DADCDA"),
+    hex("35516B"), hex("1D1F22"), hex("6E2F3A"), hex("3C5A48"),
+    hex("A39A88"), hex("4F7FA8"), hex("B5523A")
 };
 inline constexpr Color ClothingTops[] = {
     hex("C2452F"), hex("2F5FA8"), hex("4F8C3F"), hex("D9A23A"),

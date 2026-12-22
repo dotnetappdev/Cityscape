@@ -11,6 +11,7 @@
 #include "buildings/building_registry.h"
 #include "sim/city_simulation.h"
 #include "sim/city_state.h"
+#include "render/city_layers.h"
 #include "ui/thumbnails.h"
 #include "ui/ui_renderer.h"
 
@@ -69,8 +70,11 @@ public:
     static constexpr float kClockSpeeds[4] = {0.0f, 1.0f, 3.0f, 10.0f};
     // A line shown for a few seconds, such as "City saved". `now` is in seconds.
     void notify(const std::string& s, double now) { note_ = s; noteUntil_ = now + 3.5; }
+    CityLayer layer() const { return layer_; }
+    void setLayer(CityLayer l) { layer_ = l; layersOpen_ = l != CityLayer::Normal; }
+    void toggleLayers() { layersOpen_ = !layersOpen_; if (!layersOpen_) layer_ = CityLayer::Normal; }
     void setClock(double now) { now_ = now; }
-    void reset() { category_ = BuildCategory::Count; window_ = Window::None; inspected_ = -1; dismissedBefore_ = -1.0; guideHidden_ = false; pins_.clear(); status_.clear(); }
+    void reset() { category_ = BuildCategory::Count; window_ = Window::None; inspected_ = -1; dismissedBefore_ = -1.0; guideHidden_ = false; layer_ = CityLayer::Normal; layersOpen_ = false; pins_.clear(); status_.clear(); }
     // Someone in the street, and what they have to say.
     struct Citizen { std::string name, job, says; int32_t home = -1; float stars = 0.0f; Topic worst = Topic::Power; };
     void meet(Citizen c) { citizen_ = std::move(c); window_ = Window::Person; }
@@ -97,6 +101,9 @@ private:
     void drawPerson(Frame& f);
     void drawMenu(Frame& f);
     void drawGuide(Frame& f);
+    void drawLayers(Frame& f);
+    CityLayer layer_ = CityLayer::Normal;
+    bool layersOpen_ = false;
     bool guideHidden_ = false;
     std::string note_;
     double noteUntil_ = 0.0;

@@ -42,6 +42,7 @@ enum TileFlags : uint16_t {
     TF_Irrigated = 1u << 9,
     TF_Bridge    = 1u << 10,
     TF_Runway    = 1u << 11,
+    TF_Rail      = 1u << 12,
 };
 
 struct Coord {
@@ -77,7 +78,7 @@ struct Tile {
     bool hasRoad()    const { return (flags & TF_Road) != 0; }
     bool isOccupied() const { return (flags & TF_Occupied) != 0; }
     bool isBuildable() const {
-        return (flags & (TF_Water | TF_Blocked | TF_Occupied)) == 0;
+        return (flags & (TF_Water | TF_Blocked | TF_Occupied | TF_Rail)) == 0;
     }
 };
 

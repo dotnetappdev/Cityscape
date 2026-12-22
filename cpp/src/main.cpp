@@ -19,15 +19,18 @@
 #include "ui/ui_renderer.h"
 #include "ui/hud.h"
 #include "ui/main_menu.h"
+#include "agents/movers.h"
 #include "save/save_game.h"
 #include "sim/city_state.h"
 #include "sim/city_simulation.h"
 #include "farming/crop_def.h"
 #include "math/rng.h"
 #include "buildings/placement.h"
+#include "mesh/building_mesh.h"
 #include "tools/starter.h"
 #include "render/daylight.h"
 #include "render/light_map.h"
+#include "render/city_layers.h"
 #include "render/particles.h"
 #include "render/scene_copy.h"
 #include "buildings/building_database.h"
@@ -109,6 +112,8 @@ void applyLighting(const Shader& shader, const Lighting& light, const Camera& ca
     shader.set("uOvercast",       light.overcast);
     shader.set("uTrueSun",        light.sky.sun);
     shader.set("uMoon",           light.sky.light);
+    shader.set("uFieldStrength", 0.0f);
+    shader.set("uGhost", 0.0f);
     LightMap::applyNone(shader);           // set by the grid's own map where wanted
     shader.set("uTopTexel",       0.0f);   // set by applySkyOcclusion where wanted
 }
@@ -136,6 +141,7 @@ int main(int argc, char** argv) {
     bool demoTown = false;
     bool showMenu = argc <= 1;      // the title screen, unless told what to do
     std::string forcedMenu, saveTest, loadPath;
+    int forcedLayer = 0;
     bool scratchTest = false, startNew = false;
     float settleSeconds = 0.0f;      // let the streets run this long before the first frame
     float forcedHour = -1.0f;        // show the city at this time of day
@@ -176,6 +182,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--save-folder") && i + 1 < argc) savegame::setFolder(argv[++i]);
         else if (!std::strcmp(a, "--save-test") && i + 1 < argc) saveTest = argv[++i];
         else if (!std::strcmp(a, "--starter")) scratchTest = startNew = true;
+        else if (!std::strcmp(a, "--layer") && i + 1 < argc) forcedLayer = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--settle") && i + 1 < argc) settleSeconds = float(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--time") && i + 1 < argc) forcedHour = float(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--incident") && i + 1 < argc) {
@@ -248,6 +255,7 @@ int main(int argc, char** argv) {
     LightMap gridLight;
     Particles particles;
     SceneCopy sceneCopy;
+    CityLayers cityLayers;
     if (!groundShader.build("vertex-color-lit", shaders::kVertexColorLitVS,
                             shaders::kVertexColorLitFS, error) ||
         !depthShader.build("shadow-depth", shaders::kShadowDepthVS,
@@ -334,6 +342,8 @@ int main(int argc, char** argv) {
     }
 
     AgentManager agents;
+    Movers movers;
+    movers.initialise(terrainSettings.seed ^ 0x3F1D);
     agents.initialise(*grid, roads, terrainSettings.seed ^ 0x4A9E);
     agents.setShops(registry);
     if (demoTown) {
@@ -635,15 +645,18 @@ int main(int argc, char** argv) {
         agents.setShops(registry);
         agents.follow(*grid, roads, trafficPlan());
         agents.setHomes(registry);
+        movers.follow(*grid, roads, registry);
         float slide = 0.0f; int overlaps = 0, stuck = 0, frames = 0;
         for (float t = 0.0f; t < settleSeconds; t += 0.05f) {
             sim.update(*grid, roads, registry, city, 0.05f, 1.0f);
+            movers.update(*grid, roads, registry, sim.emergencies(), 0.05f);
             agents.update(*grid, roads, 0.05f);
             if (int(t) != int(t + 0.05f)) agents.traffic().report(roads);
             slide = std::max(slide, agents.traffic().worstSlide());
             overlaps += agents.traffic().overlapping(); stuck += agents.traffic().standing(); ++frames;
         }
         registry.refresh(*grid);
+        std::printf("transport: %d trains, %d stations, %d runways, %d helicopters\n", movers.trains().count(), movers.trains().stations(), movers.runways(), movers.helicopters());
         std::printf("traffic  : %d vehicles, worst slide %.0f degrees, %.2f overlaps and %.1f stuck at a time\n",
                     agents.vehicleCount(), double(slide), double(overlaps) / std::max(1, frames), double(stuck) / std::max(1, frames));
     }
@@ -667,6 +680,8 @@ int main(int argc, char** argv) {
         terrainView.build(*grid);
         agents.initialise(*grid, roads, grid->seed() ^ 0x4A9E);
         agents.follow(*grid, roads, trafficPlan());
+        movers.initialise(grid->seed() ^ 0x3F1D);
+        movers.follow(*grid, roads, registry);
         placement.setTool(nullptr);
         hud.reset();
         shopsAt = -1.0; lightsAt = -1.0e9;
@@ -734,6 +749,7 @@ int main(int argc, char** argv) {
     double previous = platform->now();
     float gameSpeed = 1.0f;
 
+    hud.setLayer(CityLayer(std::clamp(forcedLayer, 0, int(CityLayer::Count) - 1)));
     while (platform->pumpEvents(input)) {
         const double current = platform->now();
         const float dt = float(current - previous);
@@ -804,7 +820,12 @@ int main(int argc, char** argv) {
             camera.setFocus(at);
             for (int i = 0; i < 40; ++i) {
                 const Vec3 eye = camera.eye();
-                if (eye.y > grid->sampleHeight(eye.x, eye.z) + 0.6f) break;
+                float floor = grid->sampleHeight(eye.x, eye.z) + 0.6f;
+                // Nor inside a building, nor scraping one.
+                for (int k = 0; k < 9; ++k)
+                    if (const BuildingInstance* b = registry.at({int(std::floor(eye.x + float(k % 3 - 1) * 0.6f)), int(std::floor(eye.z + float(k / 3 - 1) * 0.6f))}))
+                        floor = std::max(floor, b->worldCentre.y + buildingmesh::estimateHeight(*b->def) + 0.9f);
+                if (eye.y > floor || camera.pitch() >= 80.0f) break;
                 camera.setPitch(camera.pitch() + 1.0f);
             }
         }
@@ -820,13 +841,16 @@ int main(int argc, char** argv) {
                 agents.setShops(registry);
                 agents.follow(*grid, roads, trafficPlan());
                 agents.setHomes(registry);
+                movers.follow(*grid, roads, registry);
             }
             // Long steps are taken in short ones, or fast forward has cars
             // jumping through each other.
             const float span = std::min(dt, 0.1f) * std::min(gameSpeed, 3.0f);
             const int pieces = std::max(1, int(std::ceil(span / 0.05f)));
-            for (int i = 0; i < pieces && span > 0.0f; ++i) agents.update(*grid, roads, span / float(pieces));
-            if (span <= 0.0f) agents.update(*grid, roads, 0.0f);
+            for (int i = 0; i < pieces; ++i) {
+                movers.update(*grid, roads, registry, sim.emergencies(), span / float(pieces));
+                agents.update(*grid, roads, span / float(pieces));
+            }
             static float sinceReport = 0.0f;
             if ((sinceReport += span) > 1.0f) { sinceReport = 0.0f; agents.traffic().report(roads); }
         }
@@ -866,6 +890,26 @@ int main(int argc, char** argv) {
         lit.exposure    = lerpf(1.25f, light.exposure, now.day) + 0.45f * now.glow * now.day;
         lit.fogDensity  = light.fogDensity * 0.22f + weather.fogBoost() * 0.5f;
 
+        // What is being looked at: the town, a map of it, or what is under it.
+        const CityLayer layer = inMenu ? CityLayer::Normal : hud.layer();
+        {
+            static CityLayer shown = CityLayer::Normal;
+            static double builtAt = -1.0e9;
+            if (layer != CityLayer::Normal && (layer != shown || current - builtAt > 0.7 || builtAt > current)) {
+                if (CityLayers::isMap(layer)) cityLayers.buildMap(layer, *grid, roads, sim.fields());
+                else cityLayers.buildPipes(layer, *grid, roads, registry, sim.utilities());
+                builtAt = current;
+            }
+            shown = layer;
+        }
+        if (layer != CityLayer::Normal) {
+            // A map is read in daylight, whatever the hour.
+            lit.sky = Daylight{}; lit.sky.sun = lit.sky.light = Vec3{0.4f, 0.8f, 0.45f}.normalised();
+            lit.sunDirection = lit.sky.light;
+            lit.sunColor = light.sunColor * 0.8f; lit.skyColor = light.skyColor; lit.groundColor = light.groundColor;
+            lit.exposure = light.exposure; lit.overcast = 0.6f;
+        }
+
         // The grid's own light is redrawn a couple of times a second at most.
         {
             if (current - lightsAt > 0.5) {
@@ -880,7 +924,7 @@ int main(int argc, char** argv) {
             if (layers & 0x01) terrainView.drawGround();
             if (layers & 0x02) roads.draw();
             if (layers & 0x04) { registry.draw(); sim.farms().draw(); }
-            if (layers & 0x20) agents.draw();
+            if (layers & 0x20) { agents.draw(); movers.draw(); }
             if (layers & 0x08) terrainView.drawScenery();
         };
 
@@ -934,6 +978,8 @@ int main(int argc, char** argv) {
             applyShadows(groundShader, shadows, 1.0f * weather.sunFactor());
             applySkyOcclusion(groundShader, topDown);
             gridLight.apply(groundShader, now.homes, now.work);
+            if (CityLayers::isMap(layer)) cityLayers.applyMap(groundShader, 1.0f, hud.settings().colourSafe, *grid);
+            if (CityLayers::underground(layer)) groundShader.set("uGhost", 0.86f);
             drawSolidWorld();
         };
         const bool water = (layers & 0x10) && terrainView.hasWater();
@@ -976,8 +1022,17 @@ int main(int argc, char** argv) {
             gl::Disable(gl::BLEND);
         }
 
+        // The network, drawn over the darkened town as if the ground were glass.
+        if (CityLayers::underground(layer)) {
+            gl::Clear(gl::DEPTH_BUFFER_BIT);
+            groundShader.bind();
+            applyLighting(groundShader, lit, camera);
+            applyShadows(groundShader, shadows, 0.0f);
+            cityLayers.drawPipes();
+        }
+
         // --- rain and snow ---
-        if (layers & 0x10) {
+        if ((layers & 0x10) && layer == CityLayer::Normal) {
             precipitation.update(camera, sky, float(std::min(dt, 0.1f)));
             if (precipitation.active()) {
                 gl::Enable(gl::BLEND);
@@ -1033,6 +1088,7 @@ int main(int argc, char** argv) {
                                     b.worldCentre + Vec3{0.0f, float(std::max(1, b.def->floors)) * 0.8f, 0.0f}, r.station);
                 }
             }
+            movers.lights(particles, 1.0f - lit.sky.day);
             if (!particles.empty()) {
                 gl::Enable(gl::BLEND);
                 gl::BlendFunc(gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
@@ -1049,6 +1105,7 @@ int main(int argc, char** argv) {
 
         // --- build tools ---
         if (!inMenu) {
+            if (input.pressed(Key::V) && !input.ctrl()) hud.toggleLayers();
             const Key categoryKeys[] = {Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5,
                                         Key::Num6, Key::Num7, Key::Num8, Key::Num9, Key::Num0,
                                         Key::Minus, Key::Equals, Key::B};
