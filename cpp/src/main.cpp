@@ -111,6 +111,7 @@ void applySkyOcclusion(const Shader& shader, const ShadowMap& top) {
     shader.set("uTopDepthRange", top.depthRange());
 }
 
+inline float flat2(const Vec3& v) { return std::hypot(v.x, v.z); }
 float gRoadAge = 4.0f, gSpace = 0.0f;
 void applyLighting(const Shader& shader, const Lighting& light, const Camera& camera) {
     shader.set("uSunDirection", light.sunDirection.normalised());
@@ -1376,6 +1377,17 @@ int main(int argc, char** argv) {
             particles.begin(camera, t);
             const Vec3 look = camera.focus();
             if (elsewhere) away.effects(particles); else {
+            // Fires in the early ages: a flicker, a glow and a thread of smoke.
+            if (city.ages.age < 2) for (const BuildingInstance& b : registry.buildings()) {
+                if (!b.def || !b.isComplete() || flat2(b.worldCentre - look) > 34.0f) continue;
+                const std::string& id = b.def->id; Vec3 at; float size = 1.0f;
+                if (id == "big_fire") { at = {0, 0.2f, 0}; size = 2.0f; } else if (id == "grow_stone_hut") at = {0.5f, 0.12f, 0.68f}; else if (id == "grow_stone_longhouse") at = {-0.8f, 0.12f, 0.67f}; else if (id == "grow_med_smithy") { at = {0.42f, 0.32f, -0.45f}; size = 0.8f; } else if (id == "painted_cave") at = {0.75f, 0.12f, 0.55f}; else if (id == "grow_stone_flint") at = {-0.35f, 0.12f, 0.5f}; else continue;
+                const float a = float(b.rotation) * 90.0f * kDeg2Rad, dark = 1.0f - lit.sky.day, t = float(current) * 5.0f + float(b.id); const Vec3 p = b.worldCentre + Vec3{at.x * std::cos(a) + at.z * std::sin(a), at.y, -at.x * std::sin(a) + at.z * std::cos(a)};
+                const float flick = 0.85f + 0.15f * std::sin(t) * std::sin(t * 1.7f);
+                particles.sprite(p + Vec3{0, 0.04f * size, 0}, 0.34f * size * flick, Color{1.0f, 0.62f, 0.20f, 0.55f + 0.3f * dark}, 1.0f, -1.0f);
+                if (dark > 0.1f) particles.sprite(p + Vec3{0, 0.1f, 0}, 2.6f * size * flick, Color{1.0f, 0.46f, 0.14f, 0.30f * dark}, 1.0f, -1.0f);
+                for (int k = 0; k < 4; ++k) { const float u = std::fmod(float(current) * 0.16f + float(k) * 0.25f + float(b.id) * 0.13f, 1.0f); particles.sprite(p + Vec3{u * 0.5f, 0.2f + u * 1.9f * size, u * 0.2f}, (0.12f + u * 0.5f) * size, Color{0.45f, 0.43f, 0.41f, 0.20f * (1.0f - u)}, 0.0f, float(k)); }
+            }
             for (const BuildingInstance& b : registry.buildings()) {
                 if (!b.def || !b.isComplete()) continue;
                 const float a = float(b.rotation) * 90.0f * kDeg2Rad;

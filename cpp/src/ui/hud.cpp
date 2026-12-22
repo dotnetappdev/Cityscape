@@ -702,7 +702,7 @@ void Hud::drawLayers(Frame& f) {
     const Theme& t = f.t;
     const float bx = 14, bw = 104, by = f.barTop - 46;
     if (f.button(bx, by, bw, 34, layersOpen_ ? "Layers  X" : "Layers  V", layer_ != CityLayer::Normal, true, 14)) toggleLayers();
-    if (category_ == BuildCategory::Count || f.W() > 1500) {   // Which age this is, and how near the next one.
+    if (category_ == BuildCategory::Count) {   // Which age this is, and how near the next one.
         const Ages& a = f.city.ages; const bool ready = a.ready(f.city.population); const float aw = 178; bool hot = false;
         if (f.control(bx + bw + 8, by, aw, 34, 8, true, hot)) window_ = window_ == Window::Ages ? Window::None : Window::Ages;
         f.surface(bx + bw + 8, by, aw, 34, 8); f.box(bx + bw + 16, by + 9, 16, 16, 8, palette::hex(Ages::info(a.age).colour)); f.text(bx + bw + 40, by + (a.last() ? 17 : 13), 14, t.ink, Ages::name(a.age));

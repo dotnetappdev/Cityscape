@@ -15,6 +15,15 @@ as the game runs. The one imported asset is the Inter typeface.
 | ![The Space Age](docs/images/space-age.jpg)<br>The Space Age | ![Ages and what the next one needs](docs/images/ages.jpg)<br>Ages and what the next one needs |
 | ![Landing on the Moon](docs/images/moon-landing.jpg)<br>Landing on the Moon | ![The Moon base](docs/images/moon-base.jpg)<br>The Moon base |
 | ![Mars](docs/images/mars.jpg)<br>Mars | ![A Stone Age village](docs/images/stone-street.jpg)<br>A Stone Age village |
+| ![A stone circle](docs/images/stone-circle.jpg)<br>A stone circle | ![Cooking fires at dusk](docs/images/stone-fire.jpg)<br>Cooking fires at dusk |
+| ![The painted cave](docs/images/painted-cave.jpg)<br>The painted cave | ![The castle](docs/images/castle.jpg)<br>The castle |
+| ![A monastery](docs/images/monastery.jpg)<br>A monastery | ![Market day](docs/images/medieval-market.jpg)<br>Market day |
+| ![A medieval town in the evening](docs/images/medieval-dusk.jpg)<br>A medieval town in the evening | ![Windmills by the sea](docs/images/windmills.jpg)<br>Windmills by the sea |
+| ![What the Middle Ages can build](docs/images/medieval-menu.jpg)<br>What the Middle Ages can build | ![A coal power station](docs/images/steam-town.jpg)<br>A coal power station |
+| ![Railway stations](docs/images/machine-station.jpg)<br>Railway stations | ![The Space Age skyline](docs/images/space-street.jpg)<br>The Space Age skyline |
+| ![A fusion power station](docs/images/fusion.jpg)<br>A fusion power station | ![Dome homes](docs/images/dome-homes.jpg)<br>Dome homes |
+| ![Choosing where to fly](docs/images/other-worlds.jpg)<br>Choosing where to fly | ![Coming down on the Moon](docs/images/moon-descent.jpg)<br>Coming down on the Moon |
+| ![Driving the Moon rover](docs/images/moon-rover.jpg)<br>Driving the Moon rover | ![Walking on Mars](docs/images/mars-walk.jpg)<br>Walking on Mars |
 | ![Walk around the city](docs/images/walking.jpg)<br>Walk around the city | ![Drive](docs/images/driving.jpg)<br>Drive |
 | ![Fly a jet](docs/images/jet.jpg)<br>Fly a jet | ![Take a helicopter](docs/images/helicopter.jpg)<br>Take a helicopter |
 | ![Take a penalty](docs/images/penalty.jpg)<br>Take a penalty | ![Shoot some hoops](docs/images/basketball.jpg)<br>Shoot some hoops |
