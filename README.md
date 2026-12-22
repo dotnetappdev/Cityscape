@@ -65,7 +65,18 @@ You may need the usual SDL2 build dependencies (`libx11-dev`, `libxext-dev`,
 | Mouse wheel | Zoom |
 | Right-drag | Orbit |
 | `F12` | Screenshot (written beside the executable) |
-| `Esc` | Quit |
+| `1`–`9`, `0`, `-`, `=` | Open a toolbox: zones, roads, buildings and so on |
+| `B` | Bulldoze |
+| `[` `]` | Previous or next item in the open toolbox |
+| `Space`, `,` `.` | Pause, slower, faster |
+| `Tab`, `Shift`+`Tab`, `Enter` | Move around the menus without a mouse |
+| `Ctrl` with `+` or `-` | Menu and text size, 75% to 250% |
+| `Esc` | Put the tool down or close a window. Quit is in the menu |
+
+Click the money panel for the budget: taxes, department funding and loans.
+With no tool in hand, click a building to see its staff, services and trade.
+High contrast and colour-blind friendly themes are in the menu at the right of
+the toolbar.
 
 ## Command line
 
@@ -82,6 +93,9 @@ Useful while developing, and for reproducing a particular view.
 | `--scenery F` | Scenery density, 0 to 1 |
 | `--layers MASK` | Draw only some layers: 1 ground, 2 roads, 4 buildings, 8 scenery, 16 water |
 | `--showcase NAME` | Render one catalogue: `trees`, `buildings`, `rocks`, `flowers`, `audit` |
+| `--warmup N`, `--simtest N` | Run N days before drawing, or run N days and print a report |
+| `--ui NAME` | Open `budget`, `settings`, `shop` or a toolbox key |
+| `--text-size N`, `--high-contrast`, `--colour-safe` | Accessibility settings |
 | `--shot PATH` | Write a PNG and exit |
 | `--fullscreen`, `--no-vsync` | As they sound |
 
@@ -124,3 +138,5 @@ this way and would otherwise have shipped.
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
+
+Interface text is set in Inter, used under the SIL Open Font License 1.1.
