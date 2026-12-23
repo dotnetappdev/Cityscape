@@ -15,6 +15,9 @@
 #include "world/terrain.h"
 #include "world/terrain_renderer.h"
 #include "tools/showcase.h"
+#include "film/movie.h"
+#include "film/trailer.h"
+#include <future>
 #include "tools/demo_town.h"
 #include "buildings/road_network.h"
 #include "buildings/building_registry.h"
@@ -169,6 +172,7 @@ int main(int argc, char** argv) {
     float camDistance = 46.0f, camYaw = 35.0f, camPitch = 30.0f;
     int   focusX = -1, focusZ = -1;
     std::string showcaseName;
+    bool trailer = false, sized = false; int trailerShots = 0; double recordFor = 0.0; std::string trailerTo;
     bool pace = false; std::vector<double> work; std::vector<std::pair<const char*, double>> laps;
     // Render-test hooks: there is no pointer in a headless run, so the tool
     // and the hover position can be set from the command line.
@@ -183,7 +187,7 @@ int main(int argc, char** argv) {
     int forcedLayer = 0;
     float forcedFlight = SpaceProgram::kIdle;
     std::string lookFor; float lookFrom = 0.8f, lookTurn = 35.0f; int lookId = -1;
-    std::string filmPath, filmFollow; float filmSeconds = 10.0f, filmSpeed = 1.0f; int filmRate = 24, filmRide = -1; bool forcedPhoto = false;
+    std::string filmPath, filmFollow; float filmSeconds = 10.0f, filmSpeed = 1.0f; int filmRate = 24, filmRide = -1; bool filmRateGiven = false; bool forcedPhoto = false;
     std::string playAs, playNear; std::vector<std::pair<float, std::string>> playScript;
     int startAge = kAges - 1; int disastersOnly = -1; bool listBuildings = false;
     bool disastersOften = false, disasterLook = false, disasterRebuild = false;
@@ -206,7 +210,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         if      (!std::strcmp(a, "--shot")   && i + 1 < argc) shotPath = argv[++i];
-        else if (!std::strcmp(a, "--width")  && i + 1 < argc) cfg.width  = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--width")  && i + 1 < argc) sized = true, cfg.width  = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--height") && i + 1 < argc) cfg.height = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--seed")   && i + 1 < argc) terrainSettings.seed = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--map")    && i + 1 < argc) {
@@ -232,7 +236,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--sound-test") && i + 1 < argc) return Sound::tour(argv[++i]) ? 0 : 1;
         else if (!std::strcmp(a, "--film") && i + 1 < argc) filmPath = argv[++i];
         else if (!std::strcmp(a, "--film-seconds") && i + 1 < argc) filmSeconds = float(std::atof(argv[++i]));
-        else if (!std::strcmp(a, "--film-rate") && i + 1 < argc) filmRate = std::max(1, std::atoi(argv[++i]));
+        else if (!std::strcmp(a, "--film-rate") && i + 1 < argc) filmRate = std::max(1, std::atoi(argv[++i])), filmRateGiven = true;
         else if (!std::strcmp(a, "--film-speed") && i + 1 < argc) filmSpeed = float(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--look-at") && i + 3 < argc) { lookFor = argv[++i]; lookFrom = float(std::atof(argv[++i])); lookTurn = float(std::atof(argv[++i])); }     // baby, pram, expecting, elder, pupil, family, talk, woman, man
         else if (!std::strcmp(a, "--film-follow") && i + 1 < argc) filmFollow = argv[++i];
@@ -294,6 +298,10 @@ int main(int argc, char** argv) {
         }
         else if (!std::strcmp(a, "--layers") && i + 1 < argc) layers = int(std::strtol(argv[++i], nullptr, 0));
         else if (!std::strcmp(a, "--no-vsync"))   cfg.vsync = false;
+        else if (!std::strcmp(a, "--trailer"))    trailer = true;   // film the whole trailer here
+        else if (!std::strcmp(a, "--trailer-shots") && i + 1 < argc) trailerShots = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--trailer-to") && i + 1 < argc) trailerTo = argv[++i];
+        else if (!std::strcmp(a, "--record") && i + 1 < argc) recordFor = std::atof(argv[++i]);  // as if F10 were pressed, twice
         else if (!std::strcmp(a, "--pace"))       pace = true;      // how long the game itself takes, leaving out the drawing
         else if (!std::strcmp(a, "--fullscreen")) cfg.fullscreen = true;
     }
@@ -310,6 +318,15 @@ int main(int argc, char** argv) {
     if (showMenu) { demoTown = true; if (warmupDays == 0) warmupDays = 12; if (forcedHour < 0.0f) forcedHour = 20.4f; }
 
     std::string error;
+    if (trailer) {
+        // Runs this same program once for every shot.
+        std::error_code ec; const std::filesystem::path self(argc > 0 ? argv[0] : "cityscape"); std::filesystem::path beside = self.parent_path();
+        std::string folder; for (const std::filesystem::path& p : {beside / "trailer", std::filesystem::path("trailer"), beside / ".." / "trailer"}) if (folder.empty() && std::filesystem::exists(p / "shots.txt", ec)) folder = p.u8string();
+        const std::string quality = wantQuality < -1 ? "auto" : wantQuality < 0 ? "auto" : std::array<const char*, 4>{"low", "medium", "high", "ultra"}[size_t(std::clamp(wantQuality, 0, 3))];
+        const std::filesystem::path to = trailerTo.empty() ? std::filesystem::absolute("Cityscape trailer.avi", ec) : std::filesystem::absolute(std::filesystem::u8path(trailerTo), ec);
+        return trailer::film(self.u8string(), folder, to.u8string(), sized ? cfg.width & ~1 : 1920, sized ? cfg.height & ~1 : 1080, filmRateGiven ? filmRate : 30, quality, trailerShots);
+    }
+    if (!filmPath.empty()) { cfg.msaa = 0; cfg.vsync = false; }
     // Render larger than the picture that gets saved: the frame is box
     // filtered down afterwards, which is the cheapest anti-aliasing there is.
     cfg.width  *= superSample;
@@ -961,7 +978,7 @@ int main(int argc, char** argv) {
     std::function<void(int)> meet;
 
     hud.setLayer(CityLayer(std::clamp(forcedLayer, 0, int(CityLayer::Count) - 1)));
-    if (shotPath.empty()) platform->startAudio(&Sound::callback, &sound);
+    if (shotPath.empty() && filmPath.empty()) platform->startAudio(&Sound::callback, &sound);
     if (forcedFlight > SpaceProgram::kIdle) city.space.flight = forcedFlight;
     // --- following somebody, riding something, taking a picture, filming ---
     struct Follow { enum { None, Person, Vehicle, Bike } kind = None; uint32_t id = 0; float heading = 0, lost = 0; bool turned = false; } follow;
@@ -990,6 +1007,15 @@ int main(int argc, char** argv) {
     std::FILE *filmPictures = nullptr, *filmSound = nullptr;
     std::vector<uint8_t> filmFrame; std::vector<float> filmAudio; int filmed = 0; double filmHeard = 0.0;
     if (!filmPath.empty()) { filmPictures = std::fopen((filmPath + ".rgb").c_str(), "wb"); filmSound = std::fopen((filmPath + ".f32").c_str(), "wb"); if (!filmPictures || !filmSound) return 6; gameSpeed = filmSpeed; }
+    // A film is drawn to a buffer of exactly the size asked for, whatever fits on the screen.
+    uint32_t filmBuffer = 0; const int filmW = cfg.width, filmH = cfg.height;
+    if (filmPictures) {
+        uint32_t colour = 0, depth = 0; gl::GenTextures(1, &colour); gl::BindTexture(gl::TEXTURE_2D, colour); gl::TexImage2D(gl::TEXTURE_2D, 0, gl::RGBA8, filmW, filmH, 0, gl::RGBA, gl::UNSIGNED_BYTE, nullptr); gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, gl::LINEAR); gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, gl::LINEAR);
+        gl::GenRenderbuffers(1, &depth); gl::BindRenderbuffer(gl::RENDERBUFFER, depth); gl::RenderbufferStorage(gl::RENDERBUFFER, gl::DEPTH_COMPONENT24, filmW, filmH);
+        gl::GenFramebuffers(1, &filmBuffer); gl::BindFramebuffer(gl::FRAMEBUFFER, filmBuffer); gl::FramebufferTexture2D(gl::FRAMEBUFFER, gl::COLOR_ATTACHMENT0, gl::TEXTURE_2D, colour, 0); gl::FramebufferRenderbuffer(gl::FRAMEBUFFER, gl::DEPTH_ATTACHMENT, gl::RENDERBUFFER, depth);
+        if (gl::CheckFramebufferStatus(gl::FRAMEBUFFER) == gl::FRAMEBUFFER_COMPLETE) gl::screenTarget = gl::windowTarget = filmBuffer; else { gl::BindFramebuffer(gl::FRAMEBUFFER, 0); filmBuffer = 0; }
+    }
+    Movie tape; std::vector<uint8_t> tapeFrame; int tapeW = 0, tapeH = 0; double tapeFrom = 0.0; std::string tapePath; std::future<std::string> squeezing;
     int framesDrawn = 0;
     const auto world = [&] { return Player::World{*grid, roads, registry, city, agents}; };
     OffWorld away; const auto fly = [&](int to) { hud.openWindow(Hud::Window::None); placement.setTool(nullptr); hud.closeCategory(); hud.setLayer(CityLayer::Normal); if (gameSpeed != 1.0f) gameSpeed = 1.0f; if (player.on()) player.leave(); away.begin(OffWorld::World(to), city.ages, city.life.seed); };
@@ -1020,6 +1046,7 @@ int main(int argc, char** argv) {
             for (auto& l : laps) if (l.first == what) { l.second += ms; return; }
             laps.push_back({what, ms});
         };
+        if (filmPictures) { device = InputState{}; }     // nobody at the keyboard may spoil the shot
         InputState input = device; InputState keys = device;
         // A picture was asked for: let things settle for a few frames, then stop.
         if (!shotPath.empty() && ++framesDrawn > 20) break;
@@ -1188,7 +1215,7 @@ int main(int argc, char** argv) {
         }
 
         int w = 0, h = 0;
-        platform->drawableSize(w, h);
+        platform->drawableSize(w, h); if (filmBuffer) { w = filmW; h = filmH; }
         camera.setViewport(w, h);
         gl::Viewport(0, 0, w, h);
 
@@ -1447,7 +1474,7 @@ int main(int argc, char** argv) {
         }
 
         const bool drawnToStage = staged && stage.begin(w, h, gQuality.samples);
-        if (!drawnToStage) { w = windowW; h = windowH; gSpill = 0.0f; gl::BindFramebuffer(gl::FRAMEBUFFER, 0); gl::Viewport(0, 0, w, h); }
+        if (!drawnToStage) { w = windowW; h = windowH; gSpill = 0.0f; gl::BindFramebuffer(gl::FRAMEBUFFER, gl::windowTarget); gl::Viewport(0, 0, w, h); }
         gl::ClearColor(lit.fogColor.r, lit.fogColor.g, lit.fogColor.b, 1.0f);
         gl::Clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
 
@@ -1936,9 +1963,48 @@ int main(int argc, char** argv) {
         }
         if (input.pressed(Key::F12)) platform->saveScreenshot("cityscape-screenshot.png");
 
+        // --- recording what is on the screen, thirty pictures a second ---
+        const auto endTape = [&](const char* why) {
+            const bool fine = tape.close(); sound.tape(false); platform->setWindowTitle(cfg.title); std::printf("recorded : %s, %.1f seconds\n", tapePath.c_str(), tape.seconds());
+            hud.notify(fine ? std::string(why) + "Recording saved in the films folder" : "The recording could not be finished. The disk may be full.", current);
+            if (fine) squeezing = std::async(std::launch::async, [path = tapePath] { return toMp4(path); });
+        };
+        static int recordStep = 0; const bool timed = recordFor > 0.0 && ((recordStep == 0 && current > 1.0) || (recordStep == 1 && platform->now() - tapeFrom > recordFor)); if (timed) ++recordStep;
+        if ((keys.pressed(Key::F10) || timed) && !filmPictures) {
+            if (tape.on()) endTape("");
+            else {
+                std::error_code ec; const std::filesystem::path dir = std::filesystem::u8path(savegame::folder()) / "films"; std::filesystem::create_directories(dir, ec);
+                int number = 1; std::filesystem::path file; do file = dir / ((city.name.empty() ? std::string("Cityscape") : city.name) + " film " + std::to_string(number++) + ".avi"); while (std::filesystem::exists(file, ec));
+                // Bigger than full HD is halved: it keeps up, and nobody can tell on a phone.
+                const int half = windowW > 2100 ? 2 : 1; tapeW = windowW / half & ~1; tapeH = windowH / half & ~1; tapePath = file.u8string();
+                if (tape.open(tapePath, tapeW, tapeH, 30, 88)) { sound.tape(true); tapeFrom = platform->now(); platform->setWindowTitle(cfg.title + " - recording, F10 to stop"); hud.notify("Recording. Press F10 to stop.", current); }
+                else hud.notify("Could not start a recording in " + dir.u8string(), current);
+            }
+        } else if (tape.on()) {
+            const std::vector<float> heard = sound.taped(); tape.sound(heard.data(), int(heard.size() / 2));
+            // As many pictures as have come due: none if the game is quicker than the film, two if it is slower.
+            const int due = int((platform->now() - tapeFrom) * 30.0) + 1 - tape.pictures(); const int half = windowW / 2 >= tapeW ? 2 : 1;
+            if (windowW / half < tapeW || windowH / half < tapeH) endTape("The window changed size. ");
+            else if (due > 0) {
+                tapeFrame.resize(size_t(windowW) * size_t(windowH) * 3); gl::PixelStorei(gl::PACK_ALIGNMENT, 1); gl::ReadPixels(0, 0, windowW, windowH, gl::RGB, gl::UNSIGNED_BYTE, tapeFrame.data());
+                const size_t from = size_t(windowW) * 3, to = size_t(tapeW) * 3; uint8_t* d = tapeFrame.data();
+                for (size_t y = 0; y < size_t(tapeH); ++y) for (size_t x = 0; x < to; ++x) { const size_t dot = x / 3, c = x % 3; d[y * to + x] = half == 1 ? d[y * from + x] : uint8_t((d[y * 2 * from + dot * 6 + c] + d[y * 2 * from + dot * 6 + 3 + c] + d[(y * 2 + 1) * from + dot * 6 + c] + d[(y * 2 + 1) * from + dot * 6 + 3 + c] + 2) / 4); }
+                bool fine = tape.picture(d); for (int k = 1; k < due && fine; ++k) fine = tape.again();
+                if (!fine || tape.full()) endTape(fine ? "That is as long as one film can be. " : "");
+            }
+        }
+        if (squeezing.valid() && squeezing.wait_for(std::chrono::seconds(0)) == std::future_status::ready) { const std::string made = squeezing.get(); if (!made.empty()) { std::printf("recorded : %s\n", made.c_str()); hud.notify("A smaller .mp4 of it is ready too", current); } }
+
+        if (recordStep == 2 && !squeezing.valid()) break;
+
+        if (filmBuffer) {
+            // Something to look at while it films.
+            int ww = 0, wh = 0; platform->drawableSize(ww, wh); gl::BindFramebuffer(gl::READ_FRAMEBUFFER, filmBuffer); gl::BindFramebuffer(gl::DRAW_FRAMEBUFFER, 0); gl::BlitFramebuffer(0, 0, filmW, filmH, 0, 0, ww, wh, gl::COLOR_BUFFER_BIT, gl::LINEAR); gl::BindFramebuffer(gl::FRAMEBUFFER, filmBuffer);
+        }
         platform->present();
     }
 
+    if (tape.on()) { tape.close(); std::printf("recorded : %s\n", tapePath.c_str()); }
     if (filmPictures) { std::fclose(filmPictures); std::fclose(filmSound); std::printf("filmed   : %d frames\n", filmed); }
 
     if (work.size() > 30) {

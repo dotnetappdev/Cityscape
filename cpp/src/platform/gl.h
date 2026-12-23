@@ -242,6 +242,9 @@ CITYSCAPE_GL_FUNCTIONS
 
 // What the picture is being drawn into: a buffer, or 0 for the window itself.
 inline uint32_t screenTarget = 0;
+// Where a finished picture goes: 0 for the window, or a buffer while filming, so
+// that the size of the film does not depend on what fits on the screen.
+inline uint32_t windowTarget = 0;
 
 // Resolve every entry point. `loader` is the platform's GetProcAddress.
 // Returns false and fills `missing` with the first unavailable name.

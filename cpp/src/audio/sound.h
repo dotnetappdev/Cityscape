@@ -58,6 +58,9 @@ public:
 
     // Runs on the audio thread: interleaved stereo.
     void render(float* out, int frames);
+    // While recording, keeps a copy of everything played.
+    void tape(bool on) { std::lock_guard<std::mutex> hold(tapeLock_); taping_ = on; tape_.clear(); }
+    std::vector<float> taped() { std::lock_guard<std::mutex> hold(tapeLock_); std::vector<float> t; t.swap(tape_); return t; }
     static void callback(float* out, int frames, void* self) { static_cast<Sound*>(self)->render(out, frames); }
 
     // Writes a tour of every sound to a WAV file and prints the level of each.
@@ -67,7 +70,7 @@ public:
 private:
     struct Engine;
     std::unique_ptr<Engine> engine_;
-    std::mutex lock_;
+    std::mutex lock_, tapeLock_; std::vector<float> tape_; bool taping_ = false;
     std::atomic<bool> quiet_{false};
     SoundScene pending_;
     struct Shot { Sfx what; float gain, pan, pitch; };

@@ -57,6 +57,19 @@ jobs:
           run=""; [ "$RUNNER_OS" = Linux ] && run="xvfb-run -a"
           $run "$bin" --town --seed 7 --warmup 24 --settle 5 $size --shot town-$RUNNER_OS.png
 
+      # Films one short shot of the trailer, then records a few seconds of play.
+      - name: Film and record
+        shell: bash
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          bin=$(find build -type f \( -name cityscape -o -name cityscape.exe \) -perm -u+x | grep -v CMakeFiles | head -1)
+          run=""; [ "$RUNNER_OS" = Linux ] && run="xvfb-run -a"
+          ls "$(dirname "$bin")/trailer"
+          $run "$bin" --trailer --trailer-shots 1 --width 320 --height 180 --quality medium --trailer-to "film test.avi" || cat trailer-parts/*.log
+          $run "$bin" --town --seed 7 --quality low --scenery 0.2 --width 640 --height 360 --time 12 --record 4 | tail -3
+          ls -l "film test."*
+
       - uses: actions/upload-artifact@v4
         with:
           name: cityscape-${{ runner.os }}
@@ -67,5 +80,6 @@ jobs:
             build/bin/**/mods/**
             build/bin/**/people/**
             build/bin/people/**
+            build/bin/**/trailer/**
             build/**/SDL2*.dll
             town-*.png

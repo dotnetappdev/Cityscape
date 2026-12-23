@@ -34,7 +34,7 @@ bool Studio::make(Pass& p, int w, int h, gl::GLenum format, gl::GLenum type) {
 }
 
 bool Studio::begin(int width, int height, int samples) {
-    gl::screenTarget = 0; on_ = false; if (failed_ || samples <= 0) return false;
+    gl::screenTarget = gl::windowTarget; on_ = false; if (failed_ || samples <= 0) return false;
     gl::GLint most = 1; gl::GetIntegerv(gl::MAX_SAMPLES, &most); samples = std::clamp(samples, 1, std::max(1, int(most)));
     if (width != w_ || height != h_ || samples != samples_) {
         w_ = width; h_ = height; samples_ = samples; bool ok = true;
@@ -50,7 +50,7 @@ bool Studio::begin(int width, int height, int samples) {
         ok = ok && gl::CheckFramebufferStatus(gl::FRAMEBUFFER) == gl::FRAMEBUFFER_COMPLETE && gl::GetError() == 0;
         ok = ok && make(corner_, w_, h_, gl::RGBA8, gl::UNSIGNED_BYTE) && make(corner2_, w_, h_, gl::RGBA8, gl::UNSIGNED_BYTE);
         for (int i = 0; i < 5; ++i) ok = ok && make(glow_[i], std::max(2, w_ >> (i + 1)), std::max(2, h_ >> (i + 1)), gl::RGBA16F, gl::HALF_FLOAT);
-        if (!ok) { failed_ = true; gl::BindFramebuffer(gl::FRAMEBUFFER, 0); std::fprintf(stderr, "graphics : this card would not make the picture buffer, so the plainer one is used\n"); return false; }
+        if (!ok) { failed_ = true; gl::BindFramebuffer(gl::FRAMEBUFFER, gl::windowTarget); std::fprintf(stderr, "graphics : this card would not make the picture buffer, so the plainer one is used\n"); return false; }
     }
     gl::screenTarget = many_; gl::BindFramebuffer(gl::FRAMEBUFFER, many_); gl::Viewport(0, 0, w_, h_); return on_ = true;
 }
@@ -67,7 +67,7 @@ void Studio::shade(const Camera& camera, const Vec3& sun, float sunny, int sampl
 }
 
 void Studio::finish(float glow) {
-    if (!on_) return; on_ = false; gl::screenTarget = 0;
+    if (!on_) return; on_ = false; gl::screenTarget = gl::windowTarget;
     gl::BindFramebuffer(gl::READ_FRAMEBUFFER, many_); gl::BindFramebuffer(gl::DRAW_FRAMEBUFFER, one_); gl::BlitFramebuffer(0, 0, w_, h_, 0, 0, w_, h_, gl::COLOR_BUFFER_BIT, gl::NEAREST);
     gl::Disable(gl::DEPTH_TEST); gl::Disable(gl::CULL_FACE); gl::Disable(gl::BLEND);
     // Down through five sizes, each softer, then back up adding them together.
@@ -75,7 +75,7 @@ void Studio::finish(float glow) {
     for (int i = 0; i < 5; ++i) { gl::BindFramebuffer(gl::FRAMEBUFFER, glow_[i].fbo); gl::Viewport(0, 0, glow_[i].w, glow_[i].h); hand(0, i ? glow_[i - 1].texture : colour_); spread_.set("uTexel", Vec2{1.0f / float(i ? glow_[i - 1].w : w_), 1.0f / float(i ? glow_[i - 1].h : h_)}); spread_.set("uFirst", i ? 0.0f : 1.0f); full(spread_); }
     gl::Enable(gl::BLEND); gl::BlendFunc(gl::ONE, gl::ONE); spread_.set("uFirst", 0.0f);
     for (int i = 3; i >= 0; --i) { gl::BindFramebuffer(gl::FRAMEBUFFER, glow_[i].fbo); gl::Viewport(0, 0, glow_[i].w, glow_[i].h); hand(0, glow_[i + 1].texture); spread_.set("uTexel", Vec2{0.5f / float(glow_[i + 1].w), 0.5f / float(glow_[i + 1].h)}); full(spread_); }
-    gl::Disable(gl::BLEND); gl::BindFramebuffer(gl::FRAMEBUFFER, 0); gl::Viewport(0, 0, w_, h_);
+    gl::Disable(gl::BLEND); gl::BindFramebuffer(gl::FRAMEBUFFER, gl::windowTarget); gl::Viewport(0, 0, w_, h_);
     final_.bind(); hand(0, colour_); hand(1, glow_[0].texture); final_.set("uPicture", 0); final_.set("uGlow", 1); final_.set("uAmount", glow); final_.set("uTexel", Vec2{1.0f / float(w_), 1.0f / float(h_)}); full(final_);
     gl::Enable(gl::DEPTH_TEST); gl::Enable(gl::CULL_FACE); gl::Clear(gl::DEPTH_BUFFER_BIT);
 }

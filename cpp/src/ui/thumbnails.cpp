@@ -63,7 +63,7 @@ void Thumbnails::build(const std::function<void(const Mesh&, const Mat4&, const 
             ++slot;
         }
     }
-    gl::BindFramebuffer(gl::FRAMEBUFFER, 0);
+    gl::BindFramebuffer(gl::FRAMEBUFFER, gl::windowTarget);
     gl::DeleteFramebuffers(1, &fbo);
     gl::DeleteRenderbuffers(1, &depth);
     gl::BindTexture(gl::TEXTURE_2D, texture_);

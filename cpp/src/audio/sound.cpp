@@ -450,6 +450,7 @@ void Sound::render(float* out, int frames) {
         float l = 0, r = 0; e.frame(l, r);
         out[i * 2] = std::isfinite(l) ? l : 0.0f; out[i * 2 + 1] = std::isfinite(r) ? r : 0.0f;
     }
+    std::lock_guard<std::mutex> hold(tapeLock_); if (taping_) tape_.insert(tape_.end(), out, out + size_t(frames) * 2);
 }
 
 bool Sound::tour(const std::string& path) {

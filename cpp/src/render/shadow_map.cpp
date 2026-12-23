@@ -30,7 +30,7 @@ bool ShadowMap::create(int resolution) {
     gl::ReadBuffer(gl::NONE_);
 
     const gl::GLenum status = gl::CheckFramebufferStatus(gl::FRAMEBUFFER);
-    gl::BindFramebuffer(gl::FRAMEBUFFER, 0);
+    gl::BindFramebuffer(gl::FRAMEBUFFER, gl::windowTarget);
 
     if (status != gl::FRAMEBUFFER_COMPLETE) {
         destroy();

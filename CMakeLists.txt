@@ -132,4 +132,9 @@ add_custom_command(TARGET cityscape POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             ${CMAKE_CURRENT_SOURCE_DIR}/people $<TARGET_FILE_DIR:cityscape>/people)
 
+# And what it needs to film its own trailer.
+add_custom_command(TARGET cityscape POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_CURRENT_SOURCE_DIR}/trailer $<TARGET_FILE_DIR:cityscape>/trailer)
+
 message(STATUS "Cityscape ${PROJECT_VERSION} -- headless=${CITYSCAPE_HEADLESS}")
