@@ -54,6 +54,9 @@ inline constexpr Surface OldConcrete{232, 0, 34, OldConcreteTex};// rain-streake
 inline constexpr Surface Leaves   {225,   0,  30, LeafTex};   // canopies: soft and ragged
 inline constexpr Surface Lamp     {120,   0,  40, LampTex};   // lit by the grid after dark
 inline constexpr Surface Felt     {235,   0,  26, FeltTex};
+inline constexpr Surface Skin     {138,   0,  50, 18};       // light goes a little way in
+inline constexpr Surface Cloth    {238,   0,  30, 19};       // a soft bloom at the edges
+inline constexpr Surface Hair     {118,   0,  70, 20};
 }  // namespace surfaces
 
 #pragma pack(push, 1)
@@ -64,6 +67,22 @@ struct Vertex {
     Surface  surface;               // roughness, metalness, specular
 };
 #pragma pack(pop)
+
+// Adds a copy of a model to a list, moved and turned by `t` (which may scale, but
+// not shear). This is the hottest loop there is: hundreds of thousands a frame.
+template <typename Paint>
+inline void stamp(std::vector<Vertex>& into, std::vector<uint32_t>& indices, const std::vector<Vertex>& model, const std::vector<uint32_t>& order, const Mat4& t, Paint&& paint) {
+    const uint32_t base = uint32_t(into.size()); into.resize(base + model.size());
+    const float a = t.m[0], b = t.m[1], c = t.m[2], d = t.m[4], e = t.m[5], f = t.m[6], g = t.m[8], h = t.m[9], i = t.m[10], x = t.m[12], y = t.m[13], z = t.m[14];
+    Vertex* out = into.data() + base;
+    for (const Vertex& v : model) {
+        const float px = v.position.x, py = v.position.y, pz = v.position.z, nx = v.normal.x, ny = v.normal.y, nz = v.normal.z;
+        out->position = {a * px + d * py + g * pz + x, b * px + e * py + h * pz + y, c * px + f * py + i * pz + z};
+        out->normal = {a * nx + d * ny + g * nz, b * nx + e * ny + h * nz, c * nx + f * ny + i * nz};
+        out->color = paint(v.color); out->surface = v.surface; ++out;
+    }
+    const size_t first = indices.size(); indices.resize(first + order.size()); uint32_t* q = indices.data() + first; for (uint32_t k : order) *q++ = base + k;
+}
 
 static_assert(sizeof(Vertex) == 32, "vertex layout must stay tightly packed");
 

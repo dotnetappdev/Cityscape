@@ -10,6 +10,8 @@
 
 #include "render/mesh.h"
 
+#include <algorithm>
+
 namespace cityscape {
 
 enum class CitizenRole : uint8_t {
@@ -29,6 +31,8 @@ inline constexpr int kStand = kWalkPoses, kWork = kWalkPoses + 1, kCheer = kWalk
 // On a bicycle (eight positions of the pedals), and sitting down with the hips
 // just above y=0. These are not part of kPoses.
 inline constexpr int kRide = 100, kSit = 120, kSitCheer = 121;
+// Two more ways of standing about: talking with the hands, and on the phone.
+inline constexpr int kTalk = 130, kPhone = 131;
 // Ground an adult covers in one full stride.
 inline constexpr float kStride = 0.30f;
 
@@ -36,11 +40,36 @@ inline constexpr float kStride = 0.30f;
 // future has in store. Meshes already built do not change.
 void setAge(int age);
 
+// What makes one person's body different from another's.
+enum class Stage : uint8_t { Toddler = 0, Child, Teen, Adult, Elder, Count };
+enum class Arms : uint8_t { Free = 0, Carry, Push };       // holding a baby, or pushing a pram
+struct Look { bool woman = false; Stage stage = Stage::Adult; bool expecting = false; Arms arms = Arms::Free; bool keyed = false; };
+
+// The colours that belong to a person rather than to a shape. A body built with
+// `Look::keyed` carries marks in place of them, and `paint` fills them in, so a
+// few hundred shapes serve a city where nobody looks quite like anybody else.
+struct Dye { enum { Skin = 0, Hair, Eye, Lip, Top, Legs, Shoe, Inner, Extra, Count }; Color c[Count]; };
+Dye dress(uint32_t seed, const Color& skin, const Color& hair, const Color& eye, bool woman, Stage stage);
+Color skinColour(float tone);                               // 0 palest, 1 darkest
+inline uint32_t paint(uint32_t packed, const Dye& dye) {
+    if ((packed >> 16) & 0xFFu) return packed;              // marks have no blue in them
+    const uint32_t r = packed & 0xFFu, g = (packed >> 8) & 0xFFu;
+    if (g < 20u || r == 0u) return packed;
+    const int which = int(float(r) / float(g) * 10.0f + 0.5f) - 1;
+    if (which < 0 || which >= Dye::Count) return packed;
+    const float k = float(g) / 204.0f; const Color& c = dye.c[which];
+    return Color{std::min(1.0f, c.r * k), std::min(1.0f, c.g * k), std::min(1.0f, c.b * k), 1.0f}.packed();
+}
+void baby(MeshBuilder& mb, const Dye& dye);                 // wrapped up, lying along X
+Dye marks();                                                // what a keyed body is painted with
+void pram(MeshBuilder& mb, const Color& hood);              // handle towards -Z
+
 // Team colours, worn over whatever they would have had on.
 struct Kit { Color top, legs, head; bool shorts = false; int hat = 0; };     // hat: 0 none, 1 helmet, 2 cap
 
-// `detail` 1 has a face and round limbs; 0 is for people seen from far off.
-void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose = kStand, int detail = 1, const Kit* kit = nullptr);
+// `detail` 2 has every finger, 1 a face and round limbs; 0 is for people seen
+// from far off.
+void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose = kStand, int detail = 1, const Kit* kit = nullptr, const Look* look = nullptr);
 
 } // namespace citizenmesh
 } // namespace cityscape

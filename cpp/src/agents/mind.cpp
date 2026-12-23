@@ -47,7 +47,7 @@ std::string Mind::doing(bool inside) const {
     if (chatting > 0.0f) return "Stopped to talk to " + friendName;
     switch (want) {
         case Want::Home:    return inside ? "At home" : "Going home";
-        case Want::Work:    return inside ? "At work" + at : "Going to work" + at;
+        case Want::Work:    return inside ? "At work" + at : where.empty() ? std::string("Going to work") : "Going to work at the " + where;
         case Want::Learn:   return inside ? "In class" + at : "On the way" + at;
         case Want::Eat:     return inside ? "Eating" + at : "Going for a bite" + at;
         case Want::Shop:    return inside ? "Shopping" + at : "Off" + at;
@@ -90,7 +90,7 @@ void Spots::gather(const BuildingRegistry& buildings, const Matches& matches, co
         const auto add = [&](Want w, float pull, float opens, float shuts, bool indoors) { Spot q = p; q.want = w; q.pull = pull; q.opens = opens; q.shuts = shuts; q.indoors = indoors; of[size_t(w)].push_back(std::move(q)); };
         if (b.occupants > 0) add(Want::Home, 1, 0, 24, true);
         if (b.staffedJobs > 0) add(Want::Work, 1.0f + float(b.staffedJobs) * 0.03f, 0, 24, true);
-        if (b.def->service == ServiceKind::Education) add(Want::Learn, 1, 7.5f, 16.5f, true);
+        if (b.def->service == ServiceKind::Education && b.def->id != "library") add(Want::Learn, 1, 7.5f, 16.5f, true);
         if (b.isShop()) { add(Want::Shop, 1.0f + float(b.def->jobs) * 0.05f, 7.5f, 21.0f, true); if (id.find("cafe") != std::string::npos || id.find("restaurant") != std::string::npos || id.find("pub") != std::string::npos || id.find("bakery") != std::string::npos || id.find("market") != std::string::npos || b.id % 3 == 0) add(Want::Eat, 1.2f, 7.0f, 23.0f, true); }
         if (b.def->service == ServiceKind::Faith) add(Want::Quiet, 1, 7, 20, true);
         if (Funfair::holds(b)) { if (b.hasPower) add(Want::Rides, 1.7f, 10, 21.5f, false); }

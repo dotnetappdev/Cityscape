@@ -78,8 +78,34 @@ void greenery(MeshBuilder& mb, const Vec3& at, float s, Rng& rng) { nature::foli
 
 } // namespace
 
+// A wall round the edge with a gate at the front, a path, and yews in the corners.
+void churchyard(MeshBuilder& mb, const Vec3& f, Rng& rng) {
+    const Color wall = palette::hex("8F897C"); const float x = f.x * 0.5f - 0.03f, z = f.z * 0.5f - 0.03f;
+    ground(mb, f, palette::hex("6E9450")); mb.pushSurface(surfaces::Paving); mb.addFlatQuad({0, 0.026f, 0.12f}, 0.24f, f.z - 0.5f, palette::hex("B7AD98")); mb.popSurface();
+    mb.pushSurface(surfaces::Stone);
+    mb.addGroundedBox({0, 0, -z}, {f.x, 0.15f, 0.06f}, wall); for (float e : {-1.0f, 1.0f}) { mb.addGroundedBox({e * x, 0, 0}, {0.06f, 0.15f, f.z}, wall); mb.addGroundedBox({e * (x * 0.5f + 0.09f), 0, z}, {x - 0.18f, 0.15f, 0.06f}, wall); mb.addGroundedBox({e * 0.19f, 0, z}, {0.08f, 0.30f, 0.08f}, wall); }
+    mb.popSurface(); mb.pushSurface(surfaces::Metal); for (int i = 0; i < 4; ++i) for (float e : {-1.0f, 1.0f}) mb.addGroundedBox({e * (0.03f + 0.035f * float(i)), 0, z}, {0.008f, 0.22f, 0.008f}, palette::hex("26282C")); mb.popSurface();
+    for (float e : {-1.0f, 1.0f}) for (float g : {-1.0f, 1.0f}) { mb.addCylinder({e * (x - 0.2f), 0, g * (z - 0.22f)}, 0.03f, 0.025f, 0.2f, 6, palette::hex("5A4030"), false); nature::foliage(mb, {e * (x - 0.2f), 0.38f, g * (z - 0.22f)}, {0.15f, 0.26f, 0.15f}, palette::jitter(palette::hex("2F5A33"), rng, 0.05f), rng, 34); }
+}
+
 bool build(MeshBuilder& mb, const BuildingDef& def, const Vec3& f, Rng& rng) {
     const std::string& id = def.id;
+    if (id == "barrow") {
+        ground(mb, f, palette::hex("7C9A55")); mb.pushSurface(surfaces::Ground); mb.addFacetedSphere({0, -0.10f, -0.05f}, {0.72f, 0.62f, 0.72f}, 10, 24, palette::hex("6F9450")); mb.popSurface();
+        for (float e : {-1.0f, 1.0f}) stone(mb, {e * 0.17f, 0.17f, 0.60f}, {0.08f, 0.24f, 0.09f}, rng); stone(mb, {0, 0.42f, 0.58f}, {0.30f, 0.07f, 0.13f}, rng); mb.addBox({0, 0.16f, 0.62f}, {0.22f, 0.34f, 0.05f}, palette::hex("17120E")); return true;
+    }
+    if (id == "cemetery" || id == "cemetery_large") {
+        churchyard(mb, f, rng); const Color c = palette::hex("A79F8D"); const float z = -float(def.sizeZ) * 0.5f + 0.62f;
+        // The chapel, with a bell over the door.
+        mb.pushSurface(surfaces::Stone); mb.addGroundedBox({0, 0, z}, {0.62f, 0.55f, 0.82f}, c); mb.addGroundedBox({0, 0.55f, z + 0.36f}, {0.2f, 0.42f, 0.14f}, c); mb.popSurface(); roof(mb, {0, 0.55f, z}, {0.70f, 0, 0.92f}, 0.40f, kSlate, true, c); mb.addPyramid({0, 0.97f, z + 0.36f}, {0.26f, 0, 0.2f}, 0.2f, kSlate);
+        mb.addBox({0, 0.15f, z + 0.415f}, {0.16f, 0.30f, 0.02f}, palette::hex("4A3222")); mb.addBox({0, 0.80f, z + 0.435f}, {0.08f, 0.12f, 0.02f}, palette::hex("1C1916")); mb.pushSurface(surfaces::Glass); for (float e : {-1.0f, 1.0f}) for (int i = 0; i < 3; ++i) mb.addBox({e * 0.312f, 0.30f, z - 0.24f + 0.24f * float(i)}, {0.01f, 0.24f, 0.09f}, palette::hex("8A6F9C").withAlpha(0.06f)); mb.popSurface(); return true;
+    }
+    if (id == "crematorium") {
+        churchyard(mb, f, rng); const Color c = palette::hex("CFC8B8"); const float z = -f.z * 0.24f;
+        mb.pushSurface(surfaces::Brick); mb.addGroundedBox({0, 0, z}, {f.x * 0.66f, 0.62f, f.z * 0.32f}, palette::hex("A9694A")); mb.popSurface(); mb.pushSurface(surfaces::Plaster); mb.addGroundedBox({0, 0, z + f.z * 0.17f}, {f.x * 0.30f, 0.74f, 0.32f}, c); mb.popSurface();
+        roof(mb, {0, 0.62f, z}, {f.x * 0.70f, 0, f.z * 0.36f}, 0.42f, kSlate, false, palette::hex("A9694A")); mb.pushSurface(surfaces::Brick); mb.addGroundedBox({f.x * 0.22f, 0, z - 0.1f}, {0.24f, 1.55f, 0.24f}, palette::hex("9A5E42")); mb.popSurface(); mb.addGroundedBox({f.x * 0.22f, 1.55f, z - 0.1f}, {0.28f, 0.05f, 0.28f}, c);
+        mb.addBox({0, 0.22f, z + f.z * 0.17f + 0.165f}, {0.34f, 0.44f, 0.02f}, palette::hex("3B2A20")); mb.pushSurface(surfaces::Glass); for (float e : {-1.0f, 1.0f}) for (int i = 0; i < 2; ++i) mb.addBox({e * f.x * (0.19f + 0.09f * float(i)), 0.32f, z + f.z * 0.16f + 0.005f}, {0.16f, 0.3f, 0.02f}, palette::hex("6E93A8").withAlpha(0.06f)); mb.popSurface(); return true;
+    }
     if (id == "grow_stone_hut") {
         ground(mb, f, kEarth); hut(mb, {rng.range(-0.12f, 0.12f), 0, -0.14f}, rng.range(0.52f, 0.6f), rng); if (rng.chance(0.6f)) fence(mb, f, rng);
         fire(mb, {0.5f, 0.02f, 0.68f}, 0.8f, rng); if (rng.chance(0.5f)) logs(mb, {-0.62f, 0.02f, 0.5f}, rng); else pots(mb, {-0.55f, 0.02f, 0.6f}, 4, rng); return true;
@@ -193,6 +219,7 @@ float height(const std::string& id) {
     if (id == "big_fire") return 0.6f;
     if (id == "watch_post" || id == "grow_med_townhouse" || id == "grow_med_shop" || id == "med_inn" || id == "monastery" || id == "power_fusion") return 2.7f;
     if (id == "castle") return 4.4f;
+    if (id == "barrow") return 0.6f; if (id == "cemetery" || id == "cemetery_large") return 1.2f; if (id == "crematorium") return 1.6f;
     if (id == "grow_space_garden") return 9.3f;
     if (id == "grow_space_spire") return 13.2f;
     return 0.0f;

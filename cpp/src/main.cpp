@@ -1,3 +1,4 @@
+#include <chrono>
 #include <filesystem>
 // ---------------------------------------------------------------------------
 //  Cityscape entry point.
@@ -22,6 +23,7 @@
 #include "ui/main_menu.h"
 #include "agents/boats.h"
 #include "agents/countryside.h"
+#include "agents/graves.h"
 #include "agents/crowds.h"
 #include "agents/offworld.h"
 #include "agents/player.h"
@@ -156,7 +158,7 @@ int main(int argc, char** argv) {
     // Render-test hooks: there is no pointer in a headless run, so the tool
     // and the hover position can be set from the command line.
     std::string forcedTool;
-    int simTestDays = 0;
+    int simTestDays = 0, lifeTestYears = 0;
     int warmupDays = 0;
     int inspectX = -1, inspectZ = -1, inspectR = 6;
     int forcedMouseX = -1, forcedMouseY = -1;
@@ -165,6 +167,7 @@ int main(int argc, char** argv) {
     std::string forcedMenu, saveTest, loadPath;
     int forcedLayer = 0;
     float forcedFlight = SpaceProgram::kIdle;
+    std::string lookFor; float lookFrom = 0.8f, lookTurn = 35.0f; int lookId = -1;
     std::string filmPath, filmFollow; float filmSeconds = 10.0f, filmSpeed = 1.0f; int filmRate = 24, filmRide = -1; bool forcedPhoto = false;
     std::string playAs, playNear; std::vector<std::pair<float, std::string>> playScript;
     int startAge = kAges - 1; int disastersOnly = -1; bool listBuildings = false;
@@ -216,6 +219,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--film-seconds") && i + 1 < argc) filmSeconds = float(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--film-rate") && i + 1 < argc) filmRate = std::max(1, std::atoi(argv[++i]));
         else if (!std::strcmp(a, "--film-speed") && i + 1 < argc) filmSpeed = float(std::atof(argv[++i]));
+        else if (!std::strcmp(a, "--look-at") && i + 3 < argc) { lookFor = argv[++i]; lookFrom = float(std::atof(argv[++i])); lookTurn = float(std::atof(argv[++i])); }     // baby, pram, expecting, elder, pupil, family, talk, woman, man
         else if (!std::strcmp(a, "--film-follow") && i + 1 < argc) filmFollow = argv[++i];
         else if (!std::strcmp(a, "--film-ride") && i + 1 < argc) filmRide = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--ride-clock") && i + 1 < argc) rideClock = float(std::atof(argv[++i]));
@@ -252,6 +256,7 @@ int main(int argc, char** argv) {
             i += 2;
         }
         else if (!std::strcmp(a, "--tool") && i + 1 < argc) forcedTool = argv[++i];
+        else if (!std::strcmp(a, "--lifetest") && i + 1 < argc) lifeTestYears = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--simtest") && i + 1 < argc) simTestDays = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--warmup")  && i + 1 < argc) warmupDays  = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--inspect") && i + 3 < argc) {
@@ -328,6 +333,7 @@ int main(int argc, char** argv) {
         return 2;
     }
 
+    if (showcaseName == "counts") { for (int d = 0; d < 3; ++d) { MeshBuilder mb; citizenmesh::build(mb, CitizenRole::Resident, 700, 3, d); std::printf("person, detail %d: %zu corners\n", d, mb.vertices().size()); } for (int k = 0; k < 6; ++k) { MeshBuilder mb; vehiclemesh::build(mb, VehicleKind(k), 3000); std::printf("vehicle %d: %zu\n", k, mb.vertices().size()); } return 0; }
     if (!showcaseName.empty()) {
         MeshBuilder builder;
         float sceneWidth = 0.0f, sceneDepth = 0.0f;
@@ -341,10 +347,10 @@ int main(int argc, char** argv) {
                     showcaseName.c_str(), builder.triangleCount());
 
         Camera showcaseCamera;
-        showcaseCamera.setDistanceLimits(1.0f, 900.0f);
+        showcaseCamera.setDistanceLimits(0.2f, 900.0f);
         // Frame the whole scene, including its depth, rather than assuming a
         // single row along X.
-        showcaseCamera.setFocus({sceneWidth * 0.5f, showcaseName == "people" ? 0.2f : 1.0f, sceneDepth * 0.5f});
+        showcaseCamera.setFocus({sceneWidth * 0.5f, showcaseName == "portraits" ? 0.305f : showcaseName == "people" || showcaseName == "stages" ? 0.17f : 1.0f, sceneDepth * 0.5f});
         showcaseCamera.setDistance(camDistance > 0.0f
                                    ? camDistance
                                    : std::max(sceneWidth, sceneDepth) * 0.9f + 4.0f);
@@ -407,6 +413,7 @@ int main(int argc, char** argv) {
     Boats boats;
     Crowds crowds;
     Countryside farms;
+    Graves graves;
     Rockets rockets;
     Sound sound;
     Listener listener;
@@ -575,6 +582,27 @@ int main(int argc, char** argv) {
     // A soak test for the simulation: run the clock forward with no renderer
     // and report what the city actually did. Numbers that look plausible in a
     // single screenshot can still be drifting badly over a year.
+    if (lifeTestYears > 0) {
+        // The same town, its buildings held still, while its people live their lives.
+        for (int i = 0; i < 240; ++i) sim.update(*grid, roads, registry, city, 0.25f * CitySimulation::kSecondsPerDay, 1.0f);
+        Families& fam = city.families; double day = city.elapsedDays + city.clockOffset; std::unordered_map<int, int> seen; std::unordered_map<uint64_t, float> read;
+        std::printf("\nyear people under18 over65 oldest births deaths waiting behind cutoff looking pupils unplaced savings mood\n");
+        for (int year = 0; year <= lifeTestYears; ++year) {
+            for (int step = 0; step < 288 && year; ++step) {
+                Families::Conditions c; c.population = city.population; c.age = city.ages.age; c.tax = city.budget.taxResidential; c.winter = 0.5f - 0.5f * std::sin(float(std::fmod(day / 288.0, 1.0)) * kTwoPi);
+                fam.update(day, 1.0f, c, registry); day += 1.0;
+                for (const auto& [k, a] : fam.books) if (a.diary[0].what != Moment::None && a.diary[0].day > read[k]) { for (const Account::Note& n : a.diary) if (n.what != Moment::None && n.day > read[k]) ++seen[int(n.what)]; read[k] = a.diary[0].day; }
+            }
+            if (year % std::max(1, lifeTestYears / 12)) continue;
+            int people = 0, young = 0, old = 0, oldest = 0, empty = 0; double mood = 0; int homes = 0;
+            for (const BuildingInstance& b : registry.buildings()) for (int k = 0; b.def && k < Families::homesIn(b); ++k) { const Household h = fam.at(registry, b.id, k, day); ++homes; empty += h.members.empty(); mood += h.books.mood; for (const Member& m : h.members) { ++people; young += m.age < 18; old += m.age > 65; oldest = std::max(oldest, m.age); } }
+            const auto& t = fam.tally; std::printf("%4d %6d %6d %6d %6d %6d %6d %6d %6d %6d %6d %6d %6d %8.0f %5.0f%s\n", year, people, young, old, oldest, fam.births, fam.deaths, fam.waiting(), t.behind, t.cutOff, t.looking, t.pupils, t.unplaced, t.savings / std::max(1, t.homes), mood / std::max(1, homes), empty ? " EMPTY HOMES" : "");
+        }
+        std::printf("homes in the books %zu, children at home %zu, graves %zu\n", fam.books.size(), fam.babies.size(), fam.graves.size());
+        for (int i = 1; i < int(Moment::Count); ++i) std::printf("%d:%d ", i, seen[i]);
+        int shown = 0; for (const auto& [k, a] : fam.books) { if (shown++ >= 5) break; const Household h = fam.at(registry, a.home, a.which, day); std::printf("\n%s, savings %.0f, mood %d\n", h.surname.c_str(), double(a.savings), int(a.mood)); for (const Member& m : h.members) std::printf("   %s %d %s %s, %s, %s hair, %s eyes, tone %.2f\n", m.first.c_str(), m.age, m.woman ? "F" : "M", m.job.c_str(), Families::grade(m.learned), Genes::hairName(m.genes.hair()), Genes::eyeName(m.genes.eyes()), double(m.genes.tone())); for (const Account::Note& n : a.diary) if (n.what != Moment::None) std::printf("   - %s\n", fam.say(n, h).c_str()); }
+        return 0;
+    }
     if (simTestDays > 0) {
         std::printf("\n day    pop   emp    funds    bal  pwr  wtr  sew  joy  land  poll "
                     "bldgs grown aband  cond\n");
@@ -736,17 +764,17 @@ int main(int argc, char** argv) {
         movers.follow(*grid, roads, registry);
         boats.follow(*grid, registry); street.follow(*grid, roads, city.districts, city.lines, city.population);
         farms.follow(*grid, registry);
-        float slide = 0.0f; int overlaps = 0, stuck = 0, frames = 0;
+        double peopleMs = 0, bumps = 0, jams = 0; float slide = 0.0f; int overlaps = 0, stuck = 0, frames = 0;
         for (float t = 0.0f; t < settleSeconds; t += 0.05f) {
             sim.update(*grid, roads, registry, city, 0.05f, 1.0f);
             movers.update(*grid, roads, registry, sim.emergencies(), 0.05f);
             boats.update(*grid, 0.05f, 0.5f);
-            agents.setViewer(camera.eye());
+            agents.setViewer(camera.eye()); agents.setView(camera.viewProjection());
             agents.setDay(city.hour, weather.state().precipitation > 0.25f, city.disasters.active() && city.disasters.kind != Calamity::Wildfire);
-            agents.update(*grid, roads, 0.05f);
+            { const auto from = std::chrono::steady_clock::now(); agents.update(*grid, roads, 0.05f); peopleMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count(); }
             if (city.ages.age >= 3) street.update(roads, agents.traffic().clock(), camera.eye(), 0.05f);
             if (int(t) != int(t + 0.05f)) agents.traffic().report(roads);
-            slide = std::max(slide, agents.traffic().worstSlide());
+            slide = std::max(slide, agents.traffic().worstSlide()); bumps += agents.overlapping(); jams += agents.jammed();
             overlaps += agents.traffic().overlapping(); stuck += agents.traffic().standing(); ++frames;
         }
         // The busiest bit of pavement, for pointing a test camera at.
@@ -763,6 +791,8 @@ int main(int argc, char** argv) {
         for (const Boats::Sighting& b : boats.sightings()) std::printf(" %s %.0f,%.0f", kBoats[int(b.kind)], double(b.at.x), double(b.at.z));
         std::printf("\n");
         std::printf("transport: %d jets, %d tractors, serving %d %d %d, travel %d an hour\n", movers.jets(), farms.tractors(), city.forces.serving[0], city.forces.serving[1], city.forces.serving[2], city.travel.perHour);
+        std::printf("transport: people and traffic take %.1f ms a frame, %d corners, %d of them traffic\n", peopleMs / std::max(1, frames), agents.corners(), agents.trafficCorners());
+        std::printf("transport: %.2f pairs of people overlapping and %.2f people stuck at a time\n", bumps / std::max(1, frames), jams / std::max(1, frames));
         std::printf("transport: busiest pavement %.1f %.1f, %d people\n", double(busiest.x), double(busiest.z), most);
         { static const char* kWants[] = {"home", "work", "school", "food", "shops", "park", "rides", "match", "concert", "quiet", "stroll"}; const auto n = agents.census(); std::printf("transport: minds"); for (size_t i = 0; i < n.size(); ++i) std::printf(" %s %d", kWants[i], n[i]); std::printf(", inside %d, chats %d, lorries where banned %d, bikes %d, bus stops %d\n", agents.shoppersInside(), agents.chats(), agents.traffic().lorriesWhereBanned(), int(street.riders().size()), street.stops()); }
         registry.refresh(*grid);
@@ -847,12 +877,20 @@ int main(int argc, char** argv) {
         const std::string a = saveTest + ".a", b = saveTest + ".b";
         if (!forcedDisaster.empty()) { city.disasters.begin(Calamity::Tornado, *grid, registry, true); for (float t = 0; t < 52.0f; t += 0.05f) sim.update(*grid, roads, registry, city, 0.05f, 1.0f); for (int z = 0, k = 0; z < grid->depth(); ++z) for (int x = 0; x < grid->width(); ++x) if (roads.isJunction({x, z})) roads.setControl({x, z}, {RoadNetwork::Junction(k % 4), k % 3, (k / 3) % 3}), ++k; }
         const size_t lostBefore = city.disasters.lost.size(), tornBefore = city.disasters.torn.size(); int marked = 0; for (int z = 0; z < grid->depth(); ++z) for (int x = 0; x < grid->width(); ++x) marked += int(roads.controlAt({x, z}).kind);
+        const auto familiesMark = [&] {
+            const Families& f = city.families; std::string all; double sum = 0; std::hash<std::string> h;
+            for (const auto& [k, v] : f.books) { std::string one = std::to_string(k); for (const float x : {v.savings, v.due, v.from, v.idle[0], v.idle[1], v.diary[0].day}) one += "," + std::to_string(x); for (const int x : {int(v.turn), int(v.gone), int(v.work[0]), int(v.work[1]), int(v.school), int(v.off), int(v.mood), v.behind(), int(v.founded), int(v.founder.copy[0][0]), int(v.diary[5].what)}) one += "," + std::to_string(x); sum += double(h(one) % 1000003u); }
+            for (const auto& b : f.babies) all += std::to_string(b.day) + "," + std::to_string(b.learned) + "," + std::to_string(b.genes.copy[1][1]) + "," + std::to_string(b.genes.male) + ";"; for (const auto& g : f.graves) all += g.name + std::to_string(g.place) + std::to_string(g.age) + ";";
+            return std::make_pair(sum, h(all));
+        };
+        const auto familyMark = familiesMark();
         const int people = city.population, live = registry.liveCount();
         const int64_t money = city.funds;
         if (!savegame::write(a, parts(), false, why) || !openLoaded(a) || !savegame::write(b, parts(), false, why)) {
             std::printf("save test: FAILED %s\n", why.c_str());
             return 5;
         }
+        std::printf("save test: families %s\n", familyMark == familiesMark() ? "the same" : "DIFFERENT");
         std::printf("save test: people %d/%d, buildings %d/%d, money %lld/%lld\n", people, city.population, live,
                     registry.liveCount(), (long long)money, (long long)city.funds);
         int still = 0; for (int z = 0; z < grid->depth(); ++z) for (int x = 0; x < grid->width(); ++x) still += int(roads.controlAt({x, z}).kind);
@@ -1081,7 +1119,7 @@ int main(int argc, char** argv) {
             for (int i = 0; i < pieces; ++i) {
                 movers.update(*grid, roads, registry, sim.emergencies(), span / float(pieces));
                 boats.update(*grid, span / float(pieces), std::min(1.0f, weather.state().wind.length() * 0.8f));
-                agents.setViewer(camera.eye());
+                agents.setViewer(camera.eye()); agents.setView(camera.viewProjection()); agents.setPlayer(player.at(), player.on() && player.mode() == Player::Mode::Walk);
                 agents.update(*grid, roads, span / float(pieces));
                 if (city.ages.age >= 3) street.update(roads, agents.traffic().clock(), camera.eye(), span / float(pieces));
             }
@@ -1115,6 +1153,14 @@ int main(int argc, char** argv) {
             stormy = want;
         }
         const Vec3 steady = camera.focus();
+        if (!lookFor.empty()) {
+            // Face to face with somebody of the kind asked for.
+            const auto fits = [&](const AgentManager::Person& p) {
+                using namespace citizenmesh; if (!p.valid) return false; const Look& k = p.look;
+                return lookFor == "baby" ? k.arms == Arms::Carry : lookFor == "pram" ? k.arms == Arms::Push : lookFor == "expecting" ? k.expecting : lookFor == "elder" ? k.stage == Stage::Elder : lookFor == "pupil" ? k.stage == Stage::Teen || k.stage == Stage::Child : lookFor == "talk" ? p.mind && p.mind->chatting > 1.5f : lookFor == "woman" ? k.woman && k.stage == Stage::Adult : !k.woman && k.stage == Stage::Adult; };
+            if (lookId < 0 || !agents.person(lookId).valid) { lookId = -1; for (int i = 0; i < agents.personCount(); ++i) if (fits(agents.person(i))) { lookId = i; break; } }
+            if (lookId >= 0) { const AgentManager::Person p = agents.person(lookId); const float a = (p.heading + lookTurn) * kDeg2Rad; const Vec3 aim = p.at + Vec3{0, 0.19f, 0}, eye = aim + Vec3{std::sin(a) * lookFrom, 0.05f + lookFrom * 0.10f, std::cos(a) * lookFrom}; camera.setFocus(p.at); camera.setDistance(6.0f); camera.ride(eye, (aim - eye).normalised(), {0, 1, 0}); }
+        }
         if (const float quake = gameSpeed > 0.0f ? city.disasters.shake() : 0.0f; quake > 0.01f && rideKind < 0 && !player.on() && !away.on()) { const float c = float(current) * 31.0f, k = quake * std::min(0.45f, camera.distance() * 0.007f); camera.setFocus(steady + Vec3{std::sin(c * 1.3f) * k, std::sin(c * 1.9f + 1.0f) * k * 0.7f, std::sin(c * 1.1f + 2.0f) * k}); }
         if (rideKind >= 0) {
             Vec3 at, way, up;
@@ -1162,6 +1208,7 @@ int main(int argc, char** argv) {
             weather.tick(city.season01,
                          float(std::min(dt, 0.1f)) * gameSpeed / CitySimulation::kSecondsPerDay * 0.25f);
         const WeatherState& sky = weather.state();
+        graves.update(registry, city.families, city.elapsedDays + city.clockOffset, city.hour, city.ages.age, camera.eye());
         farms.update(*grid, registry, city.hour, city.month, camera.eye(), std::min(0.1f, dt) * std::min(gameSpeed, 3.0f));
         rockets.update(registry, city.space, std::min(0.1f, dt));
         rides.update(registry, city.fair, city.hour, camera.eye(), std::min(0.1f, dt) * std::min(gameSpeed, 1.0f));
@@ -1244,7 +1291,7 @@ int main(int argc, char** argv) {
             if (layers & 0x01) terrainView.drawGround();
             if (layers & 0x02) roads.draw();
             if (layers & 0x04) { registry.draw(); sim.farms().draw(); }
-            if (layers & 0x20) { if (player.on() && !inMenu) player.draw(); agents.draw(); movers.draw(); boats.draw(); crowds.draw(); farms.draw(); rockets.draw(); if (city.ages.age >= 3) street.draw(); rides.draw(); matchDay.draw(); catastrophe.draw(); }
+            if (layers & 0x20) { if (player.on() && !inMenu) player.draw(); agents.draw(); movers.draw(); boats.draw(); crowds.draw(); farms.draw(); graves.draw(); rockets.draw(); if (city.ages.age >= 3) street.draw(); rides.draw(); matchDay.draw(); catastrophe.draw(); }
             // Leaves are flat cards, seen from both sides.
             if (layers & 0x08) { gl::Disable(gl::CULL_FACE); terrainView.drawScenery(); gl::Enable(gl::CULL_FACE); }
         };
@@ -1491,7 +1538,7 @@ int main(int argc, char** argv) {
                 }
                 c.gift = giftText(giftOf(p.seed));
                 for (const Band& b : city.music.bands) if (std::find(b.members.begin(), b.members.end(), p.seed) != b.members.end()) c.band = b.name();
-                if (!p.name.empty()) { c.name = p.name; c.age = p.age; if (c.job == "Resident" || c.job == "Out shopping" || c.job == "Student" || c.job == "Child") c.job = p.work; c.family = p.family; }
+                if (!p.name.empty()) { c.name = p.name; c.age = p.age; if (c.job == "Resident" || c.job == "Out shopping" || c.job == "Student" || c.job == "Child") c.job = p.work; c.family = p.family; c.looks = p.looks; c.flat = p.flat; }
                 c.home = p.home;
                 const auto& all = registry.buildings();
                 if (p.home >= 0 && size_t(p.home) < all.size() && all[size_t(p.home)].def) {
@@ -1658,6 +1705,8 @@ int main(int argc, char** argv) {
                     for (const BuildingInstance& b : registry.buildings()) if (MusicScene::seats(b) > 0) { hud.inspect(b.id); if (b.def->id == "concert_arena") break; }
                 if (forcedUi == "menu")     hud.openWindow(Hud::Window::Menu);
                 if (forcedUi == "people")   hud.openWindow(Hud::Window::People);
+                if (forcedUi == "graves") for (const BuildingInstance& b : registry.buildings()) if (Families::plots(b)) { hud.inspect(b.id); break; }
+                if (forcedUi == "family") { int32_t best = -1; int flat = 0, most = -1; for (const BuildingInstance& b : registry.buildings()) if (b.def && b.occupants > 0) for (int k = 0; k < Families::homesIn(b); ++k) { const Household h = city.families.at(registry, b.id, k, city.elapsedDays + city.clockOffset); int score = std::min(4, int(h.members.size())) * 2 + (h.books.due >= 0) * 4 + h.books.behind() * 2; for (const Account::Note& n : h.books.diary) score += n.what != Moment::None; if (score > most) { most = score; best = b.id; flat = k; } } hud.visit(best, flat); }
                 if (forcedUi == "home")
                     for (const BuildingInstance& b : registry.buildings())
                         if (b.def && b.occupants > 0) { hud.inspect(b.id); break; }

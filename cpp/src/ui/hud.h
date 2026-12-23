@@ -62,7 +62,7 @@ struct HudActions {
 
 class Hud {
 public:
-    enum class Window { None, Budget, Settings, Building, People, Person, Menu, Bands, Travel, Districts, Lines, Disasters, Junction, Ages };
+    enum class Window { None, Budget, Settings, Building, People, Person, Menu, Bands, Travel, Districts, Lines, Disasters, Junction, Ages, Family };
 
     HudActions draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
                     const BuildingRegistry& registry, const Thumbnails& thumbs,
@@ -102,9 +102,10 @@ public:
     void setClock(double now) { now_ = now; }
     void reset() { category_ = BuildCategory::Count; window_ = Window::None; inspected_ = -1; dismissedBefore_ = -1.0; guideHidden_ = false; layer_ = CityLayer::Normal; layersOpen_ = false; pins_.clear(); status_.clear(); }
     // Someone in the street, and what they have to say.
-    struct Citizen { uint32_t seed = 0; std::string family, doing, thought, likes; float need[4] = {}; std::string gift, band; int age = 0; std::string name, job, says; int32_t home = -1; float stars = 0.0f; Topic worst = Topic::Power; };
+    struct Citizen { uint32_t seed = 0; int flat = 0; std::string looks, family, doing, thought, likes; float need[4] = {}; std::string gift, band; int age = 0; std::string name, job, says; int32_t home = -1; float stars = 0.0f; Topic worst = Topic::Power; };
     void meet(Citizen c) { citizen_ = std::move(c); window_ = Window::Person; }
     void think(const std::string& doing, const std::string& thought, const std::string& likes, const float* need) { citizen_.doing = doing; citizen_.thought = thought; citizen_.likes = likes; for (int i = 0; i < 4; ++i) citizen_.need[i] = need[i]; }
+    void visit(int32_t home, int flat) { inspected_ = home; flat_ = flat; window_ = Window::Family; }
     void setStatusLine(const std::string& s) { status_ = s; }
     bool pointerOverUi() const { return pointerOverUi_; }
     UiSettings& settings() { return settings_; }
@@ -126,6 +127,8 @@ private:
     void drawPins(Frame& f);
     void drawPeople(Frame& f);
     void drawPerson(Frame& f);
+    void drawFamily(Frame& f);
+    void drawGraves(Frame& f, const BuildingInstance& b, float x, float cy, float w);
     void drawBands(Frame& f);
     void drawTravel(Frame& f);
     void drawMenu(Frame& f);
@@ -151,6 +154,7 @@ private:
     BuildCategory category_ = BuildCategory::Count;
     Window  window_ = Window::None;
     int32_t inspected_ = -1;
+    int     flat_ = 0;                      // which household of the building
     int     page_ = 0;
     int     focus_ = -1, widgets_ = 0;      // keyboard focus, widgets last frame
     int     dragging_ = -1;

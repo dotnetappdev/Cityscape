@@ -218,6 +218,7 @@ void Player::walk(World& w, const Controls& c, float dt) {
     const auto may = [&](const Vec3& p) { return p.x > 1 && p.z > 1 && p.x < float(w.grid.width()) - 1 && p.z < float(w.grid.depth()) - 1 && !blocked(w, p, at_.y, 0.045f) && (swimming_ || !standing_ || ground(w, p, at_.y) < at_.y + 0.22f); };
     if (blocked(w, at_, at_.y, 0.0f)) at_ += step;                   // somehow inside: let them out
     else if (may(at_ + step)) at_ += step; else if (may(at_ + Vec3{step.x, 0, 0})) at_.x += step.x; else if (may(at_ + Vec3{0, 0, step.z})) at_.z += step.z; else pace_ *= 0.4f;
+    if (const Vec3 room = w.agents.makeRoom(at_, 0.06f); may(room)) at_ = room;             // round people, not through them
     stride_ += flat(at_ - was) / (citizenmesh::kStride * (run ? 1.5f : 1.0f));
     static_cast<void>(c.up);
     if (swimming_) { at_.y = glide(at_.y, level - 0.17f, 6, dt); vy_ = 0; standing_ = true; me.energy = std::max(0.0f, me.energy - (n > 0.1f ? 0.6f : 0) * dt); }

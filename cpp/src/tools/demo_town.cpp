@@ -396,7 +396,7 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
                                      buildingdb::get("market")};
 
     // What this age is known for.
-    static const char* pride[5][9] = {{"stone_circle", "big_fire", "painted_cave", "healer_hut", "watch_post", "big_fire", "well", "healer_hut", nullptr}, {"castle", "monastery", "market", "church", "med_inn", "watch_post", "stone_circle", "healer_hut", "med_inn"}, {"castle", nullptr}, {nullptr}, {"power_fusion", "castle", nullptr}};
+    static const char* pride[5][9] = {{"stone_circle", "big_fire", "painted_cave", "healer_hut", "watch_post", "barrow", "well", "healer_hut", nullptr}, {"castle", "monastery", "market", "church", "med_inn", "watch_post", "stone_circle", "healer_hut", "cemetery"}, {"cemetery_large", "castle", nullptr}, {"cemetery_large", nullptr}, {"cemetery_large", "power_fusion", "castle", nullptr}};
     if (age == 4) for (int i = 0; i < 26; ++i) {                // a skyline, before the houses take the middle
         const BuildingDef* def = buildingdb::get(i < 2 ? "power_fusion" : i % 3 == 0 ? "grow_space_spire" : i % 3 == 1 ? "grow_space_garden" : i % 6 == 2 ? "grow_res_tower" : "grow_space_garden");
         for (int attempt = 0; attempt < 700; ++attempt) { const float a = rng.range(0.0f, kTwoPi), d = i < 2 ? rng.range(14.0f, 24.0f) : rng.range(1.0f, 15.0f); if (tryPlace(grid, registry, *def, {centre.x + int(std::cos(a) * d), centre.z + int(std::sin(a) * d)}, rng, report.buildings, report.rejected)) break; }

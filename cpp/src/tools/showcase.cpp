@@ -170,6 +170,18 @@ bool build(const std::string& name, MeshBuilder& mb, float& widthOut, float& dep
         widthOut = 2.3f; depthOut = 1.0f;
         return true;
     }
+    if (name == "portraits" || name == "stages") {
+        // Everybody at every time of life, or six faces close to.
+        const bool close = name == "portraits"; float x = 0.12f;
+        for (int i = 0; i < (close ? 7 : 11); ++i) {
+            citizenmesh::Look l; l.woman = i % 2; l.stage = close ? (i == 4 ? citizenmesh::Stage::Child : i == 5 ? citizenmesh::Stage::Elder : citizenmesh::Stage::Adult) : citizenmesh::Stage(std::min(4, i / 2)); if (i == 10) { l.woman = true; l.stage = citizenmesh::Stage::Adult; l.arms = citizenmesh::Arms::Push; } if (!close && i == 7) l.expecting = true;
+            mb.pushMatrix(); mb.translate({x, close && i == 4 ? 0.09f : 0.0f, 0.5f}); mb.rotateY(close ? float(i % 3 - 1) * 24.0f : i == 10 ? 60.0f : float(i % 3 - 1) * 14.0f);
+            citizenmesh::build(mb, l.stage == citizenmesh::Stage::Child && !close ? CitizenRole::Student : CitizenRole::Resident, 700 + i * 37, !close && i == 6 ? citizenmesh::kPhone : !close && i == 10 ? 2 : citizenmesh::kStand, 2, nullptr, &l);
+            if (i == 10) { mb.translate({0, 0, 0.19f}); citizenmesh::pram(mb, palette::hex("35566B")); mb.translate({0, 0.128f, 0.0f}); mb.rotateY(90.0f); citizenmesh::baby(mb, citizenmesh::dress(5, citizenmesh::skinColour(0.3f), {}, {}, false, citizenmesh::Stage::Toddler)); }
+            mb.popMatrix(); x += close ? 0.11f : 0.17f;
+        }
+        widthOut = x; depthOut = 1.0f; return true;
+    }
     if (name == "boats") {
         float x = 0.5f;
         for (int k = 0; k < int(BoatKind::Count); ++k) {

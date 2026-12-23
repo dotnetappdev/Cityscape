@@ -49,18 +49,29 @@ public:
     void setHomes(const BuildingRegistry& registry, const Families& families, double day);
     // Crews and their vehicles are drawn with the rest of the traffic.
     void setEmergencies(const class Emergencies* e) { emergencies_ = e; }
-    struct Person { int32_t home = -1; uint32_t seed = 0; Vec3 at{}; const char* job = ""; bool valid = false, inside = false; const Mind* mind = nullptr; std::string name, work, family; int age = 0; };
+    struct Person { int32_t home = -1; uint32_t seed = 0; Vec3 at{}; const char* job = ""; bool valid = false, inside = false; const Mind* mind = nullptr; std::string name, work, family, looks; int age = 0, flat = 0; citizenmesh::Look look; float heading = 0; };
     // Where the camera is, so people near it get the detailed models.
     void setViewer(const Vec3& eye) { viewer_ = eye; }
+    void setView(const Mat4& viewProjection) { view_ = viewProjection; culls_ = true; }
     int  personCount() const { return int(agents_.size()); }
     Person person(int index) const;
     int  shoppersInside() const { return inside_; }
     int  purchases() const { return purchases_; }
+    // Whoever the player is walking about as: people go round them too.
+    void setPlayer(const Vec3& at, bool on) { player_ = at; playerOn_ = on; }
+    // Somewhere for a person of radius `r` to stand that nobody else is standing.
+    Vec3 makeRoom(Vec3 at, float r) const;
+    // Pairs of people overlapping by more than a brush of the shoulders, and
+    // people who have got nowhere for a while.
+    int  overlapping() const { return overlaps_; }
+    int  jammed() const { int n = 0; for (const Agent& a : agents_) n += a.held > 6.0f; return n; }
     void draw() const;
     // Light thrown on the road ahead of each vehicle. Additive, after dark.
     void drawBeams() const { beams_.draw(); }
 
     int vehicleCount()   const { return traffic_.count(); }
+    int corners() const { return int(vertices_.size()); }
+    int trafficCorners() const { return trafficCorners_; }
     int pedestrianCount() const { return pedestrianCount_; }
     int strandedCount()  const { return stranded_; }
 
@@ -72,12 +83,18 @@ private:
     };
 
     // People are modelled the first time each pose is needed.
-    static constexpr int kLooks = 8;        // different people in each role
-    const Template& person(int look, int pose, int detail);
-    void drawPerson(int look, int pose, const Mat4& at);
+    // A shape is a role, a sex, a time of life, a cut of clothes and a pose; the
+    // colours of the person wearing it are filled in as it is drawn.
+    static constexpr int kLooks = 8;        // cuts of clothes and hair in each role
+    struct Shape { Template tpl; uint32_t used = 0; };
+    const Template& person(int role, int variant, const citizenmesh::Look& look, int pose, int detail);
+    void drawPerson(int role, int variant, const citizenmesh::Look& look, const citizenmesh::Dye& dye, int pose, const Mat4& at);
     void drawWalker(const Agent& agent, bool walking);
-    std::vector<Template> people_;
-    Vec3 viewer_{};
+    void appendPainted(const Template& tpl, const Mat4& transform, const citizenmesh::Dye& dye);
+    std::unordered_map<uint64_t, Shape> people_;
+    uint32_t frame_ = 0; Template pram_, baby_;
+    Vec3 viewer_{}; Mat4 view_{}; bool culls_ = false;
+    bool inView(const Vec3& at, float size) const;
 
     struct Agent {
         int   templateIndex = 0;
@@ -101,10 +118,21 @@ private:
         float  bagHours = 1.0f;  // how long this visit is
         float  bag = 0.0f;       // seconds left carrying the shopping
         Mind   mind;
-        std::string name, title, family; int age = 0, flat = 0;
+        std::string name, title, family, looks; int age = 0, flat = 0, slot = -1;
+        citizenmesh::Look look; citizenmesh::Dye dye, babyDye; bool pram = false;
+        float  room = 1.0f, held = 0.0f;   // how freely they can walk, and how long they have been stuck
         int    with = -1;         // a child out with this person
     };
 
+    // Everybody out of doors takes up space: a circle for a person, another for
+    // the pram in front of them, a box for a car.
+    struct Body { Vec3 at; float r; int agent; float give; };
+    struct Box { Vec3 at; float heading, length; };
+    std::vector<Body> bodies_; std::vector<Box> boxes_; std::vector<std::pair<int, bool>> outdoors_;
+    std::unordered_map<int64_t, std::vector<int>> cells_;
+    Vec3 player_{}; bool playerOn_ = false; int overlaps_ = 0;
+    void standClear(const WorldGrid& grid, const RoadNetwork& roads, float dt);
+    void shows(const Agent& agent, bool walking) { outdoors_.push_back({int(&agent - agents_.data()), walking}); }
     Agent makePedestrian();
     bool goSomewhere(const RoadNetwork& roads, Agent& agent, int index);
     void meetOthers();
@@ -121,7 +149,7 @@ private:
     Coord randomTile(const RoadNetwork& roads, Rng& rng, bool onFoot) const;
     void  appendTransformed(const Template& tpl, const Mat4& transform);
 
-    std::vector<Template> templates_;
+    std::vector<Template> templates_, lite_;
 
     std::vector<Agent>  agents_;
     std::vector<Coord>  drivable_;
@@ -139,7 +167,7 @@ private:
     Mesh                  beams_;
     void  addBeam(const RoadNetwork& roads, const Vec3& position, float heading, float length);
 
-    int pedestrianCount_ = 0;
+    int pedestrianCount_ = 0, trafficCorners_ = 0;
     int stranded_ = 0;
     float refreshTimer_ = 0.0f;
     float clock_ = 0.0f;

@@ -190,7 +190,7 @@ vec2 courses(vec2 uv, vec2 size, float joint, float bond) {
 // Every surface texture in the game, worked out from world position. Buildings
 // only ever turn by right angles, so projecting along the dominant axis works.
 vec3 surfaceTexture(int m, vec3 albedo, vec3 p, vec3 n, inout float roughness) {
-    if (m == 0 || m == 4 || m == 9) return albedo;
+    if (m == 0 || m == 4 || m == 9 || m >= 18) return albedo;
     vec3 an = abs(n);
     vec2 uv = an.y > 0.75 ? p.xz : (an.x > an.z ? p.zy : p.xy);
     float grime = 0.86 + 0.28 * fbm(uv * 1.7);
@@ -506,11 +506,17 @@ void main() {
     // Cast shadows take out the direct sun only. The ambient term stays, so
     // what is in shadow is still readable rather than black.
     float visible = mix(1.0, sunVisibility(vWorldPos, ndl), uShadowStrength);
+    vec3 scatter = vec3(0.0);
+    if (material == 18) {
+        // Skin: light bleeds past the edge of the shadow, reddest furthest in.
+        float w = dot(n, l);
+        scatter = (max(vec3(0.0), (vec3(w) + vec3(0.42, 0.20, 0.12)) / (1.0 + vec3(0.42, 0.20, 0.12))) - vec3(ndl)) * visible;
+    }
     wrapped *= visible;
 
     // Metal has no diffuse of its own: its colour comes out of the
     // reflection instead, which is what makes it look like metal.
-    vec3 diffuse = albedo * (1.0 - metalness) * (ambient + sunCol * wrapped);
+    vec3 diffuse = albedo * (1.0 - metalness) * (ambient + sunCol * (vec3(wrapped) + scatter));
 
     // Specular. A dielectric reflects a few per cent of what hits it; a
     // metal reflects its own colour. Either way the highlight is what tells
@@ -537,6 +543,8 @@ void main() {
     vec3 reflected  = skyCol * envFresnel * gloss;
 
     vec3 lit = diffuse + direct + reflected;
+    if (material == 19) lit += albedo * (ambient * 0.5 + sunCol * visible * 0.12) * pow(1.0 - ndv, 3.0) * 0.8;
+    if (material == 18) lit += vec3(0.35, 0.10, 0.06) * albedo * ambient * pow(1.0 - ndv, 2.0);
     vec3 mirrorAdd = vec3(0.0);
 
     if (material == 4) {

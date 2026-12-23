@@ -496,13 +496,13 @@ void Hud::drawBuilding(Frame& f) {
     const int needs = 1 + (b->def->powerDemand > 0.01f) + (b->def->waterDemand > 0.01f) + (b->def->sewageOutput > 0.01f);
     const bool lived = b->occupants > 0;
     const Household kin = lived ? f.city.families.at(f.registry, b->id, 0, f.city.elapsedDays + f.city.clockOffset) : Household{};
-    const float familyH = lived ? 52.0f + 19.0f * float(std::min<size_t>(6, kin.members.size())) : 0.0f;
+    const float familyH = lived ? 66.0f + 19.0f * float(std::min<size_t>(6, kin.members.size())) : 0.0f;
     const bool stage = MusicScene::seats(*b) > 0;
     const Service force = Forces::of(*b);
     const bool base = force != Service::Count;
     const std::string& kind = b->def->id;
     const bool goes = kind == "train_station" || kind == "ferry_terminal" || kind == "airport_terminal" || kind == "airport_pier" || kind == "travel_agent";
-    const float w = 320, h = 164.0f + (stage ? 178.0f : 0.0f) + (base ? 118.0f : 0.0f) + (goes ? 76.0f : 0.0f) + (kind == "space_centre" ? 142.0f : 0.0f) + (Funfair::holds(*b) > 0 ? 188.0f : 0.0f) + (Matches::seats(*b) > 0 ? 150.0f : 0.0f) + (lived ? 76.0f : 0.0f) + familyH + float(needs) * 25.0f + (b->isShop() ? 74.0f : 0.0f) + 6.0f;
+    const float w = 320, h = 164.0f + (stage ? 178.0f : 0.0f) + (base ? 118.0f : 0.0f) + (goes ? 76.0f : 0.0f) + (kind == "space_centre" ? 142.0f : 0.0f) + (Funfair::holds(*b) > 0 ? 188.0f : 0.0f) + (Matches::seats(*b) > 0 ? 150.0f : 0.0f) + (lived ? 76.0f : 0.0f) + familyH + (Families::plots(*b) ? 162.0f : 0.0f) + float(needs) * 25.0f + (b->isShop() ? 74.0f : 0.0f) + 6.0f;
     const float x = f.W() - w - 14, y = 14;
     f.surface(x, y, w, h, 14);
     f.text(x + 16, y + 28, 18, t.ink, b->def->displayName);
@@ -558,10 +558,11 @@ void Hud::drawBuilding(Frame& f) {
         const int more = Families::homesIn(*b) - 1;
         f.text(x + 16, cy, 15, t.accent, kin.members.size() > 1 ? "The " + kin.surname + " family" : kin.members.empty() ? "Nobody in" : kin.nameOf(0));
         f.text(x + w - 16, cy, 13, t.dim, more > 0 ? "and " + number(more) + (more == 1 ? " other home" : " other homes") : "", TextAlign::Right);
-        for (size_t i = 0; i < std::min<size_t>(6, kin.members.size()); ++i) { const Member& m = kin.members[i]; f.text(x + 16, cy + 22 + float(i) * 19, 13.5f, t.ink, m.first + ", " + std::to_string(m.age)); f.text(x + 118, cy + 22 + float(i) * 19, 13, t.dim, m.job + (m.wage ? ", " + money(m.wage) + " a week" : "")); }
-        f.text(x + 16, cy + familyH - 28, 13, t.dim, kin.income ? "They bring home " + money(kin.income) + " a week" : "Living on a pension or savings");
+        for (size_t i = 0; i < std::min<size_t>(6, kin.members.size()); ++i) { const Member& m = kin.members[i]; f.text(x + 16, cy + 22 + float(i) * 19, 13.5f, t.ink, m.first + ", " + std::to_string(m.age)); f.text(x + 118, cy + 22 + float(i) * 19, 13, t.dim, m.job); }
+        if (f.button(x + 16, cy + familyH - 44, w - 32, 34, "Their life and money", true, !kin.members.empty())) { flat_ = 0; window_ = Window::Family; }
         cy += familyH;
     }
+    if (const int plots = Families::plots(*b)) { drawGraves(f, *b, x, cy, w); cy += 162.0f; (void)plots; }
     if (Matches::seats(*b) > 0) {
         Matches& v = f.city.matches; const Sport sp = Matches::sportAt(*b); const Matches::Game* g = v.at(b->id); const int k = int(sp);
         const std::string home = Matches::homeName(sp, f.city.name);
@@ -962,9 +963,54 @@ void Hud::drawTravel(Frame& f) {
     else f.text(x + 22, y + h - 28, 12.5f, t.dim, "Dearer tickets put people off. A travel agent in town sends more people away for the day.");
 }
 
+void Hud::drawGraves(Frame& f, const BuildingInstance& b, float x, float cy, float w) {
+    const Theme& t = f.t; const Families& all = f.city.families; const int room = Families::plots(b), used = all.buried(b.id), waiting = all.waiting();
+    f.text(x + 16, cy, 15, t.accent, "Resting here"); f.text(x + w - 16, cy, 13.5f, t.ink, number(used) + " of " + number(room), TextAlign::Right);
+    f.box(x + 16, cy + 14, w - 32, 7, 3.5f, t.track); if (used) f.box(x + 16, cy + 14, std::max(7.0f, (w - 32) * std::min(1.0f, float(used) / float(std::max(1, room)))), 7, 3.5f, used >= room ? t.bad : t.good);
+    int row = 0; for (size_t i = all.graves.size(); i-- > 0 && row < 4;) { const Families::Grave& g = all.graves[i]; if (g.place != b.id) continue; f.text(x + 16, cy + 42 + float(row) * 20, 13.5f, t.ink, g.name); f.text(x + w - 16, cy + 42 + float(row) * 20, 13, t.dim, "aged " + std::to_string(g.age), TextAlign::Right); ++row; }
+    if (!row) f.text(x + 16, cy + 42, 13.5f, t.dim, "Nobody yet");
+    f.text(x + 16, cy + 128, 13, waiting ? t.bad : t.dim, waiting ? number(waiting) + " more waiting. The town needs another graveyard." : used >= room ? "Full. The next one will need somewhere else." : "Funerals are held late in the morning.");
+}
+
+// A family: who they are, what comes in and goes out, and what has been going on.
+void Hud::drawFamily(Frame& f) {
+    const auto& all = f.registry.buildings(); const BuildingInstance* b = inspected_ >= 0 && size_t(inspected_) < all.size() ? &all[size_t(inspected_)] : nullptr;
+    if (!b || !b->def || b->occupants <= 0) { window_ = Window::None; return; }
+    Families& fam = f.city.families; const double day = f.city.elapsedDays + f.city.clockOffset; const int homes = Families::homesIn(*b); flat_ = std::clamp(flat_, 0, homes - 1);
+    const Household h = fam.at(f.registry, b->id, flat_, day); if (h.members.empty()) { window_ = Window::None; return; }
+    const Theme& t = f.t; const Account& a = h.books; int cost[kBills]; Household on = h; on.books.off = 0; fam.bills(on, *b, cost); const int owe = fam.owed(h, *b);
+    int notes = 0; while (notes < 5 && a.diary[notes].what != Moment::None) ++notes;
+    const float w = 392, rows = float(std::min<size_t>(7, h.members.size())), H = 398.0f + rows * 21.0f + 19.0f * float(std::max(1, notes)), x = f.W() - w - 14, y = 14;
+    f.surface(x, y, w, H, 14);
+    f.text(x + 16, y + 28, 18, t.ink, h.members.size() > 1 ? "The " + h.surname + " family" : h.nameOf(0)); f.close(x + w - 44, y + 12);
+    f.text(x + 16, y + 50, 13, t.dim, b->def->displayName + (homes > 1 ? ", home " + std::to_string(flat_ + 1) + " of " + std::to_string(homes) : std::string()));
+    if (homes > 1) { if (f.button(x + w - 122, y + 12, 34, 30, "<", false, true, 15)) flat_ = (flat_ + homes - 1) % homes; if (f.button(x + w - 84, y + 12, 34, 30, ">", false, true, 15)) flat_ = (flat_ + 1) % homes; }
+    float cy = y + 78;
+    for (size_t i = 0; i < size_t(rows); ++i, cy += 21) {
+        const Member& m = h.members[i]; f.text(x + 16, cy, 13.5f, t.ink, m.first + (m.age ? ", " + std::to_string(m.age) : std::string()));
+        f.text(x + 112, cy, 13, t.dim, m.expecting ? "Expecting. " + m.job : m.job); f.text(x + w - 16, cy, 13, t.ink, m.wage ? money(m.wage) + " a week" : m.child && m.age >= 5 && m.work >= 0 ? std::string("Grade ") + Families::grade(m.learned) : "", TextAlign::Right);
+    }
+    cy += 8; const float mood = float(a.mood) * 0.01f; f.text(x + 16, cy, 13, t.dim, mood > 0.75f ? "Very happy" : mood > 0.55f ? "Getting on fine" : mood > 0.35f ? "Finding it hard" : "Struggling"); f.box(x + 142, cy - 4, w - 158, 8, 4, t.track); f.box(x + 142, cy - 4, std::max(8.0f, (w - 158) * mood), 8, 4, mood > 0.55f ? t.good : mood > 0.35f ? palette::hex("C98A12") : t.bad);
+    cy += 30; const int in = Families::incoming(h, f.city.ages.age); f.text(x + 16, cy, 15, t.accent, "Each month"); f.text(x + w - 16, cy, 13.5f, t.ink, money(in) + " coming in", TextAlign::Right); cy += 23;
+    int out = 0;
+    for (int i = 0; i < kBills; ++i) {
+        const float bx = x + 16 + float(i % 2) * (w * 0.5f - 6), by = cy + float(i / 2) * 20, right = bx + w * 0.5f - 32; const bool off = a.off & (1 << i); if (!off) out += cost[i];
+        f.text(bx, by, 12.5f, t.dim, fam.billName(i)); f.text(right, by, 12.5f, off || a.late[i] ? t.bad : t.ink, off ? "Cut off" : a.late[i] ? std::to_string(int(a.late[i])) + " late" : cost[i] ? money(cost[i]) : "None", TextAlign::Right);
+    }
+    cy += 84; f.text(x + 16, cy, 13.5f, t.ink, "Bills come to " + money(out)); f.text(x + w - 16, cy, 13.5f, owe ? t.bad : t.good, owe ? "They owe " + money(owe) : money(int(a.savings)) + " in the bank", TextAlign::Right);
+    cy += 30; f.text(x + 16, cy, 15, t.accent, "Lately"); cy += 22;
+    if (!notes) { f.text(x + 16, cy, 13, t.dim, "Nothing out of the ordinary."); cy += 19; }
+    for (int i = 0; i < notes; ++i, cy += 19) { const int ago = std::max(0, int((day - double(a.diary[i].day)) / 24.0)); f.text(x + 16, cy, 12.5f, t.ink, fam.say(a.diary[i], h)); f.text(x + w - 16, cy, 12, t.dim, ago == 0 ? "now" : ago < 12 ? std::to_string(ago) + "m" : std::to_string(ago / 12) + "y", TextAlign::Right); }
+    cy = y + H - 88; const float bw = (w - 40) * 0.5f; bool pupils = false; for (const Member& m : h.members) pupils |= m.child && m.age >= 5;
+    if (f.button(x + 16, cy, bw, 34, a.starred ? "Following them" : "Follow their news", a.starred, h.known, 13.5f)) fam.star(b->id, flat_);
+    if (f.button(x + 24 + bw, cy, bw, 34, owe ? "Pay the " + money(owe) + " they owe" : "Nothing owed", false, h.known && owe > 0 && f.city.funds >= owe, 13.5f)) { f.city.funds -= owe; fam.settle(b->id, flat_, day); }
+    if (f.button(x + 16, cy + 40, bw, 34, a.due >= 0.0f ? "Baby on the way" : "Suggest a baby", false, h.known && fam.canTry(h), 13.5f)) fam.tryForBaby(b->id, flat_, day);
+    if (f.button(x + 24 + bw, cy + 40, bw, 34, "Change school", false, h.known && pupils, 13.5f)) { fam.nextSchool(f.registry, b->id, flat_, day); const Household now = fam.at(f.registry, b->id, flat_, day); for (const Member& m : now.members) if (m.child && m.age >= 5 && m.work >= 0) { const BuildingInstance& s = all[size_t(m.work)]; note_ = m.first + " goes to the " + s.def->displayName + " at " + std::to_string(s.origin.x) + ", " + std::to_string(s.origin.z); noteUntil_ = now_ + 4; f.out.goTo = true; f.out.place = s.worldCentre; break; } }
+}
+
 void Hud::drawPerson(Frame& f) {
     const Theme& t = f.t;
-    const float w = 340, mind = citizen_.doing.empty() ? 0.0f : 196.0f, h = (citizen_.gift.empty() ? 206.0f : 250.0f) + mind, x = f.W() - w - 14, y = 14;
+    const float w = 340, mind = citizen_.doing.empty() ? 0.0f : 214.0f, h = (citizen_.gift.empty() ? 206.0f : 250.0f) + mind, x = f.W() - w - 14, y = 14;
     f.surface(x, y, w, h, 14);
     f.text(x + 16, y + 28, 18, t.ink, citizen_.name);
     f.close(x + w - 44, y + 12);
@@ -984,9 +1030,9 @@ void Hud::drawPerson(Frame& f) {
             const float bx = x + 16 + float(i % 2) * 158, by = my + 56 + float(i / 2) * 26, k = saturate(1.0f - citizen_.need[i]);
             f.text(bx, by, 12.5f, t.dim, what[i]); f.box(bx + 62, by - 4, 78, 8, 4, t.track); f.box(bx + 62, by - 4, std::max(8.0f, 78 * k), 8, 4, k > 0.55f ? t.good : k > 0.28f ? palette::hex("C98A12") : t.bad);
         }
-        f.text(x + 16, my + 112, 12.5f, t.dim, citizen_.likes);
+        f.text(x + 16, my + 112, 12.5f, t.dim, citizen_.likes); f.text(x + 16, my + 130, 12.5f, t.dim, citizen_.looks);
         const auto kin = f.ui.wrap(citizen_.family, 13 * f.S, (w - 32) * f.S);
-        for (size_t i = 0; i < std::min<size_t>(2, kin.size()); ++i) f.text(x + 16, my + 134 + float(i) * 18, 13, t.ink, kin[i]);
+        for (size_t i = 0; i < std::min<size_t>(2, kin.size()); ++i) f.text(x + 16, my + 152 + float(i) * 18, 13, t.ink, kin[i]);
     }
     if (!citizen_.gift.empty()) {
         f.text(x + 16, y + 160, 14, t.accent, citizen_.gift);
@@ -994,11 +1040,11 @@ void Hud::drawPerson(Frame& f) {
     }
     if (f.button(x + 14, y + h - 50, 84, 36, "Follow", true)) { f.out.followPerson = true; window_ = Window::None; }
     if (f.button(x + 104, y + h - 50, 112, 36, "Be them")) { f.out.walk = true; f.out.walkAs = citizen_.seed; window_ = Window::None; }
-    if (f.button(x + 222, y + h - 50, w - 236, 36, "Their home", false, citizen_.home >= 0)) {
+    if (f.button(x + 222, y + h - 50, w - 236, 36, "Their family", false, citizen_.home >= 0)) {
         const auto& all = f.registry.buildings();
         if (size_t(citizen_.home) < all.size() && all[size_t(citizen_.home)].def) {
             f.out.goTo = true; f.out.place = all[size_t(citizen_.home)].worldCentre;
-            inspect(citizen_.home);
+            visit(citizen_.home, citizen_.flat);
         }
     }
 }
@@ -1288,6 +1334,7 @@ HudActions Hud::draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
     }
     if (window_ == Window::People) drawPeople(f);
     if (window_ == Window::Person) drawPerson(f);
+    if (window_ == Window::Family) drawFamily(f);
     drawAlerts(f);
     if      (window_ == Window::Budget)   drawBudget(f);
     else if (window_ == Window::Settings) drawSettings(f);

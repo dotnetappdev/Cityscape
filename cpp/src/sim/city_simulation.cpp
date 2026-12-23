@@ -83,7 +83,11 @@ void CitySimulation::update(WorldGrid& grid, RoadNetwork& roads, BuildingRegistr
         const Matches::Game& g = city.matches.games[size_t(city.matches.finished)];
         if (g.seats >= 100) { post(city, Matches::homeName(g.sport, city.name) + " " + std::to_string(g.score[0]) + ", " + Matches::awayName(g) + " " + std::to_string(g.score[1]), std::to_string(g.crowd) + " people watched the " + (g.sport == Sport::Football ? "football" : g.sport == Sport::American ? "American football" : g.sport == Sport::Baseball ? "baseball" : "ice hockey"), 0); alerts_.back().hasPlace = true; alerts_.back().place = buildings.buildings()[size_t(g.venue)].worldCentre; }
     }
-    city.families.update(clock, days, city.population, buildings);
+    {
+        Families::Conditions c; c.population = city.population; c.age = city.ages.age; c.tax = city.budget.taxResidential; c.winter = 0.5f - 0.5f * std::sin(city.season01 * kTwoPi); c.hospital = false;
+        for (const BuildingInstance& b : buildings.buildings()) if (b.def && b.def->service == ServiceKind::Health && b.isComplete()) c.hospital = true;
+        city.families.update(clock, days, c, buildings);
+    }
     if (!city.families.news.empty()) { post(city, city.families.news, city.families.detail, 0); alerts_.back().hasPlace = true; alerts_.back().place = city.families.place; }
     city.travel.update(city.population, city.happiness, city.hour, days, buildings);
     city.music.update(city.population, city.happiness, clock, buildings);
@@ -533,7 +537,9 @@ void CitySimulation::updateDemand(CityState& city) {
 void CitySimulation::updateHappiness(const BuildingRegistry& buildings, CityState& city) {
     opinion_ = opinions::ofCity(buildings, fields_, utilities_, city);
     if (city.population <= 0) return;
-    const float score = opinion_.overall - (city.funds < 0 ? 0.08f : 0.0f);
+    const float score = opinion_.overall - (city.funds < 0 ? 0.08f : 0.0f)
+        // People who can't pay their way, children with no school, and nowhere to lay the dead.
+        - 0.10f * float(city.families.tally.behind) / float(std::max(1, city.families.tally.homes)) - 0.04f * float(city.families.tally.unplaced) / float(std::max(1, city.families.tally.pupils)) - std::min(0.05f, 0.004f * float(city.families.waiting()));
     // Eased rather than snapped, so one bad hour does not swing the whole mood.
     city.happiness = lerpf(city.happiness, saturate(score), 0.12f);
 }

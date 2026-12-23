@@ -41,8 +41,8 @@ void build(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& buildings, Cit
                 }
         std::printf("starter  : nowhere for %s\n", id);
     };
-    if (age == 0) for (const char* id : {"big_fire", "well", "painted_cave", "healer_hut", "watch_post", "stone_circle"}) put(id);
-    else if (age == 1) for (const char* id : {"well", "market", "church", "monastery", "watch_post", "castle"}) put(id);
+    if (age == 0) for (const char* id : {"big_fire", "well", "painted_cave", "healer_hut", "watch_post", "stone_circle", "barrow"}) put(id);
+    else if (age == 1) for (const char* id : {"well", "market", "church", "monastery", "watch_post", "castle", "cemetery"}) put(id);
     else for (const char* id : {"power_coal", "water_pump", "water_tower", "sewage_septic", "police_post", "fire_post"}) put(id);
 
     int homes = 0, trade = 0;

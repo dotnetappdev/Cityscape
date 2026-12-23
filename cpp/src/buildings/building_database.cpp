@@ -874,7 +874,7 @@ void buildPlaceables() {
     {
         BuildingDef d;
         d.id              = "cemetery";
-        d.displayName     = "Cemetery";
+        d.displayName     = "Graveyard";
         d.category        = BuildCategory::Services;
         d.archetype       = BuildingArchetype::Cemetery;
         d.sizeX           = 3;
@@ -888,7 +888,7 @@ void buildPlaceables() {
         d.requiredLevel   = 3;
         d.xpReward        = 50;
         d.iconColor       = palette::hex("9AA7B4");
-        d.description     = "Every city needs one eventually.";
+        d.description     = "Somewhere to lay the dead, each with a stone of their own.";
         add(std::move(d));
     }
     {
@@ -1812,13 +1812,16 @@ void buildAges() {
     place("stone_circle", "Stone circle",  BuildCategory::Leisure,   A::Monument,    4, 4, 600, 3,  0, ServiceKind::Faith,     26, 9, 0, 4, "A great work, lined up with the sun. Needed to reach the Middle Ages.");
     place("castle",       "Castle",        BuildCategory::Services,  A::Monument,    5, 5, 2600, 14, 24, ServiceKind::Police,  34, 14, 1, 4, "Walls, towers and a keep. Needed to reach the Machine Age.");
     place("monastery",    "Monastery",     BuildCategory::Education, A::SchoolBlock, 3, 3, 480, 6, 14, ServiceKind::Education, 26, 6, 1, 1, "Monks copy books and teach. Adds to what your people know.");
+    place("barrow",       "Burial mound",  BuildCategory::Services,  A::Cemetery,    3, 3, 60, 1,   0, ServiceKind::Faith,     12, 1, 0, 0, "Where your people lay their dead, ringed with stones.");
+    place("cemetery_large", "Cemetery",    BuildCategory::Services,  A::Cemetery,    5, 5, 900, 12, 6, ServiceKind::Faith,     16, 3, 2, 4, "Room for a whole town, with a chapel and yew trees.");
+    place("crematorium",  "Crematorium",   BuildCategory::Services,  A::Cemetery,    4, 4, 1800, 22, 8, ServiceKind::Faith,    18, 2, 2, 4, "A quiet garden with a plaque for each person. Holds many more.");
     place("med_inn",      "Inn",           BuildCategory::Leisure,   A::Shop,        3, 2, 260, 4,  8, ServiceKind::Leisure,   16, 4, 1, 1, "A bed, a fire and a mug of something.");
     { BuildingDef d; d.id = "power_fusion"; d.displayName = "Fusion plant"; d.category = BuildCategory::Power; d.archetype = A::PowerPlant; d.sizeX = d.sizeZ = 4; d.cost = 9000; d.upkeepPerDay = 40; d.jobs = 24; d.powerProduced = 1400; d.waterDemand = 8; d.utilityRadius = 40; d.age = 4; d.xpReward = 400; d.iconColor = palette::hex("6FE3FF"); d.description = "A small star in a magnetic bottle. A great deal of power and no smoke at all."; add(std::move(d)); }
 
     // Everything else, by when it was invented. The rest is the Tech Age.
     static const char* first[3][60] = {
-        {"zone_res_low", "zone_com_low", "zone_industry", "zone_farm", "zone_park", "road_dirt", "path_foot", "pasture_cows", "pasture_sheep", "orchard", "granary", "well", "cemetery", "quarry", "move_building", "terrain_raise", "terrain_lower", "terrain_level", "plant_trees", "demolish"},
-        {"road_street", "road_bridge", "farmhouse", "barn", "stable", "windmill", "market", "church", "lumber_mill", "plaza", "monument", "lighthouse", "dock"},
+        {"zone_res_low", "zone_com_low", "zone_industry", "zone_farm", "zone_park", "road_dirt", "path_foot", "pasture_cows", "pasture_sheep", "orchard", "granary", "well", "quarry", "move_building", "terrain_raise", "terrain_lower", "terrain_level", "plant_trees", "demolish"},
+        {"road_street", "road_bridge", "farmhouse", "barn", "stable", "windmill", "market", "church", "cemetery", "lumber_mill", "plaza", "monument", "lighthouse", "dock"},
         {"zone_res_med", "road_avenue", "grow_res_cottage", "grow_res_house", "grow_res_terrace", "grow_com_shop", "grow_com_parade", "grow_ind_workshop", "grow_ind_works", "grow_ind_plant", "greenhouse", "irrigation_pump", "power_coal", "power_hydro", "power_substation", "water_pump", "water_tower", "water_treatment", "sewage_outlet", "sewage_septic", "sewage_treatment", "police_post", "fire_post", "clinic", "town_hall", "school_primary", "school_high", "library", "park_small", "playground", "sports_field", "bandstand", "golf_course", "funfair", "stadium", "bus_depot", "rail_track", "train_station", "ferry_terminal", "army_base", "naval_yard", "workshop", "factory", "warehouse", "district_paint", "district_rub", "bus_line", "storm_shelter", "university"}};
     for (BuildingDef& d : g_all) {
         for (int a = 0; a < 3; ++a) for (const char* id : first[a]) if (id && d.id == id) d.age = a;

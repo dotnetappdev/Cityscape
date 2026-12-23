@@ -10,6 +10,10 @@ as the game runs. The one imported asset is the Inter typeface.
 
 | | |
 | --- | --- |
+| ![People at every time of life](docs/images/people.jpg)<br>People at every time of life | ![Out with the pram](docs/images/pram.jpg)<br>Out with the pram |
+| ![A newborn](docs/images/newborn.jpg)<br>A newborn | ![Stopping to talk](docs/images/chat.jpg)<br>Stopping to talk |
+| ![Home from school](docs/images/home-from-school.jpg)<br>Home from school | ![Old and young](docs/images/elders.jpg)<br>Old and young |
+| ![A family and its bills](docs/images/household.jpg)<br>A family and its bills | ![A funeral at the cemetery](docs/images/graveyard.jpg)<br>A funeral at the cemetery |
 | ![The Stone Age](docs/images/stone-age.jpg)<br>The Stone Age | ![The Middle Ages](docs/images/middle-ages.jpg)<br>The Middle Ages |
 | ![The Machine Age](docs/images/machine-age.jpg)<br>The Machine Age | ![The Tech Age](docs/images/tech-age.jpg)<br>The Tech Age |
 | ![The Space Age](docs/images/space-age.jpg)<br>The Space Age | ![Ages and what the next one needs](docs/images/ages.jpg)<br>Ages and what the next one needs |
@@ -206,6 +210,17 @@ Press `F`, or click somebody and choose *Be them*. `Esc` makes you the mayor aga
 - **Play**: penalties, ice hockey, basketball, field goals, baseball, golf and tennis. Or buy a ticket and watch a match.
 - Doctors, food, new clothes and a night's sleep are all where you would expect them.
 
+### Families
+
+Click any home and choose *Their life and money*, or click somebody in the street and choose *Their family*.
+
+- **Growing up**: everybody ages a year for each year on the calendar, which is twelve of the days you watch, and nobody lives past 110. A pregnancy lasts nine months. Children start primary school at five and high school at eleven, and those with the grades go on to university. At 23 they leave home, and many get a first home of their own in your city.
+- **Taking after their parents**: everyone is male or female, and children inherit their skin, hair and eye colour, and how quick they are, half from each parent.
+- **Money**: wages and pensions come in once a month and the bills go out: rent, electricity, gas, water, phone, food and school things. Heating costs more in winter. After three months unpaid, the electricity, gas or phone is cut off.
+- **Getting by**: when something happens, each family weighs it up in its own way. Short of money, they might work overtime, cut back, borrow from family or put a bill off. They look for work, retrain, turn down a promotion to be at home, mend the boiler themselves, help with homework or put off having a baby until they can afford it.
+- **What you can do**: follow a family's news, pay what they owe, suggest a baby, or change which school the children go to.
+- **Graveyards**: people die, mostly of old age, and each is buried under a stone of their own, with a funeral the next morning. Build a burial mound, graveyard, cemetery or crematorium before you run out of room.
+
 ## Command line
 
 Useful while developing, and for reproducing a particular view.
@@ -228,6 +243,8 @@ Useful while developing, and for reproducing a particular view.
 | `--menu` | Start at the title screen, which is also what no flags does |
 | `--time H` | Hour of the day, 0 to 24 |
 | `--layer N` | Open a layer: 1 water, 2 sewers, 3 power, 4 to 12 the maps |
+| `--look-at WHO D T` | Face somebody from D away, T degrees round: `baby`, `pram`, `expecting`, `elder`, `pupil`, `talk`, `woman`, `man` |
+| `--lifetest YEARS` | Run everybody's family life for that many years and print a report |
 | `--settle S` | Let the streets run for S seconds before a screenshot |
 | `--incident NAME` | Set off a `fire`, `crime` or `medical` call |
 | `--age N` | The age to start in, 0 for the Stone Age to 4 for the Space Age |

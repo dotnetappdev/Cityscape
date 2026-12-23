@@ -21,13 +21,7 @@ public:
     void begin() { vertices_.clear(); indices_.clear(); }
     void place(int model, const Mat4& t) {
         const Model& m = models_[size_t(model)];
-        const uint32_t base = uint32_t(vertices_.size());
-        for (Vertex v : m.vertices) {
-            v.position = t.transformPoint(v.position);
-            v.normal = t.transformDirection(v.normal);
-            vertices_.push_back(v);
-        }
-        for (uint32_t i : m.indices) indices_.push_back(base + i);
+        stamp(vertices_, indices_, m.vertices, m.indices, t, [](uint32_t c) { return c; });
     }
     void upload() { mesh_.upload(vertices_, indices_, true); }
     void draw() const { mesh_.draw(); }

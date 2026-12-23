@@ -1,6 +1,7 @@
 #include "save/save_game.h"
 #include "buildings/building_database.h"
 
+#include <utility>
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -17,7 +18,7 @@ namespace cityscape {
 
 // Everything here is either a plain number or a run of them, written low byte
 // first on every machine the game runs on.
-constexpr uint32_t kSaveVersion = 10;     // 2: buses. 3: railways. 4: bands. 5: travel, forces. 6: space. 7: districts, bus lines, funfair, matches, families. 8: disasters, junctions. 9: disaster switches, the player. 10: ages, other worlds
+constexpr uint32_t kSaveVersion = 11;     // 11: household books, genes, graves. 2: buses. 3: railways. 4: bands. 5: travel, forces. 6: space. 7: districts, bus lines, funfair, matches, families. 8: disasters, junctions. 9: disaster switches, the player. 10: ages, other worlds
 
 struct SaveAccess {
     struct Out {
@@ -127,6 +128,7 @@ struct SaveAccess {
         o.put(p.city.fair.price); o.put(p.city.fair.total);
         o.put(p.city.matches.price); for (int i = 0; i < Matches::kSports; ++i) { o.put(p.city.matches.won[i]); o.put(p.city.matches.drawn[i]); o.put(p.city.matches.lost[i]); }
         o.put(p.city.families.weddings); o.put(p.city.families.births); o.put(uint32_t(p.city.families.babies.size())); for (const auto& v : p.city.families.babies) { o.put(v.home); o.put(v.day); }
+        familyBooks(std::as_const(p.city.families), [&](const auto& v) { o.put(v); }, [&](uint32_t n) { o.put(n); return n; });
         const Disasters& dz = p.city.disasters;
         o.put(dz.often); o.put(dz.next); o.put(dz.kind); o.put(dz.damaged); o.put(dz.destroyed); o.put(dz.hurt); o.put(dz.total);
         o.put(uint32_t(dz.lost.size())); for (const auto& l : dz.lost) { o.put(l.id); o.put(l.at); o.put(l.rotation); o.put(l.seed); o.put(l.cost); }
@@ -135,6 +137,18 @@ struct SaveAccess {
         const Life& me = p.city.life; o.put(dz.allowed); o.put(me.seed); o.put(me.cash); o.put(me.skill); o.put(me.shifts); o.put(me.outfit); o.put(me.health); o.put(me.energy); for (int32_t v : me.best) o.put(v);
         const Ages& ag = p.city.ages; o.put(ag.age); o.put(ag.knowledge); o.put(ag.flags); o.put(ag.bases); o.put(ag.marsFlags);
         for (const Band& b : m.bands) { o.put(b.seed); o.put(b.genre); o.put(b.fame); o.put(b.gigs); o.run(b.members); }
+    }
+
+    // The same list for writing and reading, so the two cannot drift apart.
+    template <typename F, typename V, typename C> static void familyBooks(F& f, V&& v, C&& count) {
+        v(f.deaths);
+        for (auto& b : f.babies) { v(b.which); v(b.learned); v(b.seed); v(b.genes.male); for (auto& g : b.genes.copy) { v(g[0]); v(g[1]); } }
+        const auto account = [&](auto& a) { v(a.home); v(a.which); v(a.seed); v(a.turn); v(a.gone); v(a.from); v(a.work[0]); v(a.work[1]); v(a.school); v(a.savings); v(a.due); v(a.idle[0]); v(a.idle[1]); v(a.paidOn); v(a.overtime); v(a.spent); for (auto& l : a.late) v(l); v(a.off); v(a.skill[0]); v(a.skill[1]); v(a.mood); v(a.starred); v(a.wed); v(a.founded); v(a.founderSeed); v(a.founder.male); for (auto& g : a.founder.copy) { v(g[0]); v(g[1]); } for (auto& d : a.diary) { v(d.what); v(d.who); v(d.money); v(d.day); } };
+        const uint32_t homes = count(uint32_t(f.books.size()));
+        if constexpr (std::is_const_v<F>) { (void)homes; for (const auto& [k, a] : f.books) { (void)k; account(a); } }
+        else for (uint32_t i = 0; i < homes; ++i) { Account a; account(a); if (!std::isfinite(a.savings) || !std::isfinite(a.due) || !std::isfinite(a.from)) { a.savings = 0; a.due = -1; a.from = 0; } for (auto& d : a.diary) if (int(d.what) >= int(Moment::Count)) d.what = Moment::None; f.books[Families::key(a.home, a.which)] = a; }
+        const uint32_t stones = count(uint32_t(f.graves.size())); if constexpr (!std::is_const_v<F>) f.graves.resize(stones);
+        for (auto& g : f.graves) { v(g.place); v(g.age); v(g.day); v(g.name); }
     }
 
     static bool unpack(In& in, savegame::Parts p, const std::string& name) {
@@ -217,7 +231,7 @@ struct SaveAccess {
                     for (Coord& c : l.stops) { in.get(c); if (c.x < 0 || c.z < 0 || c.x >= w || c.z >= d) return false; }
                 }
                 city.lines.version = 1; in.get(city.fair.price); in.get(city.fair.total); city.fair.price = std::clamp(city.fair.price, Funfair::kCheapest, Funfair::kDearest);
-                const auto readFamilies = [&] { Families& fm = city.families; uint32_t many = 0; in.get(fm.weddings); in.get(fm.births); in.get(many); if (many > 200) { in.ok = false; return; } fm.babies.resize(many); for (auto& v : fm.babies) { in.get(v.home); in.get(v.day); } };
+                const auto readFamilies = [&] { Families& fm = city.families; uint32_t many = 0; in.get(fm.weddings); in.get(fm.births); in.get(many); if (many > 200000) { in.ok = false; return; } fm.babies.resize(many); for (auto& v : fm.babies) { in.get(v.home); in.get(v.day); v.genes = Genes::from(uint32_t(v.home) * 31u + uint32_t(v.day), uint32_t(v.day) & 1u); v.seed = uint32_t(v.home) * 131u + uint32_t(v.day); } if (in.version >= 11) familyBooks(fm, [&](auto& v) { in.get(v); }, [&](uint32_t) { uint32_t n = 0; in.get(n); if (n > 200000) in.ok = false; return in.ok ? n : 0u; }); };
                 Matches& mt = city.matches; in.get(mt.price); mt.price = std::clamp(mt.price, Matches::kCheapest, Matches::kDearest); for (int i = 0; i < Matches::kSports; ++i) { in.get(mt.won[i]); in.get(mt.drawn[i]); in.get(mt.lost[i]); }
                 readFamilies();
             }
