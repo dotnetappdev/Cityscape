@@ -188,6 +188,9 @@ public:
         SDL_SetWindowFullscreen(window_, on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
     }
 
+    bool focused() const override { return (SDL_GetWindowFlags(window_) & SDL_WINDOW_INPUT_FOCUS) != 0; }
+    bool hidden() const override { return (SDL_GetWindowFlags(window_) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) != 0; }
+
     void setRelativeMouse(bool on) override {
         SDL_SetRelativeMouseMode(on ? SDL_TRUE : SDL_FALSE);
     }

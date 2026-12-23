@@ -442,7 +442,7 @@ void Sound::render(float* out, int frames) {
     Engine& e = *engine_;
     // Never wait for the game: if it is busy, carry on with what we had.
     if (std::unique_lock<std::mutex> hold(lock_, std::try_to_lock); hold.owns_lock()) {
-        e.now = pending_;
+        e.now = pending_; if (quiet_) e.now.master = 0.0f;
         for (const Shot& s : shots_) { if (s.what == Sfx::Cheer || s.what == Sfx::Applause) e.cheer.v = std::max(e.cheer.v, s.gain); else e.start(s.what, s.gain, s.pan, s.pitch); }
         shots_.clear();
     }

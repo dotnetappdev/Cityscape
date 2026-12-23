@@ -1,3 +1,4 @@
+#include <thread>
 #include <chrono>
 #include <filesystem>
 // ---------------------------------------------------------------------------
@@ -158,7 +159,7 @@ int main(int argc, char** argv) {
     // Render-test hooks: there is no pointer in a headless run, so the tool
     // and the hover position can be set from the command line.
     std::string forcedTool;
-    int simTestDays = 0, lifeTestYears = 0;
+    int simTestDays = 0, lifeTestYears = 0, passAtStart = 0, backgroundMode = -1; float awayFor = 0.0f;
     int warmupDays = 0;
     int inspectX = -1, inspectZ = -1, inspectR = 6;
     int forcedMouseX = -1, forcedMouseY = -1;
@@ -256,6 +257,9 @@ int main(int argc, char** argv) {
             i += 2;
         }
         else if (!std::strcmp(a, "--tool") && i + 1 < argc) forcedTool = argv[++i];
+        else if (!std::strcmp(a, "--background") && i + 1 < argc) backgroundMode = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--pass") && i + 1 < argc) passAtStart = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--away") && i + 1 < argc) awayFor = float(std::atof(argv[++i]));     // as if in another window for this long
         else if (!std::strcmp(a, "--lifetest") && i + 1 < argc) lifeTestYears = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--simtest") && i + 1 < argc) simTestDays = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--warmup")  && i + 1 < argc) warmupDays  = std::atoi(argv[++i]);
@@ -494,6 +498,7 @@ int main(int argc, char** argv) {
 
     const char* kSettingsFile = "cityscape-settings.txt";
     hud.settings().load(kSettingsFile);
+    if (backgroundMode >= 0) hud.settings().background = std::clamp(backgroundMode, 0, 2);
     if (forcedText > 0)  hud.settings().textPercent = std::clamp(forcedText, 75, 250);
     if (forcedContrast)  hud.settings().highContrast = true;
     if (forcedColours)   hud.settings().colourSafe = true;
@@ -907,6 +912,8 @@ int main(int argc, char** argv) {
     Player player; std::vector<std::pair<float, std::string>> playKeys = playScript; InputState lastPlay;
     double previous = platform->now();
     float gameSpeed = 1.0f;
+    struct Left { int births = 0, deaths = 0, weddings = 0, people = 0; int64_t funds = 0; double when = 0, clock = 0; } left;
+    double passUntil = 1e18, firstFrame = -1.0; bool wasAbsent = false; int wantPass = 0, babiesTold = 0; double owedTime = 0;
     bool wantPhoto = false, sayDisaster = false;
     std::function<void(int)> meet;
 
@@ -982,7 +989,41 @@ int main(int argc, char** argv) {
         if (const bool want = playing && (away.on() || !player.choosing()) && shotPath.empty() && !filmPictures; want != mouseHeld) { mouseHeld = want; platform->setRelativeMouse(want); }
         if (sayDisaster) { sayDisaster = false; sim.announce(city, city.disasters.title, city.disasters.detail, city.disasters.severity, city.disasters.at); }
         sim.setWeatherLight(0.35f + 0.65f * weather.sunFactor());
-        sim.update(*grid, roads, registry, city, std::min(dt, 0.1f), inMenu && cityBehind ? 0.0f : gameSpeed);
+        // Somebody using another window: wait, carry on, or let the years go by.
+        const bool elsewhereNow = awayFor > 0.0f ? current - firstFrame < double(awayFor) : !platform->focused(); if (firstFrame < 0.0) firstFrame = current;
+        const bool hiddenNow = awayFor > 0.0f ? elsewhereNow : platform->hidden(), settled = !inMenu && shotPath.empty() == (awayFor <= 0.0f) && !filmPictures;
+        const int habit = hud.settings().background; const bool absent = settled && elsewhereNow && !hud.absence.passing && gameSpeed > 0.0f && !player.on() && !away.on();
+        const auto remember = [&] { left = {city.families.births, city.families.deaths, city.families.weddings, city.population, city.funds, city.elapsedDays, current}; hud.absence = {}; babiesTold = 0; };
+        const auto report = [&] { Hud::Absence& a = hud.absence; a.passing = false; a.months = int((city.elapsedDays - left.when) / 24.0 + 0.5); a.births = city.families.births - left.births; a.deaths = city.families.deaths - left.deaths; a.weddings = city.families.weddings - left.weddings; a.people = city.population - left.people; a.money = city.funds - left.funds; hud.openWindow(Hud::Window::Return); };
+        const auto quick = [&](double units, double most) {
+            // Nothing is drawn of this, so it goes as fast as the machine can work it out.
+            const auto from = std::chrono::steady_clock::now(); const double stop = std::min(passUntil, city.elapsedDays + units); const int often = city.disasters.often; city.disasters.often = 0; const size_t told = sim.alerts().size();
+            while (city.elapsedDays < stop - 1e-6 && std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count() < most) {
+                sim.update(*grid, roads, registry, city, 0.5f * CitySimulation::kSecondsPerDay, 1.0f);
+                // Two babies are enough to mention: the rest are in the count.
+                const bool birth = city.families.news.rfind("Baby", 0) == 0; if (birth && ++babiesTold > 2) continue;
+                if (!city.families.news.empty() && hud.absence.news.size() < 400) hud.absence.news.push_back(city.families.news + ". " + city.families.detail);
+            }
+            city.disasters.often = often; (void)told;
+        };
+        if (absent && !wasAbsent) { remember(); passUntil = 1e18; }
+        if (!absent && wasAbsent && !elsewhereNow && city.elapsedDays - left.when > 20.0) report();
+        wasAbsent = absent;
+        if (wantPass) { passAtStart = wantPass; wantPass = 0; }
+        if (passAtStart > 0 && !inMenu) { remember(); hud.absence.passing = true; passUntil = city.elapsedDays + 288.0 * passAtStart; hud.openWindow(Hud::Window::Time); passAtStart = 0; }
+        if (hud.absence.passing || (elsewhereNow && awayFor > 0.0f)) framesDrawn = 0;
+        if (hud.absence.passing) {
+            quick(1e9, 0.11); hud.absence.done = float((city.elapsedDays - left.when) / std::max(1.0, passUntil - left.when));
+            if (city.elapsedDays >= passUntil - 1e-3) report();
+        } else if (absent && habit == 2) { owedTime = std::min(owedTime + double(std::min(dt, 0.5f)) * 7.2, 6.0); if (owedTime >= 0.5) { const double was = city.elapsedDays; quick(std::floor(owedTime * 2.0) * 0.5, 0.08); owedTime -= city.elapsedDays - was; } }
+        else if (!(absent && habit == 0)) sim.update(*grid, roads, registry, city, std::min(dt, 0.1f), inMenu && cityBehind ? 0.0f : gameSpeed);
+        if (elsewhereNow && settled) {
+            if (worthSaving && current - lastSaved > 240.0 && awayFor <= 0.0f) save(true);
+            // Nobody is watching, so leave the machine to whatever they are doing.
+            if (habit == 2 || habit == 0) std::this_thread::sleep_for(std::chrono::milliseconds(hiddenNow ? 40 : 60)); else if (!hiddenNow) std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            if (hiddenNow) { if (habit == 1) { std::this_thread::sleep_for(std::chrono::milliseconds(30)); } sound.quiet(true); if (awayFor > 0.0f) platform->present(); continue; }
+        }
+        sound.quiet(false);
 
         if (pending != MainMenu::Action::None) {
             const MainMenu::Action act = pending;
@@ -1696,6 +1737,7 @@ int main(int argc, char** argv) {
                 if (forcedUi == "budget")   hud.openWindow(Hud::Window::Budget);
                 if (forcedUi == "person") for (int i = 0; i < agents.personCount(); ++i) if (agents.person(i).valid) { meet(i); break; }
                 if (forcedUi == "match") for (const BuildingInstance& b : registry.buildings()) if (Matches::seats(b) > 200) { hud.inspect(b.id); break; }
+                if (forcedUi == "time") hud.openWindow(Hud::Window::Time);
                 if (forcedUi == "ages") hud.openWindow(Hud::Window::Ages);
                 if (forcedUi == "disasters") hud.openWindow(Hud::Window::Disasters);
                 if (forcedUi == "junction") { Coord best = Coord::invalid(); float near = 1e9f; for (int z = 0; z < grid->depth(); ++z) for (int x = 0; x < grid->width(); ++x) if (roads.isSignalised({x, z})) { const float d = std::hypot(float(x) - camera.focus().x, float(z) - camera.focus().z); if (d < near) { near = d; best = {x, z}; } } if (best.valid()) { hud.junction().at = best; hud.openWindow(Hud::Window::Junction); } }
@@ -1761,6 +1803,8 @@ int main(int argc, char** argv) {
             if (act.toolCleared) placement.setTool(nullptr);
             if (act.tool)        placement.setTool(act.tool);
             if (act.speed >= 0.0f) gameSpeed = act.speed;
+            if (act.passYears > 0) wantPass = act.passYears;
+            if (act.stopPassing) passUntil = city.elapsedDays;
             if (act.settingsChanged) hud.settings().save(kSettingsFile);
             if (act.save) save(false);
             if (act.load || act.mainMenu) {

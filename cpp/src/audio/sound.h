@@ -10,6 +10,7 @@
 
 #include "sim/music_scene.h"
 
+#include <atomic>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -52,6 +53,9 @@ public:
     void set(const SoundScene& scene);
     void play(Sfx what, float gain = 1.0f, float pan = 0.0f, float pitch = 1.0f);
 
+    // Silence, while the window is out of sight.
+    void quiet(bool on) { quiet_ = on; }
+
     // Runs on the audio thread: interleaved stereo.
     void render(float* out, int frames);
     static void callback(float* out, int frames, void* self) { static_cast<Sound*>(self)->render(out, frames); }
@@ -64,6 +68,7 @@ private:
     struct Engine;
     std::unique_ptr<Engine> engine_;
     std::mutex lock_;
+    std::atomic<bool> quiet_{false};
     SoundScene pending_;
     struct Shot { Sfx what; float gain, pan, pitch; };
     std::vector<Shot> shots_;

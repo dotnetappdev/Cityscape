@@ -54,13 +54,14 @@ bool UiSettings::load(const std::string& path) {
         if (key == "colours")  colourSafe   = value != 0;
         if (key == "sound")    soundPercent = std::clamp(value, 0, 100);
         if (key == "music")    musicPercent = std::clamp(value, 0, 100);
+        if (key == "background") background = std::clamp(value, 0, 2);
     }
     return true;
 }
 bool UiSettings::save(const std::string& path) const {
     std::ofstream out(path);
     out << "text " << textPercent << "\ncontrast " << int(highContrast)
-        << "\ncolours " << int(colourSafe) << "\nsound " << soundPercent << "\nmusic " << musicPercent << "\n";
+        << "\ncolours " << int(colourSafe) << "\nsound " << soundPercent << "\nmusic " << musicPercent << "\nbackground " << background << "\n";
     return bool(out);
 }
 
@@ -641,7 +642,7 @@ void Hud::drawBuilding(Frame& f) {
 
 void Hud::drawSettings(Frame& f) {
     const Theme& t = f.t;
-    const float w = std::min(440.0f, f.W() - 16), h = 424.0f + 56.0f, x = (f.W() - w) * 0.5f, y = std::max(8.0f, (f.barTop - h) * 0.5f);
+    const float w = std::min(440.0f, f.W() - 16), h = 424.0f + 56.0f + 58.0f, x = (f.W() - w) * 0.5f, y = std::max(8.0f, (f.barTop - h) * 0.5f);
     f.surface(x, y, w, h, 14);
     f.text(x + 22, y + 32, 22, t.ink, "Settings");
     f.close(x + w - 46, y + 15);
@@ -667,35 +668,71 @@ void Hud::drawSettings(Frame& f) {
     level(y + 244, "Sounds", settings_.soundPercent);
     level(y + 290, "Music", settings_.musicPercent);
     {
+        // What the game does while you are in another window.
+        static const char* names[] = {"Pause", "Carry on", "Years go by"}, *notes[] = {"The city waits for you", "At the speed you left it, even minimised", "About a year every 40 seconds"};
+        f.text(x + 22, y + 350, 15, t.ink, "In the background"); f.text(x + 22, y + 371, 12.5f, t.dim, notes[settings_.background]);
+        if (f.button(x + w - 146, y + 341, 124, 36, names[settings_.background], settings_.background > 0, true, 13.5f)) settings_.background = (settings_.background + 1) % 3;
+    }
+    {
         const mods::Report& m = mods::report();
-        f.text(x + 22, y + 352, 15, t.ink, "Mods"); f.text(x + w - 22, y + 352, 14, t.dim, m.files == 0 ? "None" : number(m.added) + (m.added == 1 ? " building from " : " buildings from ") + number(m.files) + (m.files == 1 ? " file" : " files"), TextAlign::Right);
+        f.text(x + 22, y + 410, 15, t.ink, "Mods"); f.text(x + w - 22, y + 410, 14, t.dim, m.files == 0 ? "None" : number(m.added) + (m.added == 1 ? " building from " : " buildings from ") + number(m.files) + (m.files == 1 ? " file" : " files"), TextAlign::Right);
         const auto lines = f.ui.wrap(m.problems.empty() ? "Put your own buildings in the mods folder. It has a guide." : m.problems[0] + (m.problems.size() > 1 ? " (and " + number(int(m.problems.size()) - 1) + " more)" : ""), 12.5f * f.S, (w - 44) * f.S);
-        for (size_t i = 0; i < std::min<size_t>(2, lines.size()); ++i) f.text(x + 22, y + 374 + float(i) * 17, 12.5f, m.problems.empty() ? t.dim : t.bad, lines[i]);
+        for (size_t i = 0; i < std::min<size_t>(2, lines.size()); ++i) f.text(x + 22, y + 432 + float(i) * 17, 12.5f, m.problems.empty() ? t.dim : t.bad, lines[i]);
     }
     if (f.button(x + 22, y + h - 58, w - 44, 38, "Back")) window_ = Window::Menu;
     f.out.settingsChanged = before.textPercent != settings_.textPercent ||
         before.highContrast != settings_.highContrast || before.colourSafe != settings_.colourSafe ||
-        before.soundPercent != settings_.soundPercent || before.musicPercent != settings_.musicPercent;
+        before.soundPercent != settings_.soundPercent || before.musicPercent != settings_.musicPercent || before.background != settings_.background;
 }
 
 void Hud::drawMenu(Frame& f) {
     const Theme& t = f.t;
-    const float w = std::min(360.0f, f.W() - 16), h = 62 + 10 * 44 + 10, x = (f.W() - w) * 0.5f, y = std::max(6.0f, (f.barTop - h) * 0.5f);
+    const float w = std::min(360.0f, f.W() - 16), h = 62 + 11 * 42 + 10, x = (f.W() - w) * 0.5f, y = std::max(6.0f, (f.barTop - h) * 0.5f);
     f.surface(x, y, w, h, 14);
     f.text(x + 22, y + 31, 21, t.ink, f.city.name);
     f.close(x + w - 46, y + 15);
     float cy = y + 60;
-    auto row = [&](const char* label, bool main = false) { const bool used = f.button(x + 22, cy, w - 44, 38, label, main, true, 15); cy += 44; return used; };
+    auto row = [&](const char* label, bool main = false) { const bool used = f.button(x + 22, cy, w - 44, 37, label, main, true, 15); cy += 42; return used; };
     if (row("Back to the city", true)) window_ = Window::None;
     if (row("Save  (Ctrl S)"))   { f.out.save = true; window_ = Window::None; }
     if (row("Load a city"))      f.out.load = true;
     if (row("Walk around the city  (F)")) { f.out.walk = true; window_ = Window::None; }
     if (row("Take a photo  (P)")) { f.out.photo = true; window_ = Window::None; }
+    if (row("Let time pass")) window_ = Window::Time;
     if (row("Ages and other worlds  (G)")) window_ = Window::Ages;
     if (row("Natural disasters  (X)")) window_ = Window::Disasters;
     if (row("Settings"))         window_ = Window::Settings;
     if (row("Main menu"))        f.out.mainMenu = true;
     if (row("Quit the game"))    f.out.quit = true;
+}
+
+// Watch the years go by.
+void Hud::drawTime(Frame& f) {
+    const Theme& t = f.t; const float w = std::min(400.0f, f.W() - 16), h = absence.passing ? 178.0f : 262.0f, x = (f.W() - w) * 0.5f, y = std::max(8.0f, (f.barTop - h) * 0.5f);
+    f.surface(x, y, w, h, 14); f.text(x + 22, y + 32, 21, t.ink, absence.passing ? "Time is passing" : "Let time pass");
+    if (absence.passing) {
+        f.text(x + 22, y + 64, 14, t.dim, std::to_string(f.city.year) + (f.city.year == 1 ? " year" : " years") + " since the city was founded. " + number(f.city.population) + " people.");
+        f.box(x + 22, y + 84, w - 44, 10, 5, t.track); f.box(x + 22, y + 84, std::max(10.0f, (w - 44) * saturate(absence.done)), 10, 5, t.good);
+        if (f.button(x + 22, y + h - 58, w - 44, 38, "Stop here", true)) f.out.stopPassing = true; return;
+    }
+    f.close(x + w - 46, y + 15);
+    const auto lines = f.ui.wrap("People grow up, have families, move house and grow old, and the bills still have to be paid. No disasters strike while you are away.", 14 * f.S, (w - 44) * f.S);
+    for (size_t i = 0; i < lines.size(); ++i) f.text(x + 22, y + 66 + float(i) * 19, 14, t.dim, lines[i]);
+    static const int years[] = {1, 5, 10, 25}; const float bw = (w - 44 - 24) / 4;
+    for (int i = 0; i < 4; ++i) if (f.button(x + 22 + float(i) * (bw + 8), y + 138, bw, 42, std::to_string(years[i]) + (years[i] == 1 ? " year" : " years"), true)) f.out.passYears = years[i];
+    f.text(x + 22, y + 204, 12.5f, t.dim, "You can leave the game running in another window too:"); f.text(x + 22, y + 221, 12.5f, t.dim, "see Settings, In the background.");
+}
+
+void Hud::drawReturn(Frame& f) {
+    const Theme& t = f.t; const Absence& a = absence; const float rows = float(std::min<size_t>(5, a.news.size())), w = std::min(420.0f, f.W() - 16), h = 254.0f + (rows > 0 ? 30.0f + rows * 20.0f : 0.0f), x = (f.W() - w) * 0.5f, y = std::max(8.0f, (f.barTop - h) * 0.5f);
+    f.surface(x, y, w, h, 14); f.text(x + 22, y + 32, 21, t.ink, "While you were away"); f.close(x + w - 46, y + 15);
+    const int years = a.months / 12, months = a.months % 12; std::string went = years ? number(years) + (years == 1 ? " year" : " years") : ""; if (months || !years) went += (years ? " and " : "") + std::to_string(months) + (months == 1 ? " month" : " months");
+    f.text(x + 22, y + 60, 14, t.dim, went + " went by");
+    const auto line = [&](float ly, const char* l, const std::string& v, const Color& c) { f.text(x + 22, ly, 14.5f, t.ink, l); f.text(x + w - 22, ly, 14.5f, c, v, TextAlign::Right); };
+    line(y + 90, "Born", number(a.births), t.ink); line(y + 112, "Married", number(a.weddings), t.ink); line(y + 134, "Died", number(a.deaths), t.ink);
+    line(y + 156, "People", (a.people >= 0 ? "+" : "-") + number(std::abs(a.people)), a.people < 0 ? t.bad : t.good); line(y + 178, "Money", (a.money >= 0 ? "Up " : "Down ") + money(int(std::min<int64_t>(2000000000, std::llabs(a.money)))), a.money < 0 ? t.bad : t.good);
+    if (rows > 0) { f.text(x + 22, y + 210, 15, t.accent, "In the news"); for (size_t i = 0; i < size_t(rows); ++i) f.text(x + 22, y + 232 + float(i) * 20, 13, t.dim, a.news[a.news.size() - 1 - i]); }
+    if (f.button(x + 22, y + h - 54, w - 44, 38, "Back to the city", true)) window_ = Window::None;
 }
 
 // Which layer of the city to look at, with a key to what the colours mean.
@@ -1346,6 +1383,8 @@ HudActions Hud::draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
     else if (window_ == Window::Disasters) drawDisasters(f);
     else if (window_ == Window::Ages) drawAges(f);
     else if (window_ == Window::Junction) drawJunction(f);
+    else if (window_ == Window::Time) drawTime(f);
+    else if (window_ == Window::Return) drawReturn(f);
     if (focus_ >= widgets_) focus_ = -1;
     return f.out;
 }

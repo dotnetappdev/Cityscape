@@ -28,6 +28,7 @@ struct UiSettings {
     bool colourSafe     = false;    // blue and orange in place of green and red
     int  soundPercent   = 80;       // 0 to 100, everything but the tune
     int  musicPercent   = 40;
+    int  background     = 1;        // when you are doing something else: 0 pause, 1 carry on, 2 let the years go by
     bool load(const std::string& path);
     bool save(const std::string& path) const;
 };
@@ -58,11 +59,16 @@ struct HudActions {
     int   voyage = 0;                       // 1 to the Moon, 2 to Mars
     int   disaster = -1;                    // start this one
     bool  rebuild = false, junction = false;
+    int   passYears = 0;                    // let this many years go by
+    bool  stopPassing = false;
 };
 
 class Hud {
 public:
-    enum class Window { None, Budget, Settings, Building, People, Person, Menu, Bands, Travel, Districts, Lines, Disasters, Junction, Ages, Family };
+    enum class Window { None, Budget, Settings, Building, People, Person, Menu, Bands, Travel, Districts, Lines, Disasters, Junction, Ages, Family, Time, Return };
+    // What happened while nobody was looking.
+    struct Absence { bool passing = false; float done = 0.0f; int months = 0, births = 0, deaths = 0, weddings = 0, people = 0; int64_t money = 0; std::vector<std::string> news; };
+    Absence absence;
 
     HudActions draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
                     const BuildingRegistry& registry, const Thumbnails& thumbs,
@@ -136,6 +142,8 @@ private:
     void drawLines(Frame& f);
     void drawDisasters(Frame& f);
     void drawAges(Frame& f);
+    void drawTime(Frame& f);
+    void drawReturn(Frame& f);
     void drawJunction(Frame& f);
     JunctionView junction_;
     Theme theme() const;

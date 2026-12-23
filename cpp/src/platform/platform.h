@@ -96,6 +96,10 @@ public:
     virtual void setFullscreen(bool on) = 0;
     virtual void setRelativeMouse(bool on) = 0;   // for drag-to-rotate
 
+    // Whether this is the window being used, and whether any of it can be seen.
+    virtual bool focused() const { return true; }
+    virtual bool hidden() const { return false; }
+
     // Starts procedural audio. Returns false if no device is available, which
     // is not fatal -- the game runs silently.
     virtual bool startAudio(AudioCallback cb, void* user, int sampleRate = 44100) = 0;
