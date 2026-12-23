@@ -32,7 +32,7 @@ struct Shape {
 // A tint of 0 leaves a texture as it was photographed; see `tint`.
 struct Outfit {
     Top top = Top::Tee; Legs legs = Legs::Jeans; int shoes = 0; Cut cut = Cut::Crop; int brows = 0, eyes = 0; bool lashes = false, beard = false;
-    uint8_t skin = 0, skinLayer = 0, hair = 0, brow = 0, topTint = 0, legsTint = 0, shoeTint = 0, sock = 0;
+    uint8_t skin = 0, skinLayer = 0, hair = 0, brow = 0, topTint = 0, legsTint = 0, shoeTint = 0, sock = 0; float padding = 0.0f;
     float hem = 0.0f;                                          // how far down a skirt comes, 0 knee to 1 ankle; or shorts, 0 knee to 1 hip
     float brim = 9.0f;                                         // hair above this is under a hat
 };

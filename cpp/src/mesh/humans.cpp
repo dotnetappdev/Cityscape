@@ -223,6 +223,7 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
         for (size_t t = 0; t + 2 < tri.size(); t += 3) { const Vec3 m = cross(p[tri[t + 1]] - p[tri[t]], p[tri[t + 2]] - p[tri[t]]); for (size_t q = 0; q < 3; ++q) n[size_t(a.weld[tri[t + q]])] += m; }
         // Skin that goes in under a sleeve or a hem draws in, so it can't come through the cloth.
         if (a.kind == Body) for (uint16_t i : tri) if (where[i] == 0 && hidden[a.ref[size_t(i) * 3]]) { where[i] = 1; const Vec3& m = n[size_t(a.weld[i])]; if (m.length() > 1e-9f) p[i] = p[i] - m.normalised() * (0.13f * f.broad); }
+        if (material == 22 && wear.padding > 0) { std::vector<Vec3> out2 = p; for (uint16_t i : tri) { const Vec3& m = n[size_t(a.weld[i])]; if (m.length() > 1e-9f) out2[i] = p[i] + m.normalised() * (wear.padding * f.broad); } p = out2; }
         made.clear(); order.clear(); where.assign(N, ~0u);
         for (size_t t = 0; t + 2 < tri.size(); t += 3) {
             if (!keep(tri[t], tri[t + 1], tri[t + 2])) continue;

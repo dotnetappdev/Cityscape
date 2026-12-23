@@ -594,7 +594,7 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
         const bool asIs = face.chance(0.6f);                  // jeans the colour jeans are
         const auto dyed = [&](Top t, const Color& a, Legs l, const Color& c) { w.top = t; w.legs = l; w.topTint = tint(a); w.legsTint = tint(c); };
         std::vector<Band> strips; const auto visible = [&] { strips = {{0.640f, 0.655f, band}, {0.715f, 0.730f, band}}; };
-        if (kit) { w.top = kit->shorts ? Top::Tee : Top::LongSleeve; w.legs = kit->shorts ? Legs::KitShorts : Legs::Joggers; w.hem = 0.15f; w.sock = tint(kit->top); w.topTint = tint(kit->top); w.legsTint = tint(kit->legs); w.shoeTint = tint(palette::hex("1B1C20")); }
+        if (kit) { w.top = kit->shorts ? Top::Tee : Top::LongSleeve; w.legs = kit->shorts ? Legs::KitShorts : Legs::Joggers; w.hem = 0.15f; w.sock = tint(kit->top); if (kit->padded) { w.legs = Legs::SuitTrousers; w.padding = 0.42f; w.skin = tint(kit->top); w.shoes = 0; } w.topTint = tint(kit->top); w.legsTint = tint(kit->legs); w.shoeTint = tint(kit->padded ? palette::hex("C9CBCC") : palette::hex("1B1C20")); }
         else if (old && gAge == 0) { w.top = woman ? Top::FittedTee : Top::Tee; w.legs = pose >= kRide && pose < kTalk ? Legs::Shorts : Legs::Skirt; w.legsTint = w.topTint; w.hem = 0.05f; w.shoes = -1; }
         else if (old) { w.top = Top::LongSleeve; if (woman && (pose < kRide || pose >= kTalk)) { w.legs = Legs::LongSkirt; w.legsTint = w.topTint; w.hem = 0.85f; } else w.legs = trade == CitizenRole::Farmer ? Legs::Dungarees : Legs::Jeans; w.shoes = 1; }
         else switch (role) {

@@ -91,7 +91,7 @@ void OffWorld::shape() {
 void OffWorld::begin(World w, const Ages& ages, uint32_t who) {
     world_ = w; who_ = who; phase_ = Phase::Descent; shape(); batch_ = ActorBatch{};
     const auto suit = [&](int pose) { return batch_.add([&](MeshBuilder& mb) {
-        citizenmesh::Kit kit; kit.top = kit.legs = world_ == World::Mars ? palette::hex("E2E0DA") : palette::hex("EEF0F1"); kit.head = kWhite; mb.pushMatrix(); mb.scale(Vec3{1.16f, 1.0f, 1.2f}); citizenmesh::build(mb, CitizenRole::Resident, int32_t(who_ & 0x7FFFFFFF), pose, 1, &kit); mb.popMatrix();
+        citizenmesh::Kit kit; kit.top = kit.legs = world_ == World::Mars ? palette::hex("E2E0DA") : palette::hex("EEF0F1"); kit.head = kWhite; kit.padded = true; mb.pushMatrix(); mb.scale(Vec3{1.16f, 1.0f, 1.2f}); citizenmesh::build(mb, CitizenRole::Resident, int32_t(who_ & 0x7FFFFFFF), pose, 1, &kit); mb.popMatrix();
         mb.pushSurface(surfaces::Paint); mb.addChamferedBox({0, 0.165f, -0.055f}, {0.10f, 0.135f, 0.06f}, 0.015f, kWhite); mb.addBox({0, 0.25f, -0.086f}, {0.05f, 0.02f, 0.004f}, palette::hex("C9702F")); mb.addFacetedSphere({0, 0.315f, 0.0f}, {0.052f, 0.054f, 0.052f}, 10, 14, kWhite); mb.popSurface(); mb.pushSurface(surfaces::Metal); mb.addFacetedSphere({0, 0.315f, 0.012f}, {0.044f, 0.040f, 0.046f}, 10, 14, palette::hex("E0A83A")); mb.popSurface(); }); };
     for (int i = 0; i < citizenmesh::kPoses; ++i) body_[i] = suit(i);
     lander_ = batch_.add([](MeshBuilder& mb) { legs(mb); cabin(mb); }); descentStage_ = batch_.add([](MeshBuilder& mb) { legs(mb); }); ascent_ = batch_.add([](MeshBuilder& mb) { cabin(mb); mb.addCylinder({0, 0.52f, 0}, 0.11f, 0.05f, 0.11f, 12, kDark, false); }); rover_ = batch_.add([](MeshBuilder& mb) { rover(mb); });

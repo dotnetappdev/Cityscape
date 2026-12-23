@@ -8,6 +8,10 @@ game runs. Two things are imported: the Inter typeface, and the bodies, faces,
 hair and clothes of the people, which are [MakeHuman](http://www.makehumancommunity.org/)'s
 public-domain assets, shaped, dressed and posed by the game.
 
+[![Watch the trailer](docs/images/trailer.jpg)](docs/trailer.mp4)
+
+[Watch the trailer](docs/trailer.mp4): 72 seconds, all filmed in the game.
+
 ![The city](docs/images/town.jpg)
 
 | | |

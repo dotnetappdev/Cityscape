@@ -450,7 +450,7 @@ void main() {
         else if (person == 24) sharp = 14; else if (person == 23 && layer >= 34) sharp = layer - 19;
         dx *= wide; dy *= wide;
         vec4 photo = sharp >= 0 ? textureGrad(uSharp, vec3(at, float(sharp)), dx, dy) : textureGrad(uPeople, vec3(vTex, float(layer)), dx, dy);
-        if (person == 23 && photo.a < 0.5) discard;
+        if (person == 23 && photo.a < (layer == 15 ? 0.28 : 0.5)) discard;
         worn = toLinear(photo.rgb);
         vec3 usual = texelFetch(uDyes, ivec2(layer, 1), 0).rgb; usual *= usual;
         vec3 wanted = toLinear(texelFetch(uDyes, ivec2(dye, 0), 0).rgb);
@@ -564,8 +564,8 @@ void main() {
     if (material == 18) {
         // Skin: light bleeds past the edge of the shadow, reddest furthest in.
         float w = dot(n, l);
-        scatter = (max(vec3(0.0), (vec3(w) + vec3(0.42, 0.20, 0.12)) / (1.0 + vec3(0.42, 0.20, 0.12))) - vec3(ndl)) * visible;
-        scatter += vec3(1.0, 0.22, 0.10) * thin * max(0.0, -w) * 0.9;
+        scatter = (max(vec3(0.0), (vec3(w) + vec3(0.27, 0.17, 0.13)) / (1.0 + vec3(0.27, 0.17, 0.13))) - vec3(ndl)) * visible;
+        scatter += vec3(1.0, 0.22, 0.10) * thin * max(0.0, -w) * 0.45;
     }
     wrapped *= visible;
 
@@ -599,7 +599,7 @@ void main() {
 
     vec3 lit = diffuse + direct + reflected;
     if (material == 19) lit += albedo * (ambient * 0.5 + sunCol * visible * 0.12) * pow(1.0 - ndv, 3.0) * 0.8;
-    if (material == 18) lit += vec3(0.35, 0.10, 0.06) * albedo * ambient * pow(1.0 - ndv, 2.0);
+    if (material == 18) lit += vec3(0.26, 0.15, 0.11) * albedo * ambient * pow(1.0 - ndv, 2.0);
     if (person == 24) {
         // An eye is a wet ball: the sky and the sun shine back off it, and the
         // lid throws a soft shadow over the top.

@@ -69,7 +69,8 @@ Dye marks();                                                // what a keyed body
 void pram(MeshBuilder& mb, const Color& hood);              // handle towards -Z
 
 // Team colours, worn over whatever they would have had on.
-struct Kit { Color top, legs, head; bool shorts = false; int hat = 0; };     // hat: 0 none, 1 helmet, 2 cap
+struct Kit { Color top, legs, head; bool shorts = false; int hat = 0;  bool padded = false;   // padded: a space suit
+};     // hat: 0 none, 1 helmet, 2 cap
 
 // `detail` 2 has every finger, 1 a face and round limbs; 0 is for people seen
 // from far off.
