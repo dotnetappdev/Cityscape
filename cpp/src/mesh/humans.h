@@ -1,0 +1,62 @@
+// ---------------------------------------------------------------------------
+//  Real bodies.
+//
+//  An anatomical body with photographed skin and clothes, from MakeHuman's
+//  public-domain assets (see people/LICENCE.md). A figure is shaped by its sex,
+//  age, build and features, dressed, and bent into a pose by its skeleton. The
+//  result is ordinary geometry, so everything that draws people draws these.
+// ---------------------------------------------------------------------------
+#pragma once
+
+#include "render/mesh.h"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace cityscape::humans {
+
+inline constexpr int kFaces = 20;
+enum class Top : uint8_t { Tee, WhiteTee, LongSleeve, Shirt, Striped, Jacket, Suit, Blouse, FittedTee, Work, None };
+enum class Legs : uint8_t { Jeans, DarkJeans, SuitTrousers, Joggers, Shorts, ShortSkirt, Skirt, LongSkirt, Dungarees, KitShorts, None };
+enum class Cut : uint8_t { Bald, Afro, Bob, Fringe, Braid, Long, Ponytail, Swept, Crop, Curls, Tousled, Count };
+
+// Who they are. The same shape always gives the same person.
+struct Shape {
+    bool woman = false, expecting = false;
+    float baby = 0, child = 0, young = 1, old = 0;             // how much of each time of life
+    float weight = 0.5f, muscle = 0.0f, african = 0, asian = 0, smile = 0.25f;
+    float face[kFaces] = {};                                   // -1 to 1
+    uint64_t key() const;
+};
+// A tint of 0 leaves a texture as it was photographed; see `tint`.
+struct Outfit {
+    Top top = Top::Tee; Legs legs = Legs::Jeans; int shoes = 0; Cut cut = Cut::Crop; int brows = 0, eyes = 0; bool lashes = false, beard = false;
+    uint8_t skin = 0, skinLayer = 0, hair = 0, brow = 0, topTint = 0, legsTint = 0, shoeTint = 0, sock = 0;
+    float hem = 0.0f;                                          // how far down a skirt comes, 0 knee to 1 ankle; or shorts, 0 knee to 1 hip
+    float brim = 9.0f;                                         // hair above this is under a hat
+};
+struct Stance {
+    float swing[2] = {}, knee[2] = {}, arm[2] = {}, elbow[2] = {}, inward[2] = {}, splay[2] = {};
+    float turn = 0, stoop = 0, sway = 0, apart = 0, headTurn = 0; bool sitting = false, riding = false, still = false; float hips = 0, pedal = 0;      // hips: fixed height, if sitting or riding
+};
+// Where things ended up, for putting on hats and bags. Heights are out of 1.
+struct Placed { Vec3 head; float headW = 0.045f, headH = 0.065f, headD = 0.055f; float hips = 0.5f; bool ok = false; Vec3 hand[2]; };
+
+bool load(const std::vector<std::string>& places);             // true if the bodies were found
+bool ready();
+void bind(int unit);                                           // the textures, sent to the card the first time
+
+// Which skin photograph is nearest, and an index that stands for a colour.
+int skinLayer(bool woman, float tone, float age);
+uint8_t tint(const Color& c);
+
+// `detail` 0 to 2. Feet on y=0, facing +Z, one unit tall.
+Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stance& pose, int detail);
+
+// Adds a strip of plain cloth round the clothes between two heights (of 1), as on
+// a high-visibility jacket.
+struct Band { float from, to; Color colour; };
+Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stance& pose, int detail, const std::vector<Band>& bands);
+
+} // namespace cityscape::humans

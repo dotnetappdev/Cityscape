@@ -21,7 +21,7 @@ public:
     void begin() { vertices_.clear(); indices_.clear(); }
     void place(int model, const Mat4& t) {
         const Model& m = models_[size_t(model)];
-        stamp(vertices_, indices_, m.vertices, m.indices, t, [](uint32_t c) { return c; });
+        stamp(vertices_, indices_, m.vertices, m.indices, t, [](Vertex&) {});
     }
     void upload() { mesh_.upload(vertices_, indices_, true); }
     void draw() const { mesh_.draw(); }

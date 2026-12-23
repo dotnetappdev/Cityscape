@@ -56,6 +56,7 @@ out vec3 vNormal;
 out vec4 vColor;
 out vec4 vSurface;
 out vec3 vWorldPos;
+out vec2 vTex;
 
 void main() {
     vec4 world = uModel * vec4(aPosition, 1.0);
@@ -65,6 +66,11 @@ void main() {
     vNormal    = normalize(mat3(uModel) * aNormal);
     vColor     = aColor;
     vSurface   = aSurface;
+    // People carry a place on a photograph where everything else has a colour:
+    // two numbers of sixteen bits.
+    vec4 b = floor(aColor * 255.0 + 0.5);
+    vTex = vec2(b.x + b.y * 256.0, b.z + b.w * 256.0) / 65535.0;
+    if (int(aSurface.w * 255.0 + 0.5) >= 21) vColor = vec4(1.0);
     gl_Position = uViewProjection * world;
 }
 )GLSL";
@@ -149,6 +155,9 @@ uniform vec3  uCameraPos;
 uniform vec4  uTint;
 
 uniform mat4      uLightViewProjection;
+uniform sampler2DArray uPeople;
+uniform sampler2D uDyes;
+in vec2 vTex;
 uniform sampler2D uShadowMap;
 uniform float     uShadowTexel;     // 1 / resolution; 0 disables shadowing
 uniform float     uShadowStrength;
@@ -429,12 +438,34 @@ void main() {
     float roughness = max(vSurface.x, 0.045);
     float metalness = vSurface.y;
     float specular  = vSurface.z;
+    int person = int(vSurface.w * 255.0 + 0.5);
+    vec3 worn = vec3(0.0);
+    if (person >= 21) {
+        // Skin, cloth, hair or an eye, from the photographs, dyed if a dye is given.
+        int layer = int(vSurface.x * 255.0 + 0.5), dye = int(vSurface.y * 255.0 + 0.5);
+        vec4 photo = texture(uPeople, vec3(vTex, float(layer)));
+        if (person == 23 && photo.a < 0.5) discard;
+        worn = toLinear(photo.rgb);
+        vec3 usual = texelFetch(uDyes, ivec2(layer, 1), 0).rgb; usual *= usual;
+        vec3 wanted = toLinear(texelFetch(uDyes, ivec2(dye, 0), 0).rgb);
+        const vec3 kLum = vec3(0.30, 0.59, 0.11);
+        if (dye > 0) {
+            if (person == 21) worn = clamp(worn * mix(vec3(1.0), wanted / max(usual, vec3(0.02)), 0.85), 0.0, 1.0);
+            else if (person == 23) worn = wanted * clamp(0.25 + 0.75 * dot(worn, kLum) / max(dot(usual, kLum), 0.01), 0.35, 2.2);
+            else worn = wanted * clamp(0.15 + 0.85 * dot(worn, kLum) / max(dot(usual, kLum), 0.01), 0.25, 1.55);
+        }
+        metalness = 0.0;
+        roughness = person == 21 ? 0.52 : person == 22 ? 0.93 : person == 23 ? 0.46 : 0.12;
+        specular = person == 21 ? 0.20 : person == 22 ? 0.10 : person == 23 ? 0.26 : 0.55;
+        if (person == 23 && dot(n, v) < 0.0) n = -n;
+    }
 
     // Surface colours are authored in gamma and have to be decoded. Light
     // colours are intensities, not pictures of anything, so they are already
     // linear: decoding them as well darkened the whole scene twice over.
     int  material = int(vSurface.w * 255.0 + 0.5);
-    vec3 albedo = surfaceTexture(material, toLinear(vColor.rgb), vWorldPos, n, roughness);
+    vec3 albedo = person >= 21 ? worn : surfaceTexture(material, toLinear(vColor.rgb), vWorldPos, n, roughness);
+    if (person == 21) material = 18; else if (person == 22) material = 19; else if (person >= 23) material = 20;
     if (material == 14 || material == 15) {
         // A spray of leaves, or a bough of needles, cut out of a flat card.
         // The card's own coordinates ride in the metal and specular bytes.

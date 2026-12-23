@@ -122,4 +122,9 @@ add_custom_command(TARGET cityscape POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             ${CMAKE_CURRENT_SOURCE_DIR}/mods $<TARGET_FILE_DIR:cityscape>/mods)
 
+# So do the bodies of the people in it.
+add_custom_command(TARGET cityscape POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_CURRENT_SOURCE_DIR}/people $<TARGET_FILE_DIR:cityscape>/people)
+
 message(STATUS "Cityscape ${PROJECT_VERSION} -- headless=${CITYSCAPE_HEADLESS}")

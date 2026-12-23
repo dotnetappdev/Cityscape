@@ -45,7 +45,7 @@ private:
     int  person(int sport, int team, int look, int pose, int detail);
     ActorBatch batch_;
     std::vector<int> people_;
-    int fans_[2][10] = {}, ball_[4] = {}, stick_ = -1, bat_ = -1, skater_[4][citizenmesh::kWalkPoses] = {};
+    int fans_[2][10] = {}, seated_[2][2][10] = {}, ball_[4] = {}, stick_ = -1, bat_ = -1, skater_[4][citizenmesh::kWalkPoses] = {};
     std::vector<Live> live_;
     std::unordered_map<int32_t, std::vector<venues::Seat>> seats_;
     Rng rng_{77};

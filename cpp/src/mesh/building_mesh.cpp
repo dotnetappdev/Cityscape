@@ -1362,7 +1362,7 @@ void railwayStation(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
         mb.pushMatrix();
         mb.translate({rng.range(-0.44f, 0.44f) * foot.x, 0.15f, back + rng.range(0.16f, 0.44f)});
         mb.rotateY(180.0f + rng.range(-50.0f, 50.0f));
-        citizenmesh::build(mb, i % 3 == 2 ? CitizenRole::Shopper : CitizenRole::Resident, rng.range(1, 90000), citizenmesh::kStand, 0);
+        citizenmesh::build(mb, i % 3 == 2 ? CitizenRole::Shopper : CitizenRole::Resident, rng.range(1, 90000), citizenmesh::kStand, 1);
         mb.popMatrix();
     }
     for (float x : {-0.28f, 0.0f, 0.28f}) mb.addBox({foot.x * x, 0.24f, back + 0.5f}, {0.4f, 0.03f, 0.1f}, palette::hex("6B4A30"));

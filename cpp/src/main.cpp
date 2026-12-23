@@ -35,6 +35,7 @@
 #include "agents/rides.h"
 #include "agents/catastrophe.h"
 #include "buildings/mods.h"
+#include "mesh/humans.h"
 #include "agents/match_day.h"
 #include "agents/street_life.h"
 #include "save/save_game.h"
@@ -117,6 +118,7 @@ void applySkyOcclusion(const Shader& shader, const ShadowMap& top) {
 inline float flat2(const Vec3& v) { return std::hypot(v.x, v.z); }
 float gRoadAge = 4.0f, gSpace = 0.0f;
 void applyLighting(const Shader& shader, const Lighting& light, const Camera& camera) {
+    if (humans::ready()) { shader.set("uPeople", 7); shader.set("uDyes", 8); humans::bind(7); }
     shader.set("uSunDirection", light.sunDirection.normalised());
     shader.set("uSunColor",     Vec3{light.sunColor.r, light.sunColor.g, light.sunColor.b});
     shader.set("uSkyColor",     Vec3{light.skyColor.r, light.skyColor.g, light.skyColor.b});
@@ -159,7 +161,7 @@ int main(int argc, char** argv) {
     // Render-test hooks: there is no pointer in a headless run, so the tool
     // and the hover position can be set from the command line.
     std::string forcedTool;
-    int simTestDays = 0, lifeTestYears = 0, passAtStart = 0, backgroundMode = -1; float awayFor = 0.0f;
+    bool plainPeople = false; int simTestDays = 0, lifeTestYears = 0, passAtStart = 0, backgroundMode = -1; float awayFor = 0.0f;
     int warmupDays = 0;
     int inspectX = -1, inspectZ = -1, inspectR = 6;
     int forcedMouseX = -1, forcedMouseY = -1;
@@ -260,6 +262,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--background") && i + 1 < argc) backgroundMode = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--pass") && i + 1 < argc) passAtStart = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--away") && i + 1 < argc) awayFor = float(std::atof(argv[++i]));     // as if in another window for this long
+        else if (!std::strcmp(a, "--plain-people")) plainPeople = true;
         else if (!std::strcmp(a, "--lifetest") && i + 1 < argc) lifeTestYears = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--simtest") && i + 1 < argc) simTestDays = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--warmup")  && i + 1 < argc) warmupDays  = std::atoi(argv[++i]);
@@ -336,6 +339,12 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "shader build failed:\n%s\n", error.c_str());
         return 2;
     }
+    {
+        // The bodies travel beside the game. Without them everyone is a simpler shape.
+        const std::filesystem::path beside = std::filesystem::path(argc > 0 ? argv[0] : "").parent_path();
+        if (!plainPeople && !humans::load({(beside / "people" / "people.bin").u8string(), "people/people.bin", (beside / ".." / "people" / "people.bin").u8string(), (beside / ".." / "Resources" / "people" / "people.bin").u8string()})) std::fprintf(stderr, "people: no people/people.bin, so using the simple bodies\n");
+    }
+    groundShader.bind(); groundShader.set("uPeople", 7); groundShader.set("uDyes", 8);
 
     if (showcaseName == "counts") { for (int d = 0; d < 3; ++d) { MeshBuilder mb; citizenmesh::build(mb, CitizenRole::Resident, 700, 3, d); std::printf("person, detail %d: %zu corners\n", d, mb.vertices().size()); } for (int k = 0; k < 6; ++k) { MeshBuilder mb; vehiclemesh::build(mb, VehicleKind(k), 3000); std::printf("vehicle %d: %zu\n", k, mb.vertices().size()); } return 0; }
     if (!showcaseName.empty()) {
@@ -354,7 +363,7 @@ int main(int argc, char** argv) {
         showcaseCamera.setDistanceLimits(0.2f, 900.0f);
         // Frame the whole scene, including its depth, rather than assuming a
         // single row along X.
-        showcaseCamera.setFocus({sceneWidth * 0.5f, showcaseName == "portraits" ? 0.305f : showcaseName == "people" || showcaseName == "stages" || showcaseName == "variety" ? 0.17f : 1.0f, sceneDepth * 0.5f});
+        showcaseCamera.setFocus({sceneWidth * 0.5f, showcaseName == "portraits" ? 0.305f : showcaseName == "people" || showcaseName == "doing" || showcaseName == "stages" || showcaseName == "variety" ? 0.17f : 1.0f, sceneDepth * 0.5f});
         showcaseCamera.setDistance(camDistance > 0.0f
                                    ? camDistance
                                    : std::max(sceneWidth, sceneDepth) * 0.9f + 4.0f);

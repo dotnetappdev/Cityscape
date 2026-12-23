@@ -183,6 +183,8 @@ void MatchDay::update(const BuildingRegistry& buildings, const Matches& matches,
         const char *skins[] = {"E9C4A3", "C99A74", "8A5A3C", "F0D2B6", "6B4630"}, *hairs[] = {"2A1D16", "5A3B28", "1A1614", "B08A50", "8A8680"};
         const char* colours[] = {"2466AE", "2F74C0", "1E5596", "3A3E46", "D8D2C4", "E0B63C", "8E1F2D", "C8372D", "3F7A55", "9C5A7A"};
         for (int u = 0; u < 2; ++u) for (int i = 0; i < 10; ++i) fans_[u][i] = batch_.add([&](MeshBuilder& mb) { fan(mb, palette::hex(colours[i]), palette::hex(skins[i % 5]), palette::hex(hairs[(i * 3) % 5]), palette::hex(i % 2 ? "33415C" : "2B2D33"), u == 1); });
+        // Close to, the people in the seats are as real as anyone else.
+        for (int d = 0; d < 2; ++d) for (int u = 0; u < 2; ++u) for (int i = 0; i < 10; ++i) seated_[d][u][i] = batch_.add([&](MeshBuilder& mb) { citizenmesh::Kit k; k.top = palette::hex(colours[i]); k.legs = palette::hex(i % 2 ? "33415C" : "2B2D33"); citizenmesh::build(mb, i % 4 == 3 ? CitizenRole::Shopper : CitizenRole::Resident, 9400 + i * 131, u ? citizenmesh::kBenchCheer : citizenmesh::kBench, d, i == 0 || i == 7 ? &k : nullptr); });
         ball_[0] = batch_.add([](MeshBuilder& mb) { mb.addFacetedSphere({}, Vec3{0.026f}, 7, 10, palette::hex("F7F7F2")); }); ball_[1] = batch_.add([](MeshBuilder& mb) { mb.addFacetedSphere({}, {0.02f, 0.02f, 0.034f}, 6, 9, palette::hex("7A3F20")); }); ball_[2] = batch_.add([](MeshBuilder& mb) { mb.addFacetedSphere({}, Vec3{0.014f}, 6, 8, palette::hex("FAFAF5")); }); ball_[3] = batch_.add([](MeshBuilder& mb) { mb.addCylinder({}, 0.018f, 0.018f, 0.012f, 10, palette::hex("15161A"), true); });
         stick_ = batch_.add([](MeshBuilder& mb) { const Color wood = palette::hex("C9A468"); mb.pushMatrix(); mb.translate({0.055f, 0.015f, 0.17f}); mb.rotateX(-42.0f); mb.addGroundedBox({}, {0.009f, 0.24f, 0.009f}, wood); mb.popMatrix(); mb.addBox({0.03f, 0.012f, 0.175f}, {0.07f, 0.018f, 0.008f}, palette::hex("23262B")); });
         bat_ = batch_.add([](MeshBuilder& mb) { mb.pushMatrix(); mb.translate({0.05f, 0.24f, 0.0f}); mb.rotateX(-35.0f); mb.addCylinder({}, 0.006f, 0.012f, 0.2f, 7, palette::hex("D9B77A"), true); mb.popMatrix(); });
@@ -230,7 +232,8 @@ void MatchDay::update(const BuildingRegistry& buildings, const Matches& matches,
             // A corner of the ground is the visitors'.
             const bool visitor = seats[i].at.x > 0 && seats[i].at.z > 0 && i % 5 == 0; int look = visitor ? 7 : int((r >> 18) % 10u); if (look == 7 && !visitor) look = 0;
             const bool joy = g && g->party > 0.6f && ((r >> 4) % 8u) != 0 && (visitor == (g->partySide == 1)), wave = g && std::fabs(std::fmod(clock_ * 3.0f, 60.0f) - (seats[i].at.x + seats[i].at.z) - 8.0f) < 0.7f, stir = std::sin(clock_ * 0.7f + float(r % 628u) * 0.01f) > 0.985f;
-            batch_.place(fans_[joy || wave || stir ? 1 : 0][look], frame * Mat4::translation(seats[i].at + Vec3{0, joy ? 0.02f * std::fabs(std::sin(clock_ * 7.0f + float(r % 7u))) : 0.0f, 0}) * Mat4::rotationY(seats[i].facing * kDeg2Rad));
+            const float off = (frame.transformPoint(seats[i].at) - eye).length(); const int up = joy || wave || stir ? 1 : 0;
+            batch_.place(off < 6.0f ? seated_[1][up][look] : off < 18.0f ? seated_[0][up][look] : fans_[up][look], frame * Mat4::translation(seats[i].at + Vec3{0, joy ? 0.02f * std::fabs(std::sin(clock_ * 7.0f + float(r % 7u))) : 0.0f, 0}) * Mat4::rotationY(seats[i].facing * kDeg2Rad));
         }
     }
     batch_.upload();

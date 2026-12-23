@@ -170,13 +170,31 @@ bool build(const std::string& name, MeshBuilder& mb, float& widthOut, float& dep
         widthOut = 2.3f; depthOut = 1.0f;
         return true;
     }
+    if (name == "doing") {
+        // Uniforms, kits, sitting and riding in front; the plainer shapes used far away behind.
+        static const citizenmesh::Kit home{palette::hex("C02B33"), palette::hex("F0F0F0"), palette::hex("C02B33"), true};
+        for (int i = 0; i < 24; ++i) {
+            const int k = i % 12; mb.pushMatrix(); mb.translate({float(k) * 0.16f + 0.1f, 0.0f, i < 12 ? 0.75f : 0.25f}); mb.rotateY(i < 12 ? (k >= 7 ? 65.0f : float(k % 3 - 1) * 20.0f) : 30.0f);
+            static const CitizenRole roles[] = {CitizenRole::Officer, CitizenRole::Firefighter, CitizenRole::Medic, CitizenRole::Worker, CitizenRole::Soldier, CitizenRole::Farmer};
+            if (i < 6) citizenmesh::build(mb, roles[i], 6000 + i * 97, citizenmesh::kStand, 2);
+            else if (i == 6) citizenmesh::build(mb, CitizenRole::Resident, 6500, citizenmesh::kCheer, 2, &home);
+            else if (i == 7) citizenmesh::build(mb, CitizenRole::Resident, 6501, 3, 2, &home);
+            else if (i == 8) citizenmesh::build(mb, CitizenRole::Resident, 6590, citizenmesh::kSit, 2);
+            else if (i == 9) citizenmesh::build(mb, CitizenRole::Resident, 6700, citizenmesh::kRide + 1, 2);
+            else if (i == 10) citizenmesh::build(mb, CitizenRole::Shopper, 6810, 5, 2);
+            else if (i == 11) citizenmesh::build(mb, CitizenRole::Resident, 6907, 8, 2);
+            else citizenmesh::build(mb, CitizenRole::Resident, 6000 + k * 97, k, k < 6 ? 1 : 0);
+            mb.popMatrix();
+        }
+        widthOut = 2.0f; depthOut = 1.0f; return true;
+    }
     if (name == "variety") {
         // Two rows of the people you might pass in the street.
         for (int i = 0; i < 26; ++i) {
-            citizenmesh::Look l; l.keyed = true; l.woman = i % 2; l.frame = uint8_t((i * 7 / 2) % 4); l.stage = i % 13 == 5 ? citizenmesh::Stage::Elder : i % 13 == 9 ? citizenmesh::Stage::Teen : citizenmesh::Stage::Adult; const uint32_t s = uint32_t(i) * 7919u + 77u;
+            citizenmesh::Look l; l.keyed = true; l.woman = i % 2; l.frame = uint8_t((i * 7 / 2) % 4); l.stage = i % 13 == 5 ? citizenmesh::Stage::Elder : i % 13 == 9 ? citizenmesh::Stage::Teen : citizenmesh::Stage::Adult; const uint32_t s = uint32_t(i) * 7919u + 77u; l.skin = uint8_t(s % 97u > 53u ? 2 : s % 97u > 29u ? 1 : 0); l.middle = i % 3 == 1;
             static const char* hairs[] = {"17120F", "33241A", "5A3D26", "7E3B20", "B48A4E", "17120F"}; const citizenmesh::Dye d = citizenmesh::dress(s, citizenmesh::skinColour(float(s % 97u) / 97.0f), palette::hex(l.stage == citizenmesh::Stage::Elder ? "BFBDB8" : hairs[s % 97u > 50 ? 0 : s % 6u]), palette::hex(s % 3u ? "3E2618" : "4A6E8C"), l.woman, l.stage);
             MeshBuilder one; citizenmesh::build(one, i % 5 == 3 ? CitizenRole::Shopper : CitizenRole::Resident, 6000 + (i % 16) * 97, i % 7 == 4 ? citizenmesh::kTalk : citizenmesh::kStand, 2, nullptr, &l);
-            std::vector<Vertex> v = one.vertices(); for (Vertex& p : v) p.color = citizenmesh::paint(p.color, d);
+            std::vector<Vertex> v = one.vertices(); const citizenmesh::Dyes dy = citizenmesh::dyesOf(d); for (Vertex& p : v) { if (p.surface.material < 21) p.color = citizenmesh::paint(p.color, d); else if (p.surface.metalness < 16) p.surface.metalness = dy.of[p.surface.metalness]; }
             const float tall = 0.94f + 0.12f * float(s % 31u) / 31.0f; mb.pushMatrix(); mb.translate({float(i % 13) * 0.155f + 0.1f, i < 13 ? 0.0f : 0.0f, i < 13 ? 0.75f : 0.32f}); mb.rotateY(float(i % 3 - 1) * 16.0f); mb.scale(Vec3{1.0f, tall, 1.0f});
             for (const uint32_t k : one.indices()) (void)k; mb.addModel(v, one.indices()); mb.popMatrix();
         }

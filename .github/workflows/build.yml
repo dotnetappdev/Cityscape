@@ -65,5 +65,7 @@ jobs:
             build/bin/**/cityscape*
             build/bin/cityscape*
             build/bin/**/mods/**
+            build/bin/**/people/**
+            build/bin/people/**
             build/**/SDL2*.dll
             town-*.png

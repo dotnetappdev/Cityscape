@@ -30,7 +30,7 @@ inline constexpr int kWalkPoses = 12;
 inline constexpr int kStand = kWalkPoses, kWork = kWalkPoses + 1, kCheer = kWalkPoses + 2, kPoses = kWalkPoses + 3;
 // On a bicycle (eight positions of the pedals), and sitting down with the hips
 // just above y=0. These are not part of kPoses.
-inline constexpr int kRide = 100, kSit = 120, kSitCheer = 121;
+inline constexpr int kRide = 100, kSit = 120, kSitCheer = 121, kBench = 122, kBenchCheer = 123;      // a bench is low, with the row below to put your feet on
 // Two more ways of standing about: talking with the hands, and on the phone.
 inline constexpr int kTalk = 130, kPhone = 131;
 // Ground an adult covers in one full stride.
@@ -43,7 +43,8 @@ void setAge(int age);
 // What makes one person's body different from another's.
 enum class Stage : uint8_t { Toddler = 0, Child, Teen, Adult, Elder, Count };
 enum class Arms : uint8_t { Free = 0, Carry, Push };       // holding a baby, or pushing a pram
-struct Look { bool woman = false; Stage stage = Stage::Adult; bool expecting = false; Arms arms = Arms::Free; bool keyed = false; uint8_t frame = 1; };      // frame: 0 slight, 1 average, 2 broad, 3 heavy
+struct Look { bool woman = false; Stage stage = Stage::Adult; bool expecting = false; Arms arms = Arms::Free; bool keyed = false; uint8_t frame = 1; uint8_t skin = 0; bool middle = false; };     // skin: 0 fair, 1 olive, 2 dark; middle: past forty
+//       // frame: 0 slight, 1 average, 2 broad, 3 heavy
 
 // The colours that belong to a person rather than to a shape. A body built with
 // `Look::keyed` carries marks in place of them, and `paint` fills them in, so a
@@ -51,6 +52,9 @@ struct Look { bool woman = false; Stage stage = Stage::Adult; bool expecting = f
 struct Dye { enum { Skin = 0, Hair, Eye, Lip, Top, Legs, Shoe, Inner, Extra, Count }; Color c[Count]; };
 Dye dress(uint32_t seed, const Color& skin, const Color& hair, const Color& eye, bool woman, Stage stage);
 Color skinColour(float tone);                               // 0 palest, 1 darkest
+// The same for a photographed body, where the marks are the first few dyes.
+struct Dyes { uint8_t of[16] = {}; };
+Dyes dyesOf(const Dye& dye);
 inline uint32_t paint(uint32_t packed, const Dye& dye) {
     if ((packed >> 16) & 0xFFu) return packed;              // marks have no blue in them
     const uint32_t r = packed & 0xFFu, g = (packed >> 8) & 0xFFu;

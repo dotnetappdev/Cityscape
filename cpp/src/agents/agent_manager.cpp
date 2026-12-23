@@ -162,6 +162,7 @@ void AgentManager::setHomes(const BuildingRegistry& registry, const Families& fa
         if (a.family.empty()) a.family = "Lives alone";
         a.look = {}; a.look.woman = m.woman; a.look.keyed = true; a.look.stage = m.age < 5 ? Stage::Toddler : m.age < 13 ? Stage::Child : m.age < 18 ? Stage::Teen : m.age > 65 ? Stage::Elder : Stage::Adult;
         { const float build = float(m.genes.copy[Genes::Build][0] + m.genes.copy[Genes::Build][1]) / 510.0f, eats = float(s >> 13 & 255u) / 255.0f, w = build * 0.55f + eats * 0.45f + (m.age > 40 ? 0.08f : 0.0f); a.look.frame = uint8_t(w < 0.36f ? 0 : w < 0.58f ? 1 : w < 0.74f ? 2 : 3); a.tall = 0.94f + 0.12f * (0.6f * float(m.genes.copy[Genes::Build][0]) / 255.0f + 0.4f * float(s >> 21 & 255u) / 255.0f); a.girth = 0.97f + 0.06f * float(s >> 3 & 63u) / 63.0f; }
+        a.look.skin = uint8_t(m.genes.tone() > 0.55f ? 2 : m.genes.tone() > 0.30f ? 1 : 0); a.look.middle = m.age > 42;
         a.look.expecting = m.expecting && h.books.due - float(day) < 130.0f; a.dye = dyeOf(h, m); a.pram = false;
         a.templateIndex = int(roleOf(m, s >> 5)) * kLooks + int((s >> 9) % uint32_t(kLooks));
         a.speed = (a.look.stage == Stage::Elder ? 0.36f : 0.44f) + float(s % 100u) * 0.0015f;
@@ -474,7 +475,7 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
     boxes_.clear(); outdoors_.clear();
     clock_ += dt;
     // Shapes nobody has needed for a while are dropped, a few seconds apart.
-    if (++frame_ % 240 == 0 && people_.size() > 1400) for (auto it = people_.begin(); it != people_.end();) it = frame_ - it->second.used > 200 ? people_.erase(it) : std::next(it);
+    if (++frame_ % 240 == 0 && people_.size() > 900) for (auto it = people_.begin(); it != people_.end();) it = frame_ - it->second.used > 200 ? people_.erase(it) : std::next(it);
 
     traffic_.update(roads, dt);
     traffic_.each(roads, [&](VehicleKind kind, int variant, const Vec3& at, float heading, float pitch, float size, bool leads) {
@@ -712,16 +713,20 @@ bool AgentManager::inView(const Vec3& at, float size) const {
 }
 
 void AgentManager::appendTransformed(const Template& tpl, const Mat4& transform) {
-    stamp(vertices_, indices_, tpl.vertices, tpl.indices, transform, [](uint32_t c) { return c; });
+    stamp(vertices_, indices_, tpl.vertices, tpl.indices, transform, [](Vertex&) {});
 }
 
 void AgentManager::appendPainted(const Template& tpl, const Mat4& transform, const citizenmesh::Dye& dye) {
     uint32_t last = 1, turned = 1;
-    stamp(vertices_, indices_, tpl.vertices, tpl.indices, transform, [&](uint32_t c) { if (c != last) { last = c; turned = citizenmesh::paint(c, dye); } return turned; });
+    const citizenmesh::Dyes dyes = citizenmesh::dyesOf(dye);
+    stamp(vertices_, indices_, tpl.vertices, tpl.indices, transform, [&](Vertex& v) {
+        if (v.surface.material >= 21) { if (v.surface.metalness < 16) v.surface.metalness = dyes.of[v.surface.metalness]; return; }
+        if (v.color != last) { last = v.color; turned = citizenmesh::paint(v.color, dye); } v.color = turned;
+    });
 }
 
 const AgentManager::Template& AgentManager::person(int role, int variant, const citizenmesh::Look& look, int pose, int detail) {
-    const uint64_t key = uint64_t(role) | uint64_t(variant) << 4 | uint64_t(look.woman) << 8 | uint64_t(look.stage) << 9 | uint64_t(look.expecting) << 12 | uint64_t(look.arms) << 13 | uint64_t(pose) << 16 | uint64_t(detail) << 24 | uint64_t(look.frame) << 26;
+    const uint64_t key = uint64_t(role) | uint64_t(variant) << 4 | uint64_t(look.woman) << 8 | uint64_t(look.stage) << 9 | uint64_t(look.expecting) << 12 | uint64_t(look.arms) << 13 | uint64_t(pose) << 16 | uint64_t(detail) << 24 | uint64_t(look.frame) << 26 | uint64_t(look.skin) << 28 | uint64_t(look.middle) << 30;
     Shape& t = people_[key]; t.used = frame_;
     if (t.tpl.vertices.empty()) {
         MeshBuilder mb;

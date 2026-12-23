@@ -3,18 +3,21 @@
 A city building game in C++ — farmland, roads, zoning, utilities, services and
 traffic, in the spirit of SimCity and Manor Lords.
 
-The trees, buildings, vehicles, people, textures and sounds are all made in code
-as the game runs. The one imported asset is the Inter typeface.
+The trees, buildings, vehicles, textures and sounds are all made in code as the
+game runs. Two things are imported: the Inter typeface, and the bodies, faces,
+hair and clothes of the people, which are [MakeHuman](http://www.makehumancommunity.org/)'s
+public-domain assets, shaped, dressed and posed by the game.
 
 ![The city](docs/images/town.jpg)
 
 | | |
 | --- | --- |
-| ![People at every time of life](docs/images/people.jpg)<br>People at every time of life | ![Out with the pram](docs/images/pram.jpg)<br>Out with the pram |
+| ![Nobody looks the same](docs/images/people.jpg)<br>Nobody looks the same | ![Out with the pram](docs/images/pram.jpg)<br>Out with the pram |
 | ![A newborn](docs/images/newborn.jpg)<br>A newborn | ![Stopping to talk](docs/images/chat.jpg)<br>Stopping to talk |
-| ![Home from school](docs/images/home-from-school.jpg)<br>Home from school | ![Old and young](docs/images/elders.jpg)<br>Old and young |
+| ![Home from school](docs/images/home-from-school.jpg)<br>Home from school | ![Toddler to grandmother](docs/images/elders.jpg)<br>Toddler to grandmother |
+| ![Uniforms, kits and sport](docs/images/uniforms.jpg)<br>Uniforms, kits and sport | ![Stopping at the market](docs/images/walking.jpg)<br>Stopping at the market |
 | ![Waiting for the lights](docs/images/traffic-lights.jpg)<br>Waiting for the lights | ![The same junction at night](docs/images/lights-at-night.jpg)<br>The same junction at night |
-| ![A family and its bills](docs/images/household.jpg)<br>A family and its bills | ![A funeral at the cemetery](docs/images/graveyard.jpg)<br>A funeral at the cemetery |
+| ![A family and its bills](docs/images/household.jpg)<br>A family and its bills | ![The cemetery](docs/images/graveyard.jpg)<br>The cemetery |
 | ![While you were away](docs/images/while-away.jpg)<br>While you were away | |
 | ![The Stone Age](docs/images/stone-age.jpg)<br>The Stone Age | ![The Middle Ages](docs/images/middle-ages.jpg)<br>The Middle Ages |
 | ![The Machine Age](docs/images/machine-age.jpg)<br>The Machine Age | ![The Tech Age](docs/images/tech-age.jpg)<br>The Tech Age |
@@ -256,6 +259,7 @@ Useful while developing, and for reproducing a particular view.
 | `--time H` | Hour of the day, 0 to 24 |
 | `--layer N` | Open a layer: 1 water, 2 sewers, 3 power, 4 to 12 the maps |
 | `--look-at WHO D T` | Face somebody from D away, T degrees round: `baby`, `pram`, `expecting`, `elder`, `pupil`, `talk`, `woman`, `man`, or `lights` for the nearest traffic lights |
+| `--plain-people` | Use the simple bodies drawn in code instead of `people/people.bin` |
 | `--lifetest YEARS` | Run everybody's family life for that many years and print a report |
 | `--pass YEARS`, `--away S`, `--background N` | Skip ahead; or act as if in another window for S seconds, in mode 0, 1 or 2 |
 | `--settle S` | Let the streets run for S seconds before a screenshot |
@@ -280,7 +284,7 @@ cpp/src/
   math/       vectors, matrices, deterministic RNG, gradient noise
   render/     mesh builder, shaders, materials, camera
   world/      the tile grid, map generation, chunked terrain meshing
-  mesh/       procedural mesh factories: nature, buildings, vehicles, people
+  mesh/       mesh factories: nature, buildings, vehicles; people (`humans.cpp` shapes, dresses and poses the bodies in `people/`)
   buildings/  the catalogue, roads, zoning, placement
   sim/        economy, population, utilities, services
   agents/     pathfinding, citizens, traffic
@@ -312,3 +316,5 @@ this way and would otherwise have shipped.
 MIT. See [LICENSE](LICENSE).
 
 Interface text is set in Inter, used under the SIL Open Font License 1.1.
+
+The people come from MakeHuman's core assets, released under CC0 (public domain). See [`people/LICENCE.md`](people/LICENCE.md).

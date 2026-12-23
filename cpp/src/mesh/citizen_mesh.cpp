@@ -1,4 +1,5 @@
 #include "mesh/citizen_mesh.h"
+#include "mesh/humans.h"
 
 #include <algorithm>
 #include <cmath>
@@ -337,6 +338,8 @@ Color skinColour(float t) {
     t = clampf(t, 0.0f, 1.0f) * 5.0f; const int i = std::min(4, int(t)); return lerp(ramp[i], ramp[i + 1], t - float(i));
 }
 
+Dyes dyesOf(const Dye& d) { Dyes o; if (humans::ready()) for (int i = 0; i < Dye::Count; ++i) o.of[i + 1] = humans::tint(d.c[i]); return o; }
+
 Dye marks() { Dye d; for (int i = 0; i < Dye::Count; ++i) d.c[i] = {0.08f * float(i + 1), 0.8f, 0.0f}; return d; }
 
 Dye dress(uint32_t seed, const Color& skinTone, const Color& hairTone, const Color& eye, bool woman, Stage stage) {
@@ -364,6 +367,16 @@ Dye dress(uint32_t seed, const Color& skinTone, const Color& hairTone, const Col
 }
 
 void baby(MeshBuilder& mb, const Dye& dye) {
+    if (humans::ready()) {
+        // A real one, on its back, tucked in to the chest.
+        using namespace humans; const bool keyed = dye.c[Dye::Skin].packed() == marks().c[Dye::Skin].packed(); const auto mark = [&](int which) { return keyed ? uint8_t(which + 1) : tint(dye.c[which]); };
+        Shape b; b.baby = 1; b.young = 0; b.smile = 0.3f; b.weight = 0.55f; Outfit w; w.top = Top::LongSleeve; w.legs = Legs::Joggers; w.shoes = -1; w.cut = Cut::Crop; w.skin = mark(Dye::Skin); w.hair = w.brow = mark(Dye::Hair); w.topTint = w.legsTint = mark(Dye::Extra);
+        Stance st; st.still = true; for (int i = 0; i < 2; ++i) { st.arm[i] = 0.75f; st.elbow[i] = 1.0f; st.inward[i] = 0.25f; st.splay[i] = 0.18f; }
+        mb.pushMatrix(); mb.translate({-0.070f, 0.004f, 0}); mb.rotateY(-90.0f); mb.rotateX(-90.0f); mb.scale(0.166f); humans::build(mb, b, w, st, 1); mb.popMatrix();
+        const Spine was = gSpine; gSpine = {}; const Color wrap = lerp(dye.c[Dye::Extra], palette::hex("F4F0E8"), 0.55f), fold = mul(wrap, 0.90f); mb.pushSurface(surfaces::Cloth);
+        skin(mb, {{{-0.074f, -0.004f, 0}, 0.004f, 0.004f, wrap}, {{-0.068f, -0.002f, 0}, 0.016f, 0.017f, wrap, -1, 0, 0.8f}, {{-0.030f, 0.001f, 0}, 0.023f, 0.027f, fold, -1, 0, 1.0f}, {{0.000f, 0.002f, 0}, 0.024f, 0.028f, wrap, -1, 0, 0.8f}, {{0.013f, 0.002f, 0}, 0.024f, 0.029f, fold}, {{0.017f, 0.002f, 0}, 0.018f, 0.022f, fold}}, 14);
+        mb.popSurface(); gSpine = was; return;
+    }
     const Spine was = gSpine; gSpine = {};
     const Color wrap = lerp(dye.c[Dye::Extra], palette::hex("F4F0E8"), 0.55f), fold = mul(wrap, 0.93f);
     mb.pushSurface(surfaces::Cloth);
@@ -405,6 +418,79 @@ void pram(MeshBuilder& mb, const Color& hood) {
     skin(mb, {{{-0.036f, 0.186f, -0.118f}, 0.003f, 0.003f, tyre}, {{0.036f, 0.186f, -0.118f}, 0.003f, 0.003f, tyre}}, 7);
     mb.popSurface();
 }
+
+namespace {
+// What goes on their head and what they carry, whichever sort of body it is.
+struct Dressed { CitizenRole role; const Kit* kit; Head hd; int sides, pose; int32_t seed; bool old, woman, elder, tight, real; Color top, extra, shoe; float base, trunk; };
+void carry(MeshBuilder& mb, const Dressed& is, Rng& rng) {
+    const CitizenRole role = is.role; const Kit* kit = is.kit; const Head& hd = is.hd; const int sides = is.sides, pose = is.pose; const int32_t seed = is.seed; const bool old = is.old, woman = is.woman, elder = is.elder; const Color top = is.top, extra = is.extra, shoe = is.shoe; const float base = is.base, trunk = is.trunk;
+    const auto Y = [&](float y) { return base + (y - 0.525f) * trunk; };
+    // --- hats and things carried ---
+    const auto crown = [&](float y, float w, float d) { return Ring{hd.at + Vec3{0, y * hd.h, -0.04f * hd.d}, w * hd.w, d * hd.d, {}}; };
+    const auto hat = [&](std::vector<Ring> r, const Color& c) { for (Ring& k : r) k.colour = c; skin(mb, r, sides); };
+    if (pose >= kRide && pose < kSit && seed % 3 != 0) hat({crown(0.3f, 1.16f, 1.2f), crown(0.62f, 1.2f, 1.3f), crown(1.0f, 0.98f, 1.1f), crown(1.24f, 0.5f, 0.6f), crown(1.28f, 0.02f, 0.02f)}, palette::hex(seed % 2 ? "E8E9E6" : "2A2D33"));
+    if (kit && kit->hat == 1) hat({crown(-0.35f, 1.26f, 1.16f), crown(0.2f, 1.36f, 1.34f), crown(0.75f, 1.2f, 1.22f), crown(1.12f, 0.66f, 0.7f), crown(1.24f, 0.02f, 0.02f)}, kit->head);
+    if (kit && kit->hat == 2) { hat({crown(0.38f, 1.14f, 1.16f), crown(0.8f, 1.08f, 1.1f), crown(1.12f, 0.6f, 0.62f), crown(1.18f, 0.02f, 0.02f)}, kit->head); mb.addBox(hd.at + Vec3{0, hd.h * 0.42f, hd.d * 1.35f}, {hd.w * 1.3f, hd.h * 0.08f, hd.d * 0.8f}, kit->head); }
+    // Nothing modern in the hand or on the head before its time: a cloth hood at most.
+    if (old) {
+        if (gAge == 1 && rng.chance(0.35f)) hat({crown(-0.1f, 1.18f, 1.14f), crown(0.5f, 1.16f, 1.18f), crown(1.0f, 0.86f, 0.9f), crown(1.2f, 0.3f, 0.34f), crown(1.24f, 0.02f, 0.02f)}, top);
+        return;
+    }
+    switch (role) {
+        case CitizenRole::Farmer: {
+            const Color straw = palette::hex("C9AE6C");
+            hat({crown(0.52f, 1.9f, 1.85f), crown(0.46f, 2.05f, 2.0f), crown(0.55f, 1.12f, 1.12f)}, palette::shade(straw, -0.05f));
+            hat({crown(0.5f, 1.14f, 1.14f), crown(0.62f, 1.14f, 1.14f)}, palette::hex("6B4630"));
+            hat({crown(0.62f, 1.12f, 1.12f), crown(1.05f, 0.98f, 0.98f), crown(1.2f, 0.72f, 0.75f), crown(1.22f, 0.02f, 0.02f)}, straw);
+            break;
+        }
+        case CitizenRole::Worker:
+        case CitizenRole::Firefighter: {
+            const Color shell = role == CitizenRole::Worker ? palette::hex("F0C22E") : palette::hex("E4C83E");
+            hat({crown(0.36f, 1.42f, role == CitizenRole::Worker ? 1.5f : 1.65f), crown(0.42f, 1.2f, 1.2f), crown(0.75f, 1.14f, 1.14f), crown(1.05f, 0.88f, 0.9f), crown(1.22f, 0.5f, 0.52f), crown(1.27f, 0.02f, 0.02f)}, shell);
+            break;
+        }
+        case CitizenRole::Soldier:      // a beret, pulled to one side
+            hat({crown(0.42f, 1.12f, 1.14f), crown(0.6f, 1.14f, 1.16f)}, palette::hex("2A2D22"));
+            skin(mb, {{hd.at + Vec3{0.0f, hd.h * 0.58f, 0}, hd.w * 1.14f, hd.d * 1.14f, palette::hex("7A2B2B")}, {hd.at + Vec3{hd.w * 0.22f, hd.h * 0.86f, 0}, hd.w * 1.26f, hd.d * 1.22f, palette::hex("7A2B2B")}, {hd.at + Vec3{hd.w * 0.3f, hd.h * 1.0f, 0}, hd.w * 0.9f, hd.d * 0.9f, palette::hex("7A2B2B")}, {hd.at + Vec3{hd.w * 0.3f, hd.h * 1.04f, 0}, 0.001f, 0.001f, palette::hex("7A2B2B")}}, sides);
+            break;
+        case CitizenRole::Sailor:       // a flat white cap with a dark band
+            hat({crown(0.44f, 1.14f, 1.14f), crown(0.66f, 1.14f, 1.14f)}, palette::hex("1B2540"));
+            hat({crown(0.66f, 1.14f, 1.14f), crown(0.8f, 1.4f, 1.38f), crown(0.96f, 1.36f, 1.34f), crown(1.0f, 0.02f, 0.02f)}, palette::hex("F4F5F6"));
+            break;
+        case CitizenRole::Pilot:        // helmet with its visor up
+            hat({crown(-0.2f, 1.2f, 1.1f), crown(0.3f, 1.3f, 1.28f), crown(0.8f, 1.12f, 1.12f), crown(1.12f, 0.6f, 0.62f), crown(1.2f, 0.02f, 0.02f)}, palette::hex("D9DCDD"));
+            skin(mb, {{hd.at + Vec3{0, hd.h * 0.42f, hd.d * 0.62f}, hd.w * 0.95f, hd.d * 0.7f, palette::hex("1C2328")}, {hd.at + Vec3{0, hd.h * 0.8f, hd.d * 0.5f}, hd.w * 0.9f, hd.d * 0.68f, palette::hex("1C2328")}}, sides);
+            break;
+        case CitizenRole::Officer: {
+            const Color cloth = palette::hex("171D2B");
+            hat({crown(0.44f, 1.15f, 1.15f), crown(0.6f, 1.16f, 1.16f), crown(0.62f, 1.1f, 1.1f)}, palette::hex("E8EAEC"));
+            hat({crown(0.6f, 1.14f, 1.14f), crown(0.72f, 1.13f, 1.13f), crown(0.95f, 1.45f, 1.42f), crown(1.06f, 1.35f, 1.32f), crown(1.12f, 0.02f, 0.02f)}, cloth);
+            skin(mb, {{hd.at + Vec3{0, hd.h * 0.46f, hd.d * 0.7f}, hd.w * 0.95f, 0.004f, palette::hex("0E1118")}, {hd.at + Vec3{0, hd.h * 0.32f, hd.d * 1.45f}, hd.w * 0.7f, 0.003f, palette::hex("0E1118")}}, 8);
+            break;
+        }
+        case CitizenRole::Student: {
+            const Color pack = extra;
+            skin(mb, {{{0, Y(0.6f), -0.093f}, 0.02f, 0.01f, pack}, {{0, Y(0.61f), -0.085f}, 0.058f, 0.034f, pack}, {{0, Y(0.72f), -0.088f}, 0.058f, 0.036f, pack}, {{0, Y(0.8f), -0.078f}, 0.044f, 0.026f, pack}, {{0, Y(0.815f), -0.074f}, 0.004f, 0.004f, pack}}, sides);
+            for (float e : {-1.0f, 1.0f}) skin(mb, {{{e * 0.05f, Y(0.65f), 0.066f}, 0.009f, 0.005f, pack}, {{e * 0.055f, Y(0.775f), 0.066f}, 0.009f, 0.006f, pack}, {{e * 0.052f, Y(0.83f), -0.004f}, 0.009f, 0.008f, pack}, {{e * 0.045f, Y(0.79f), -0.06f}, 0.009f, 0.006f, pack}}, 5);
+            break;
+        }
+        case CitizenRole::Resident:
+            if (is.real || (!woman && rng.chance(0.12f) && !elder && is.tight)) {
+                const Color cap = extra;
+                hat({crown(0.44f, 1.14f, 1.14f), crown(0.8f, 1.08f, 1.08f), crown(1.08f, 0.7f, 0.72f), crown(1.15f, 0.02f, 0.02f)}, cap);
+                skin(mb, {{hd.at + Vec3{0, hd.h * 0.5f, hd.d * 0.7f}, hd.w * 0.9f, 0.004f, cap}, {hd.at + Vec3{0, hd.h * 0.42f, hd.d * 1.75f}, hd.w * 0.62f, 0.003f, cap}}, 8);
+            }
+            break;
+        case CitizenRole::Shopper:
+            // A shoulder bag on its strap.
+            skin(mb, {{{0.118f, Y(0.47f), 0.0f}, 0.012f, 0.03f, shoe}, {{0.12f, Y(0.475f), 0.0f}, 0.019f, 0.046f, shoe}, {{0.12f, Y(0.55f), 0.0f}, 0.016f, 0.042f, shoe}, {{0.119f, Y(0.555f), 0.0f}, 0.003f, 0.01f, shoe}}, 8);
+            break;
+        default: break;
+    }
+}
+
+} // namespace
 
 void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail, const Kit* kit, const Look* look) {
     Rng rng(seed);
@@ -478,7 +564,7 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
     } else if (pose == kTalk) { arm[0] = 0.30f; elbow[0] = 1.35f; inward[0] = -0.05f; arm[1] = 0.16f; elbow[1] = 1.0f; inward[1] = 0.25f; turn = 0.08f; }
     else if (pose == kPhone) { arm[1] = 0.42f; elbow[1] = 1.70f; inward[1] = 0.35f; arm[0] = 0.02f; turn = -0.05f; }
     else if (pose >= kSit) {
-        for (int s = 0; s < 2; ++s) { swing[s] = 1.42f; knee[s] = 1.32f; arm[s] = pose == kSitCheer ? 2.75f - 0.2f * float(s) : 0.62f; elbow[s] = pose == kSitCheer ? 0.2f : 0.62f; }
+        for (int s = 0; s < 2; ++s) { swing[s] = pose >= kBench ? 2.00f : 1.42f; knee[s] = pose >= kBench ? 1.86f : 1.32f; { const bool up = pose == kSitCheer || pose == kBenchCheer; arm[s] = up ? 2.75f - 0.2f * float(s) : pose >= kBench ? 0.80f : 0.62f; elbow[s] = up ? 0.2f : 0.62f; } }
     } else if (pose >= kRide) {
         // Feet on the pedals: work back from each to the hip and the knee.
         const float a = float(pose - kRide) / 8.0f * kTwoPi;
@@ -492,6 +578,64 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
     else if (pose == kCheer) { arm[0] = 2.55f; arm[1] = 2.8f; elbow[0] = 0.35f; elbow[1] = 0.2f; swing[0] = 0.08f; swing[1] = -0.06f; }
     if (look && look->arms == Arms::Carry) { arm[0] = 0.10f; elbow[0] = 1.40f; inward[0] = 0.55f; arm[1] = 0.22f; elbow[1] = 1.25f; inward[1] = 0.75f; turn *= 0.4f; }
     if (look && look->arms == Arms::Push) { for (int s = 0; s < 2; ++s) { arm[s] = 0.34f; elbow[s] = 0.80f; inward[s] = 0.10f; } turn = 0; }
+
+    if (humans::ready()) {
+        // --- a real body, dressed and posed ---
+        using namespace humans; Shape b; b.woman = woman; b.expecting = look && look->expecting; Rng face(seed * 31 + 7);
+        switch (stage) { case Stage::Toddler: b.baby = 0.62f; b.child = 0.38f; b.young = 0; break; case Stage::Child: b.baby = 0.14f; b.child = 0.86f; b.young = 0; break; case Stage::Teen: b.child = 0.36f; b.young = 0.64f; break; case Stage::Elder: b.young = 0.18f; b.old = 0.82f; break; default: { const bool mid = keyed ? look->middle : face.chance(0.35f); b.old = mid ? 0.32f : 0.04f; b.young = 1.0f - b.old; } }
+        const int shade = keyed ? look->skin : tone > 0.55f ? 2 : tone > 0.30f ? 1 : 0; const bool east = shade < 2 && face.chance(shade == 1 ? 0.45f : 0.12f);
+        b.african = shade == 2 ? face.range(0.72f, 0.95f) : shade == 1 ? 0.12f : 0.0f; b.asian = shade == 2 ? 0.05f : east ? face.range(0.7f, 0.95f) : shade == 1 ? 0.18f : 0.0f;
+        static const float kWeights[] = {0.34f, 0.50f, 0.62f, 0.80f}; b.weight = child ? (keyed ? 0.40f + 0.06f * float(look->frame) : 0.48f) : keyed ? kWeights[look->frame & 3] : clampf(0.5f + (wide - 1.0f) * 1.5f, 0.32f, 0.8f); b.muscle = child ? 0.0f : face.range(0.0f, woman ? 0.25f : 0.65f);
+        for (float& v : b.face) { v = (face.range(-1.0f, 1.0f) + face.range(-1.0f, 1.0f)) * 0.36f * (child ? 0.5f : 1.0f); } b.face[12] += east ? 0.15f : 0.0f; b.smile = face.range(0.05f, pose == kCheer || pose == kSitCheer || pose == kBenchCheer ? 0.9f : 0.42f);
+
+        Outfit w; const auto mark = [&](int which, const Color& c) { return keyed ? uint8_t(which + 1) : tint(c); };
+        w.skinLayer = uint8_t(skinLayer(woman, shade == 2 ? 0.7f : shade == 1 ? 0.4f : 0.1f, elder ? 70.0f : b.old > 0.2f ? 50.0f : 25.0f)); w.skin = mark(Dye::Skin, skinTone); w.hair = w.brow = mark(Dye::Hair, hairTone); w.lashes = woman; w.brows = woman ? face.range(0, 2) * 2 : face.range(0, 3);
+        w.eyes = shade == 2 || east ? 0 : keyed ? int(uint32_t(seed) / 97u % 5u) % 4 : face.range(0, 4); w.topTint = mark(Dye::Top, top); w.legsTint = mark(Dye::Legs, legs); w.shoeTint = mark(Dye::Shoe, shoe); w.sock = woman && !child ? uint8_t(0) : tint(palette::hex(face.chance(0.6f) ? "DCDDD9" : "3A3D44")); w.hem = woman && !child ? face.range(0.2f, 0.55f) : 0.1f; w.shoes = woman ? (face.chance(0.4f) ? 1 : face.chance(0.5f) ? 0 : 4) : face.range(0, 5);
+        const bool asIs = face.chance(0.6f);                  // jeans the colour jeans are
+        const auto dyed = [&](Top t, const Color& a, Legs l, const Color& c) { w.top = t; w.legs = l; w.topTint = tint(a); w.legsTint = tint(c); };
+        std::vector<Band> strips; const auto visible = [&] { strips = {{0.640f, 0.655f, band}, {0.715f, 0.730f, band}}; };
+        if (kit) { w.top = kit->shorts ? Top::Tee : Top::LongSleeve; w.legs = kit->shorts ? Legs::KitShorts : Legs::Joggers; w.hem = 0.15f; w.sock = tint(kit->top); w.topTint = tint(kit->top); w.legsTint = tint(kit->legs); w.shoeTint = tint(palette::hex("1B1C20")); }
+        else if (old && gAge == 0) { w.top = woman ? Top::FittedTee : Top::Tee; w.legs = pose >= kRide && pose < kTalk ? Legs::Shorts : Legs::Skirt; w.legsTint = w.topTint; w.hem = 0.05f; w.shoes = -1; }
+        else if (old) { w.top = Top::LongSleeve; if (woman && (pose < kRide || pose >= kTalk)) { w.legs = Legs::LongSkirt; w.legsTint = w.topTint; w.hem = 0.85f; } else w.legs = trade == CitizenRole::Farmer ? Legs::Dungarees : Legs::Jeans; w.shoes = 1; }
+        else switch (role) {
+            case CitizenRole::Officer:     dyed(Top::Shirt, palette::hex("26324A"), Legs::DarkJeans, palette::hex("20242E")); visible(); break;
+            case CitizenRole::Firefighter: dyed(Top::LongSleeve, palette::hex("A8824C"), Legs::Jeans, palette::hex("9C7845")); visible(); break;
+            case CitizenRole::Medic:       dyed(woman ? Top::FittedTee : Top::Tee, palette::hex("2C6B4F"), Legs::Jeans, palette::hex("24463A")); visible(); break;
+            case CitizenRole::Worker:      dyed(Top::LongSleeve, top, Legs::Jeans, palette::hex("3A4456")); visible(); break;
+            case CitizenRole::Soldier:     dyed(Top::Shirt, palette::hex("5B6140"), Legs::DarkJeans, palette::hex("535839")); break;
+            case CitizenRole::Sailor:      dyed(Top::LongSleeve, palette::hex("E8EAEC"), Legs::Jeans, palette::hex("1F2A48")); break;
+            case CitizenRole::Pilot:       dyed(Top::Shirt, palette::hex("4C5A48"), Legs::DarkJeans, palette::hex("4C5A48")); break;
+            case CitizenRole::Farmer:      w.top = Top::Work; w.legs = Legs::Dungarees; w.legsTint = 0; break;
+            case CitizenRole::Student:     if (stage <= Stage::Teen) { dyed(Top::LongSleeve, palette::hex("2C4676"), lower == Skirt ? Legs::Skirt : lower == Shorts ? Legs::Shorts : Legs::Jeans, palette::hex("4B4E55")); break; } [[fallthrough]];
+            default: {
+                const uint32_t cut = uint32_t(seed) / 97u;
+                if (woman) {
+                    static const Top tops[] = {Top::FittedTee, Top::Blouse, Top::LongSleeve, Top::FittedTee, Top::Jacket, Top::Blouse, Top::Striped, Top::FittedTee}; w.top = tops[cut % 8u];
+                    if (lower == Dress || b.expecting) { w.top = cut % 2u ? Top::FittedTee : Top::LongSleeve; w.legs = cut % 3u ? Legs::Skirt : Legs::LongSkirt; w.legsTint = w.topTint; w.hem = w.legs == Legs::LongSkirt ? 0.8f : 0.0f; } else if (lower == Skirt) { w.legs = w.top == Top::Blouse ? Legs::ShortSkirt : Legs::Skirt; w.hem = 0.1f; } else if (lower == Shorts) w.legs = Legs::Shorts; else w.legs = w.top == Top::Blouse && cut % 3u ? Legs::SuitTrousers : cut % 5u == 3 ? Legs::Joggers : Legs::Jeans;
+                } else {
+                    static const Top tops[] = {Top::Tee, Top::Shirt, Top::LongSleeve, Top::Jacket, Top::WhiteTee, Top::Striped, Top::Suit, Top::Shirt}; w.top = child ? (cut % 2u ? Top::Tee : Top::LongSleeve) : tops[cut % 8u];
+                    w.legs = lower == Shorts ? Legs::Shorts : w.top == Top::Suit ? Legs::SuitTrousers : w.top == Top::Shirt ? Legs::DarkJeans : Legs::Jeans;
+                }
+                if ((w.legs == Legs::Jeans || w.legs == Legs::DarkJeans || w.legs == Legs::Shorts) && asIs) w.legsTint = 0;
+                if (w.top == Top::Suit) { if (cut & 8u) w.topTint = 0; w.legsTint = w.topTint; } if (w.top == Top::Jacket && cut & 8u) w.topTint = 0; if (w.top == Top::WhiteTee && cut & 8u) w.topTint = 0;
+            }
+        }
+        if (w.top == Top::Shirt && w.legs == Legs::Shorts) w.top = Top::Tee;
+        if (pose >= kRide && pose < kTalk && (w.legs == Legs::Skirt || w.legs == Legs::LongSkirt)) w.legs = Legs::Jeans;
+        const bool capped = role == CitizenRole::Officer || role == CitizenRole::Firefighter || role == CitizenRole::Worker || role == CitizenRole::Farmer || role >= CitizenRole::Soldier || (kit && kit->hat) || (pose >= kRide && pose < kSit);
+        if (woman) { static const Cut cuts[] = {Cut::Long, Cut::Bob, Cut::Ponytail, Cut::Swept, Cut::Braid, Cut::Long, Cut::Ponytail, Cut::Bob}; w.cut = cuts[(uint32_t(seed) / 97u + (shade == 2 ? 3u : 0u)) % 8u]; if (shade == 2 && face.chance(0.45f)) w.cut = Cut::Afro; if (elder) w.cut = face.chance(0.5f) ? Cut::Bob : Cut::Curls; if (stage == Stage::Toddler) w.cut = Cut::Bob; if (capped) w.cut = face.chance(0.6f) ? Cut::Ponytail : Cut::Bob; }
+        else { static const Cut cuts[] = {Cut::Swept, Cut::Crop, Cut::Tousled, Cut::Curls}; w.cut = shade == 2 ? (face.chance(0.6f) ? Cut::Tousled : face.chance(0.5f) ? Cut::Afro : Cut::Bald) : cuts[face.range(0, 4)]; if (!child && face.chance(elder ? 0.35f : 0.10f)) w.cut = Cut::Bald; if (capped && w.cut != Cut::Bald) w.cut = Cut::Tousled; }
+        const bool peaked = !capped && !old && !woman && role == CitizenRole::Resident && !child && !elder && face.chance(0.10f); if (capped || peaked) w.brim = 0.22f; if (detail == 0 && (w.top == Top::Striped || w.top == Top::Blouse || w.top == Top::Jacket)) w.top = Top::LongSleeve;
+
+        Stance st; for (int k = 0; k < 2; ++k) { st.swing[k] = swing[k]; st.knee[k] = knee[k]; st.arm[k] = arm[k]; st.elbow[k] = elbow[k]; st.inward[k] = inward[k]; st.splay[k] = splay[k]; }
+        st.turn = turn; st.sway = sway * 0.7f; st.still = pose == kStand || pose >= kTalk; st.apart = woman ? 0.015f : 0.05f; st.stoop = elder ? 0.16f : 0.0f; st.headTurn = pose == kTalk || pose == kPhone ? 0.0f : st.still ? face.range(-0.25f, 0.25f) : 0.0f;
+        st.sitting = pose >= kSit && pose < kTalk; st.riding = pose >= kRide && pose < kSit; st.hips = st.sitting ? 0.075f : 0.545f; if (st.riding) st.pedal = float(pose - kRide) / 8.0f * kTwoPi;
+        mb.pushMatrix(); mb.scale(tall); const Placed at = humans::build(mb, b, w, st, detail, strips);
+        Head hd; hd.at = at.head - Vec3{0, at.headH * (capped || peaked ? 0.13f : 0.0f), 0}; hd.w = at.headW * 1.07f; hd.h = at.headH * 1.03f; hd.d = at.headD * 1.07f; gSpine = {};
+        mb.pushSurface(surfaces::Cloth); carry(mb, {role == CitizenRole::Resident && !peaked ? CitizenRole::Child : role, kit, hd, detail > 1 ? 20 : detail > 0 ? 12 : 7, pose, seed, old, woman, elder, true, true, top, extra, shoe, at.hips, child ? 0.95f : 1.0f}, rng); mb.popSurface();
+        if (pose == kPhone && gAge > 2 && !old) { mb.pushSurface(surfaces::Paint); mb.addBox(at.hand[1] + Vec3{-0.012f, 0.045f, 0.012f}, {0.008f, 0.050f, 0.026f}, palette::hex("16181C")); mb.popSurface(); }
+        mb.popMatrix(); return;
+    }
     // Stand on whichever foot is lowest.
     Vec3 hip[2], kneeAt[2], ankleAt[2], toe[2];
     float lowest = 1e9f; const bool still = pose == kStand || pose >= kTalk;
@@ -727,69 +871,7 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
         mb.popSurface();
     }
 
-    // --- hats and things carried ---
-    const auto crown = [&](float y, float w, float d) { return Ring{hd.at + Vec3{0, y * hd.h, -0.04f * hd.d}, w * hd.w, d * hd.d, {}}; };
-    const auto hat = [&](std::vector<Ring> r, const Color& c) { for (Ring& k : r) k.colour = c; skin(mb, r, sides); };
-    if (pose >= kRide && pose < kSit && seed % 3 != 0) hat({crown(0.3f, 1.16f, 1.2f), crown(0.62f, 1.2f, 1.3f), crown(1.0f, 0.98f, 1.1f), crown(1.24f, 0.5f, 0.6f), crown(1.28f, 0.02f, 0.02f)}, palette::hex(seed % 2 ? "E8E9E6" : "2A2D33"));
-    if (kit && kit->hat == 1) hat({crown(-0.35f, 1.26f, 1.16f), crown(0.2f, 1.36f, 1.34f), crown(0.75f, 1.2f, 1.22f), crown(1.12f, 0.66f, 0.7f), crown(1.24f, 0.02f, 0.02f)}, kit->head);
-    if (kit && kit->hat == 2) { hat({crown(0.38f, 1.14f, 1.16f), crown(0.8f, 1.08f, 1.1f), crown(1.12f, 0.6f, 0.62f), crown(1.18f, 0.02f, 0.02f)}, kit->head); mb.addBox(hd.at + Vec3{0, hd.h * 0.42f, hd.d * 1.35f}, {hd.w * 1.3f, hd.h * 0.08f, hd.d * 0.8f}, kit->head); }
-    // Nothing modern in the hand or on the head before its time: a cloth hood at most.
-    if (old) {
-        if (gAge == 1 && rng.chance(0.35f)) hat({crown(-0.1f, 1.18f, 1.14f), crown(0.5f, 1.16f, 1.18f), crown(1.0f, 0.86f, 0.9f), crown(1.2f, 0.3f, 0.34f), crown(1.24f, 0.02f, 0.02f)}, top);
-        mb.popSurface(); mb.popMatrix(); gSpine = {}; return;
-    }
-    switch (role) {
-        case CitizenRole::Farmer: {
-            const Color straw = palette::hex("C9AE6C");
-            hat({crown(0.52f, 1.9f, 1.85f), crown(0.46f, 2.05f, 2.0f), crown(0.55f, 1.12f, 1.12f)}, palette::shade(straw, -0.05f));
-            hat({crown(0.5f, 1.14f, 1.14f), crown(0.62f, 1.14f, 1.14f)}, palette::hex("6B4630"));
-            hat({crown(0.62f, 1.12f, 1.12f), crown(1.05f, 0.98f, 0.98f), crown(1.2f, 0.72f, 0.75f), crown(1.22f, 0.02f, 0.02f)}, straw);
-            break;
-        }
-        case CitizenRole::Worker:
-        case CitizenRole::Firefighter: {
-            const Color shell = role == CitizenRole::Worker ? palette::hex("F0C22E") : palette::hex("E4C83E");
-            hat({crown(0.36f, 1.42f, role == CitizenRole::Worker ? 1.5f : 1.65f), crown(0.42f, 1.2f, 1.2f), crown(0.75f, 1.14f, 1.14f), crown(1.05f, 0.88f, 0.9f), crown(1.22f, 0.5f, 0.52f), crown(1.27f, 0.02f, 0.02f)}, shell);
-            break;
-        }
-        case CitizenRole::Soldier:      // a beret, pulled to one side
-            hat({crown(0.42f, 1.12f, 1.14f), crown(0.6f, 1.14f, 1.16f)}, palette::hex("2A2D22"));
-            skin(mb, {{hd.at + Vec3{0.0f, hd.h * 0.58f, 0}, hd.w * 1.14f, hd.d * 1.14f, palette::hex("7A2B2B")}, {hd.at + Vec3{hd.w * 0.22f, hd.h * 0.86f, 0}, hd.w * 1.26f, hd.d * 1.22f, palette::hex("7A2B2B")}, {hd.at + Vec3{hd.w * 0.3f, hd.h * 1.0f, 0}, hd.w * 0.9f, hd.d * 0.9f, palette::hex("7A2B2B")}, {hd.at + Vec3{hd.w * 0.3f, hd.h * 1.04f, 0}, 0.001f, 0.001f, palette::hex("7A2B2B")}}, sides);
-            break;
-        case CitizenRole::Sailor:       // a flat white cap with a dark band
-            hat({crown(0.44f, 1.14f, 1.14f), crown(0.66f, 1.14f, 1.14f)}, palette::hex("1B2540"));
-            hat({crown(0.66f, 1.14f, 1.14f), crown(0.8f, 1.4f, 1.38f), crown(0.96f, 1.36f, 1.34f), crown(1.0f, 0.02f, 0.02f)}, palette::hex("F4F5F6"));
-            break;
-        case CitizenRole::Pilot:        // helmet with its visor up
-            hat({crown(-0.2f, 1.2f, 1.1f), crown(0.3f, 1.3f, 1.28f), crown(0.8f, 1.12f, 1.12f), crown(1.12f, 0.6f, 0.62f), crown(1.2f, 0.02f, 0.02f)}, palette::hex("D9DCDD"));
-            skin(mb, {{hd.at + Vec3{0, hd.h * 0.42f, hd.d * 0.62f}, hd.w * 0.95f, hd.d * 0.7f, palette::hex("1C2328")}, {hd.at + Vec3{0, hd.h * 0.8f, hd.d * 0.5f}, hd.w * 0.9f, hd.d * 0.68f, palette::hex("1C2328")}}, sides);
-            break;
-        case CitizenRole::Officer: {
-            const Color cloth = palette::hex("171D2B");
-            hat({crown(0.44f, 1.15f, 1.15f), crown(0.6f, 1.16f, 1.16f), crown(0.62f, 1.1f, 1.1f)}, palette::hex("E8EAEC"));
-            hat({crown(0.6f, 1.14f, 1.14f), crown(0.72f, 1.13f, 1.13f), crown(0.95f, 1.45f, 1.42f), crown(1.06f, 1.35f, 1.32f), crown(1.12f, 0.02f, 0.02f)}, cloth);
-            skin(mb, {{hd.at + Vec3{0, hd.h * 0.46f, hd.d * 0.7f}, hd.w * 0.95f, 0.004f, palette::hex("0E1118")}, {hd.at + Vec3{0, hd.h * 0.32f, hd.d * 1.45f}, hd.w * 0.7f, 0.003f, palette::hex("0E1118")}}, 8);
-            break;
-        }
-        case CitizenRole::Student: {
-            const Color pack = extra;
-            skin(mb, {{{0, Y(0.6f), -0.093f}, 0.02f, 0.01f, pack}, {{0, Y(0.61f), -0.085f}, 0.058f, 0.034f, pack}, {{0, Y(0.72f), -0.088f}, 0.058f, 0.036f, pack}, {{0, Y(0.8f), -0.078f}, 0.044f, 0.026f, pack}, {{0, Y(0.815f), -0.074f}, 0.004f, 0.004f, pack}}, sides);
-            for (float e : {-1.0f, 1.0f}) skin(mb, {{{e * 0.05f, Y(0.65f), 0.066f}, 0.009f, 0.005f, pack}, {{e * 0.055f, Y(0.775f), 0.066f}, 0.009f, 0.006f, pack}, {{e * 0.052f, Y(0.83f), -0.004f}, 0.009f, 0.008f, pack}, {{e * 0.045f, Y(0.79f), -0.06f}, 0.009f, 0.006f, pack}}, 5);
-            break;
-        }
-        case CitizenRole::Resident:
-            if (!woman && rng.chance(0.12f) && !elder && style != Hair::Curly) {
-                const Color cap = extra;
-                hat({crown(0.44f, 1.14f, 1.14f), crown(0.8f, 1.08f, 1.08f), crown(1.08f, 0.7f, 0.72f), crown(1.15f, 0.02f, 0.02f)}, cap);
-                skin(mb, {{hd.at + Vec3{0, hd.h * 0.5f, hd.d * 0.7f}, hd.w * 0.9f, 0.004f, cap}, {hd.at + Vec3{0, hd.h * 0.42f, hd.d * 1.75f}, hd.w * 0.62f, 0.003f, cap}}, 8);
-            }
-            break;
-        case CitizenRole::Shopper:
-            // A shoulder bag on its strap.
-            skin(mb, {{{0.118f, Y(0.47f), 0.0f}, 0.012f, 0.03f, shoe}, {{0.12f, Y(0.475f), 0.0f}, 0.019f, 0.046f, shoe}, {{0.12f, Y(0.55f), 0.0f}, 0.016f, 0.042f, shoe}, {{0.119f, Y(0.555f), 0.0f}, 0.003f, 0.01f, shoe}}, 8);
-            break;
-        default: break;
-    }
+    carry(mb, {role, kit, hd, sides, pose, seed, old, woman, elder, style != Hair::Curly && style != Hair::Afro && wearing == NoHat, false, top, extra, shoe, base, trunk}, rng);
     mb.popSurface(); mb.popMatrix(); gSpine = {};
 }
 

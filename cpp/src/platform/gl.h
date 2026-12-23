@@ -93,6 +93,9 @@ constexpr GLenum LINK_STATUS                  = 0x8B82;
 constexpr GLenum INFO_LOG_LENGTH              = 0x8B84;
 
 constexpr GLenum TEXTURE_2D                   = 0x0DE1;
+constexpr GLenum TEXTURE_2D_ARRAY             = 0x8C1A;
+constexpr GLenum COMPRESSED_RGBA_S3TC_DXT1    = 0x83F1;
+constexpr GLenum TEXTURE_MAX_LEVEL            = 0x813D;
 constexpr GLenum TEXTURE0                     = 0x84C0;
 constexpr GLenum TEXTURE_MIN_FILTER           = 0x2801;
 constexpr GLenum TEXTURE_MAG_FILTER           = 0x2800;
@@ -205,6 +208,7 @@ constexpr GLenum UNPACK_ALIGNMENT             = 0x0CF5;
     X(void,           TexSubImage2D,        (GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void*)) \
     X(void,           CopyTexImage2D,       (GLenum, GLint, GLenum, GLint, GLint, GLsizei, GLsizei, GLint)) \
     X(void,           GenerateMipmap,       (GLenum))                                             \
+    X(void,           CompressedTexImage3D, (GLenum, GLint, GLenum, GLsizei, GLsizei, GLsizei, GLint, GLsizei, const void*)) \
     /* framebuffers */                                                                            \
     X(void,           GenFramebuffers,      (GLsizei, GLuint*))                                   \
     X(void,           DeleteFramebuffers,   (GLsizei, const GLuint*))                             \

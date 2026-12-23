@@ -79,7 +79,7 @@ inline void stamp(std::vector<Vertex>& into, std::vector<uint32_t>& indices, con
         const float px = v.position.x, py = v.position.y, pz = v.position.z, nx = v.normal.x, ny = v.normal.y, nz = v.normal.z;
         out->position = {a * px + d * py + g * pz + x, b * px + e * py + h * pz + y, c * px + f * py + i * pz + z};
         out->normal = {a * nx + d * ny + g * nz, b * nx + e * ny + h * nz, c * nx + f * ny + i * nz};
-        out->color = paint(v.color); out->surface = v.surface; ++out;
+        out->color = v.color; out->surface = v.surface; paint(*out); ++out;
     }
     const size_t first = indices.size(); indices.resize(first + order.size()); uint32_t* q = indices.data() + first; for (uint32_t k : order) *q++ = base + k;
 }
@@ -163,6 +163,7 @@ public:
         if (!surfaceStack_.empty()) { surface_ = surfaceStack_.back(); surfaceStack_.pop_back(); }
     }
 
+    std::vector<Vertex>& mutableVertices() { return vertices_; }
     // A model built elsewhere, colours, surfaces and all.
     void addModel(const std::vector<Vertex>& v, const std::vector<uint32_t>& order) { const uint32_t base = uint32_t(vertices_.size()); for (const Vertex& p : v) vertices_.push_back({transformPoint(p.position), current_.transformDirection(p.normal).normalised(), p.color, p.surface}); for (uint32_t k : order) indices_.push_back(base + k); }
 
