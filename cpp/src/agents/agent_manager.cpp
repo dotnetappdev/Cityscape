@@ -161,6 +161,7 @@ void AgentManager::setHomes(const BuildingRegistry& registry, const Families& fa
         for (size_t k = 0; k < h.members.size(); ++k) if (k != me) a.family += (a.family.empty() ? "Lives with " : ", ") + h.members[k].first + " (" + h.relation(me, k) + ")";
         if (a.family.empty()) a.family = "Lives alone";
         a.look = {}; a.look.woman = m.woman; a.look.keyed = true; a.look.stage = m.age < 5 ? Stage::Toddler : m.age < 13 ? Stage::Child : m.age < 18 ? Stage::Teen : m.age > 65 ? Stage::Elder : Stage::Adult;
+        { const float build = float(m.genes.copy[Genes::Build][0] + m.genes.copy[Genes::Build][1]) / 510.0f, eats = float(s >> 13 & 255u) / 255.0f, w = build * 0.55f + eats * 0.45f + (m.age > 40 ? 0.08f : 0.0f); a.look.frame = uint8_t(w < 0.36f ? 0 : w < 0.58f ? 1 : w < 0.74f ? 2 : 3); a.tall = 0.94f + 0.12f * (0.6f * float(m.genes.copy[Genes::Build][0]) / 255.0f + 0.4f * float(s >> 21 & 255u) / 255.0f); a.girth = 0.97f + 0.06f * float(s >> 3 & 63u) / 63.0f; }
         a.look.expecting = m.expecting && h.books.due - float(day) < 130.0f; a.dye = dyeOf(h, m); a.pram = false;
         a.templateIndex = int(roleOf(m, s >> 5)) * kLooks + int((s >> 9) % uint32_t(kLooks));
         a.speed = (a.look.stage == Stage::Elder ? 0.36f : 0.44f) + float(s % 100u) * 0.0015f;
@@ -240,7 +241,7 @@ void AgentManager::addCrews(const RoadNetwork& roads) {
             const float facing = std::atan2(in.x, in.z) * kRad2Deg + (k == 0 ? 14.0f : -12.0f);
             // One gets on with it while the other looks on, turn about.
             const bool busy = std::fmod(clock_ * 0.35f + float(k) * 0.5f, 1.0f) < 0.6f;
-            citizenmesh::Look look; look.keyed = true; look.woman = (r.incident + k) & 1; const uint32_t s = uint32_t(r.incident * 7 + k);
+            citizenmesh::Look look; look.keyed = true; look.woman = (r.incident + k) & 1; look.frame = uint8_t((r.incident + k * 2) & 3); const uint32_t s = uint32_t(r.incident * 7 + k);
             drawPerson(int(role), int(s % 4u), look, citizenmesh::dress(s, citizenmesh::skinColour(float(s * 37u % 100u) * 0.01f), palette::hex(s & 2u ? "2A1D15" : "5A3D26"), palette::hex("3E2618"), look.woman, citizenmesh::Stage::Adult), busy ? citizenmesh::kWork : citizenmesh::kStand,
                        Mat4::translation(p) * Mat4::rotationY(facing * kDeg2Rad));
         }
@@ -720,7 +721,7 @@ void AgentManager::appendPainted(const Template& tpl, const Mat4& transform, con
 }
 
 const AgentManager::Template& AgentManager::person(int role, int variant, const citizenmesh::Look& look, int pose, int detail) {
-    const uint64_t key = uint64_t(role) | uint64_t(variant) << 4 | uint64_t(look.woman) << 8 | uint64_t(look.stage) << 9 | uint64_t(look.expecting) << 12 | uint64_t(look.arms) << 13 | uint64_t(pose) << 16 | uint64_t(detail) << 24;
+    const uint64_t key = uint64_t(role) | uint64_t(variant) << 4 | uint64_t(look.woman) << 8 | uint64_t(look.stage) << 9 | uint64_t(look.expecting) << 12 | uint64_t(look.arms) << 13 | uint64_t(pose) << 16 | uint64_t(detail) << 24 | uint64_t(look.frame) << 26;
     Shape& t = people_[key]; t.used = frame_;
     if (t.tpl.vertices.empty()) {
         MeshBuilder mb;
@@ -745,7 +746,7 @@ void AgentManager::drawWalker(const Agent& agent, bool walking) {
     if (!walking && agent.look.arms == Arms::Free && agent.look.stage >= Stage::Teen) pose = agent.mind.chatting > 0.0f ? (std::fmod(clock_ * 0.4f + agent.laneOffset * 1.3f + agent.speed * 9.0f, 1.0f) < 0.5f ? kTalk : kStand) : agent.templateIndex % 3 == 0 ? kPhone : kStand;
     const Mat4 t = Mat4::translation(agent.position) * Mat4::rotationY(agent.heading * kDeg2Rad);
     const bool near = (agent.position - viewer_).length() < 60.0f && inView(agent.position, 0.6f);
-    drawPerson(agent.templateIndex / kLooks, agent.templateIndex % kLooks, agent.look, agent.dye, pose, t);
+    drawPerson(agent.templateIndex / kLooks, agent.templateIndex % kLooks, agent.look, agent.dye, pose, t * Mat4::scaling({agent.girth, agent.tall, agent.girth}));
     if (near && agent.pram) { const Mat4 at = t * Mat4::translation({0, 0, 0.19f}); appendPainted(pram_, at, agent.babyDye); appendPainted(baby_, at * Mat4::translation({0, 0.128f, 0.0f}) * Mat4::rotationY(90.0f * kDeg2Rad) * Mat4::scaling({0.86f, 0.86f, 0.86f}), agent.babyDye); }
     else if (near && agent.look.arms == Arms::Carry) appendPainted(baby_, t * Mat4::translation({0.0f, 0.212f, 0.047f}) * Mat4::rotationZ(0.42f) * Mat4::rotationX(0.6f) * Mat4::scaling({0.74f, 0.74f, 0.74f}), agent.babyDye);
     if (agent.bag > 0.0f && !agent.pram) appendTransformed(bagTemplate_, t);

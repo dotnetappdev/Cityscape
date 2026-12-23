@@ -163,6 +163,9 @@ public:
         if (!surfaceStack_.empty()) { surface_ = surfaceStack_.back(); surfaceStack_.pop_back(); }
     }
 
+    // A model built elsewhere, colours, surfaces and all.
+    void addModel(const std::vector<Vertex>& v, const std::vector<uint32_t>& order) { const uint32_t base = uint32_t(vertices_.size()); for (const Vertex& p : v) vertices_.push_back({transformPoint(p.position), current_.transformDirection(p.normal).normalised(), p.color, p.surface}); for (uint32_t k : order) indices_.push_back(base + k); }
+
     // Per-corner normals and colours, for ground that should roll rather than
     // break into facets. World space only: normals are not transformed.
     void addSmoothTriangle(const Vec3 (&p)[3], const Vec3 (&n)[3], const Color (&c)[3]);

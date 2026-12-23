@@ -170,6 +170,18 @@ bool build(const std::string& name, MeshBuilder& mb, float& widthOut, float& dep
         widthOut = 2.3f; depthOut = 1.0f;
         return true;
     }
+    if (name == "variety") {
+        // Two rows of the people you might pass in the street.
+        for (int i = 0; i < 26; ++i) {
+            citizenmesh::Look l; l.keyed = true; l.woman = i % 2; l.frame = uint8_t((i * 7 / 2) % 4); l.stage = i % 13 == 5 ? citizenmesh::Stage::Elder : i % 13 == 9 ? citizenmesh::Stage::Teen : citizenmesh::Stage::Adult; const uint32_t s = uint32_t(i) * 7919u + 77u;
+            static const char* hairs[] = {"17120F", "33241A", "5A3D26", "7E3B20", "B48A4E", "17120F"}; const citizenmesh::Dye d = citizenmesh::dress(s, citizenmesh::skinColour(float(s % 97u) / 97.0f), palette::hex(l.stage == citizenmesh::Stage::Elder ? "BFBDB8" : hairs[s % 97u > 50 ? 0 : s % 6u]), palette::hex(s % 3u ? "3E2618" : "4A6E8C"), l.woman, l.stage);
+            MeshBuilder one; citizenmesh::build(one, i % 5 == 3 ? CitizenRole::Shopper : CitizenRole::Resident, 6000 + (i % 16) * 97, i % 7 == 4 ? citizenmesh::kTalk : citizenmesh::kStand, 2, nullptr, &l);
+            std::vector<Vertex> v = one.vertices(); for (Vertex& p : v) p.color = citizenmesh::paint(p.color, d);
+            const float tall = 0.94f + 0.12f * float(s % 31u) / 31.0f; mb.pushMatrix(); mb.translate({float(i % 13) * 0.155f + 0.1f, i < 13 ? 0.0f : 0.0f, i < 13 ? 0.75f : 0.32f}); mb.rotateY(float(i % 3 - 1) * 16.0f); mb.scale(Vec3{1.0f, tall, 1.0f});
+            for (const uint32_t k : one.indices()) (void)k; mb.addModel(v, one.indices()); mb.popMatrix();
+        }
+        widthOut = 2.06f; depthOut = 1.0f; return true;
+    }
     if (name == "portraits" || name == "stages") {
         // Everybody at every time of life, or six faces close to.
         const bool close = name == "portraits"; float x = 0.12f;

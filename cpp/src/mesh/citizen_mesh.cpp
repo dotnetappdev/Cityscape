@@ -271,16 +271,16 @@ void head(MeshBuilder& mb, const Head& hd, const Dye& dye, bool woman, bool bear
     }
 }
 
-enum class Hair { Bald, Short, Side, Crop, Bob, Long, Bun, Tail, Curly, Count };
+enum class Hair { Bald, Short, Side, Crop, Bob, Long, Bun, Tail, Curly, Afro, Plaits, Fringe, Quiff, TopKnot, Receding, Waves, Count };
 
 // Hair is a shell outside the skull, combed into strands, that tucks inside it
 // along the hairline.
 void hair(MeshBuilder& mb, const Head& hd, Hair style, const Color& c, int detail) {
     if (style == Hair::Bald) return;
-    const bool falls = style == Hair::Long || style == Hair::Bob, curly = style == Hair::Curly;
-    const float from = style == Hair::Long ? -1.75f : style == Hair::Bob ? -0.92f : curly ? -0.55f : -0.62f;
-    const float thick = curly ? 0.26f : style == Hair::Crop ? 0.045f : style == Hair::Short ? 0.10f : falls ? 0.13f : style == Hair::Side ? 0.12f : 0.085f;
-    const float line = style == Hair::Bob ? 0.36f : style == Hair::Side ? 0.50f : 0.55f;
+    const bool falls = style == Hair::Long || style == Hair::Bob || style == Hair::Fringe || style == Hair::Waves, curly = style == Hair::Curly || style == Hair::Afro;
+    const float from = style == Hair::Long ? -1.75f : style == Hair::Waves ? -1.35f : style == Hair::Fringe ? -1.05f : style == Hair::Receding ? -0.50f : style == Hair::Bob ? -0.92f : curly ? -0.55f : -0.62f;
+    const float thick = style == Hair::Afro ? 0.62f : curly ? 0.26f : style == Hair::Waves ? 0.22f : style == Hair::Quiff ? 0.10f : style == Hair::Receding ? 0.05f : style == Hair::Crop ? 0.045f : style == Hair::Short ? 0.10f : falls ? 0.13f : style == Hair::Side ? 0.12f : 0.085f;
+    const float line = style == Hair::Bob ? 0.36f : style == Hair::Fringe ? 0.25f : style == Hair::Receding ? 0.86f : style == Hair::Side ? 0.50f : 0.55f;
     const int rows = detail > 1 ? 26 : detail ? 13 : 6, cols = detail > 1 ? 48 : detail ? 24 : 10;
     std::vector<Vec3> p; std::vector<Color> col;
     for (int i = 0; i <= rows; ++i) {
@@ -291,9 +291,11 @@ void hair(MeshBuilder& mb, const Head& hd, Hair style, const Color& c, int detai
             const float part = style == Hair::Side ? ca * 0.10f : 0.0f;
             const float edge = falls ? lerpf(line + part, from, smoothstepf(0.46f, -0.02f, sa)) : sa > 0.0f ? lerpf(line + part + 0.03f * std::sin(ca * 9.0f), -0.12f, smoothstepf(0.70f, 1.0f, side)) : lerpf(-0.12f, from, smoothstepf(0.0f, 0.6f, -sa));
             const float y = i == rows ? 1.0f : lerpf(edge, 1.0f, std::pow(t, 0.85f)), in = i == 0 ? 0.0f : smoothstepf(0.0f, 0.16f, t);
-            const float strand = std::sin(a * (curly ? 9.0f : 21.0f) + y * (curly ? 9.0f : 2.4f) + part * 20.0f) * 0.5f + std::sin(a * 37.0f + y * (curly ? 13.0f : 1.3f)) * 0.3f + (curly ? std::sin(y * 17.0f + a * 4.0f) * 0.6f : 0.0f);
+            const float strand = std::sin(a * (curly ? 9.0f : 21.0f) + y * (curly ? 9.0f : 2.4f) + part * 20.0f) * (style == Hair::Afro ? 0.08f : 0.5f) + std::sin(a * 37.0f + y * (curly ? 13.0f : 1.3f)) * 0.3f + (curly ? std::sin(y * 17.0f + a * 4.0f) * (style == Hair::Afro ? 0.10f : 0.6f) : 0.0f);
             const float up = smoothstepf(0.35f, 0.95f, y);
             float out = thick * (1.0f + 0.13f * strand) * (style == Hair::Side ? 1.0f + 0.7f * up * smoothstepf(-0.6f, 0.7f, ca) : style == Hair::Short ? 1.0f + 0.8f * up : 1.0f);
+            if (style == Hair::Quiff) out *= 1.0f + 2.6f * up * smoothstepf(-0.2f, 0.9f, sa);
+            if (style == Hair::Waves) out *= 1.0f + 0.30f * std::sin(y * 11.0f + a * 3.0f);
             if (falls) out *= 1.0f + 0.35f * bell(y + 0.35f, 0.5f);
             out = lerpf(-0.03f, out, in);
             Vec3 at;
@@ -311,6 +313,11 @@ void hair(MeshBuilder& mb, const Head& hd, Hair style, const Color& c, int detai
     mb.pushSurface(surfaces::Hair);
     sheet(mb, p, col, cols + 1, true, {0, 1, 0});
     const int s = detail > 1 ? 16 : detail ? 10 : 6;
+    if (style == Hair::TopKnot) { blob(mb, hd.at + Vec3{0, hd.h * 1.16f, -hd.d * 0.22f}, {hd.w * 0.36f, hd.h * 0.28f, hd.d * 0.32f}, mul(c, 0.96f), s); }
+    if (style == Hair::Plaits) for (float e : {-1.0f, 1.0f}) {
+        std::vector<Ring> r; for (int i = 0; i <= 9; ++i) { const float t = float(i) / 9.0f, bead = 1.0f + 0.28f * std::fabs(std::sin(t * 14.0f)); r.push_back({hd.at + Vec3{e * hd.w * (0.86f + 0.22f * t), hd.h * (-0.15f - 1.75f * t), hd.d * (-0.34f + 0.20f * t)}, hd.w * 0.15f * bead * (1.0f - 0.35f * t), hd.d * 0.13f * bead * (1.0f - 0.35f * t), mul(c, 0.88f + 0.12f * float(i % 2))}); }
+        r.push_back({r.back().at + Vec3{0, -hd.h * 0.12f, 0}, 0.001f, 0.001f, c}); skin(mb, r, s);
+    }
     if (style == Hair::Bun) blob(mb, hd.at + Vec3{0, hd.h * 0.66f, -hd.d * 1.02f}, {hd.w * 0.46f, hd.h * 0.36f, hd.d * 0.42f}, mul(c, 0.96f), s);
     if (style == Hair::Tail) {
         const auto at = [&](float y, float z) { return hd.at + Vec3{0, hd.h * y, -hd.d * z}; };
@@ -409,7 +416,8 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
     const bool uniform = role == CitizenRole::Officer || role == CitizenRole::Firefighter || role == CitizenRole::Medic || role == CitizenRole::Worker || role >= CitizenRole::Soldier;
     float tall = kAdultHeight * (woman ? rng.range(0.915f, 0.97f) : rng.range(0.98f, 1.055f));
     tall *= stage == Stage::Toddler ? 0.53f : stage == Stage::Child ? rng.range(0.68f, 0.78f) : stage == Stage::Teen ? 0.93f : elder ? 0.96f : 1.0f;
-    const float wide = child ? rng.range(0.97f, 1.08f) : rng.range(0.93f, 1.17f) * (stage == Stage::Teen ? 0.93f : 1.0f);
+    static const float kFrames[] = {0.89f, 1.0f, 1.11f, 1.25f}; const float any = rng.range(0.93f, 1.17f);
+    const float wide = child ? (keyed && look->frame == 3 ? 1.13f : keyed && look->frame == 0 ? 0.95f : 1.03f) : (keyed ? kFrames[look->frame & 3] : any) * (stage == Stage::Teen ? 0.93f : 1.0f);
     const int sides = detail > 1 ? 24 : detail > 0 ? 15 : 7, limb = detail > 1 ? 16 : detail > 0 ? 10 : 5;
 
     // --- colours and wardrobe ---
@@ -543,7 +551,7 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
 
     // --- body ---
     const bool grown = stage >= Stage::Teen, she = woman && grown;
-    const float stout = clampf((wide - 1.0f) / 0.17f, -0.4f, 1.0f), belly = (look && look->expecting ? 0.080f : 0.0f) + std::max(0.0f, stout) * 0.012f + (elder ? 0.006f : 0.0f) + (child ? 0.006f : 0.0f), slim = child ? 0.92f : stage == Stage::Teen ? 0.95f : 1.0f;
+    const float stout = clampf((wide - 1.0f) / 0.17f, -0.4f, 1.5f), belly = (look && look->expecting ? 0.080f : 0.0f) + std::max(0.0f, stout) * 0.015f + (elder ? 0.006f : 0.0f) + (child ? 0.006f : 0.0f), slim = child ? 0.92f : stage == Stage::Teen ? 0.95f : 1.0f;
     // Height, half width, front, back, how square: the figure under the clothes.
     struct Slice { float y, w, f, b, sq; };
     const Slice him[] = {{0.485f, 0.060f, 0.040f, 0.052f, 0}, {0.525f, 0.087f, 0.054f, 0.068f, 0.1f}, {0.565f, 0.083f, 0.053f, 0.056f, 0.1f}, {0.610f, 0.078f, 0.054f, 0.046f, 0.1f}, {0.665f, 0.084f, 0.058f, 0.050f, 0.15f}, {0.720f, 0.094f, 0.064f, 0.056f, 0.2f},
@@ -572,7 +580,8 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
         // Cloth that hangs, and swings with the stride.
         const float drop = lower == Dress ? 0.29f : 0.33f, kick = 0.022f * std::fabs(std::sin(float(pose < kWalkPoses ? pose : 0) / float(kWalkPoses) * kTwoPi)), flare = pose < kWalkPoses ? 0.118f + kick * 1.6f : 0.100f;
         const Vec3 swingBy{0, 0, 0.0f}; std::vector<Ring> cloth{{{0, base + (drop - 0.525f), 0}, 0.098f * wide + 0.004f, flare, mul(legs, 0.93f), flare, 0, 1.1f}, {{0, base + (0.40f - 0.525f), 0}, 0.103f * wide, 0.086f + kick * 0.8f, legs, 0.090f + kick * 0.8f, 0, 0.8f}, {{0, base + (0.46f - 0.525f), 0}, 0.102f * wide, 0.072f + kick * 0.4f, legs, 0.080f + kick * 0.4f, 0, 0.5f}};
-        (void)swingBy; for (float y : {0.525f, 0.565f, 0.60f, 0.632f}) cloth.push_back(wear(y, y > 0.61f ? 1.0f : 1.04f, legs, 0.3f, y > 0.61f ? 0.0f : 0.003f));
+        (void)swingBy; const bool under = lower == Skirt && (upper == Tee || upper == Jumper); if (under) cloth.push_back(wear(0.538f, 1.0f, legs));
+        for (float y : {0.525f, 0.565f, 0.60f, 0.632f}) if (!under) cloth.push_back(wear(y, y > 0.61f ? 1.0f : 1.04f, legs, 0.3f, y > 0.61f ? 0.0f : 0.003f));
         skin(mb, {{cloth[0].at + Vec3{0, 0.05f, 0}, 0.03f, 0.03f, mul(legs, 0.35f)}, {cloth[0].at + Vec3{0, 0.0004f, 0}, cloth[0].rx * 0.985f, cloth[0].rz * 0.985f, mul(legs, 0.55f), cloth[0].rb * 0.985f}}, sides);
         skin(mb, cloth, sides);
     } else {
@@ -599,13 +608,23 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
     add(scoop ? 0.832f : 0.838f, mul(top, 0.95f), 0);
     // The edge of the neck, standing just clear of it.
     { Ring r = torso.back(); r.rx *= 0.93f; r.rz *= 0.93f; r.rb *= 0.93f; r.at.y += 0.0015f; r.colour = mul(top, 0.7f); torso.push_back(r); }
+    if (!uniform && !kit && !old && detail > 0 && role != CitizenRole::Farmer && (upper == Tee || upper == Jumper) && uint32_t(seed) / 97u % 3u == 0) {
+        // Hoops, or one broad band across the chest, woven into the cloth.
+        const bool broad = uint32_t(seed) / 97u % 2u; const Color dyed = broad ? inner : extra;
+        for (float y = broad ? 0.690f : 0.625f; y < (broad ? 0.70f : 0.780f); y += 0.040f) {
+            const float to = y + (broad ? 0.056f : 0.018f), lo = Y(y), hi = Y(to); size_t at = 0; while (at < torso.size() && torso[at].at.y < lo) ++at;
+            size_t end = at; while (end < torso.size() && torso[end].at.y < hi) { torso[end].colour = dyed; ++end; }
+            const Ring b0 = wear(y, ease, top, crease * 0.4f, loose), b1 = wear(to, ease, top, crease * 0.4f, loose); Ring c0 = b0, c1 = b1; c0.colour = c1.colour = dyed;
+            torso.insert(torso.begin() + long(end), {c1, b1}); torso.insert(torso.begin() + long(at), {b0, c0});
+        }
+    }
     skin(mb, torso, sides);
     if (detail > 0) {
         if (heavy) {
             // Open at the front over a shirt, with lapels, and a tie now and then.
-            front({{hem + 0.02f, 0.020f, 0}, {0.62f, 0.017f, 0}, {0.72f, 0.022f, 0}, {0.80f, 0.034f, 0}, {0.834f, 0.034f, 0}}, inner, ease, loose, 0.0012f);
-            for (float e : {-1.0f, 1.0f}) front({{0.615f, 0.003f, e * 0.018f}, {0.70f, 0.012f, e * 0.030f}, {0.765f, 0.017f, e * 0.043f}, {0.80f, 0.010f, e * 0.040f}, {0.834f, 0.006f, e * 0.034f}}, mul(top, 0.80f), ease, loose, 0.0026f);
-            if (!woman && !old && seed % 3 == 0) front({{0.60f, 0.0015f, 0}, {0.625f, 0.0105f, 0}, {0.74f, 0.0075f, 0}, {0.818f, 0.0045f, 0}, {0.820f, 0.0075f, 0}, {0.838f, 0.0075f, 0}}, mul(extra, 0.7f), ease, loose, 0.0030f);
+            front({{hem + 0.02f, 0.020f, 0}, {0.62f, 0.017f, 0}, {0.72f, 0.022f, 0}, {0.80f, 0.034f, 0}, {0.834f, 0.034f, 0}}, inner, ease, loose, 0.0040f);
+            for (float e : {-1.0f, 1.0f}) front({{0.615f, 0.003f, e * 0.018f}, {0.70f, 0.012f, e * 0.030f}, {0.765f, 0.017f, e * 0.043f}, {0.80f, 0.010f, e * 0.040f}, {0.834f, 0.006f, e * 0.034f}}, mul(top, 0.80f), ease, loose, 0.0052f);
+            if (!woman && !old && seed % 3 == 0) front({{0.60f, 0.0015f, 0}, {0.625f, 0.0105f, 0}, {0.74f, 0.0075f, 0}, {0.818f, 0.0045f, 0}, {0.820f, 0.0075f, 0}, {0.838f, 0.0075f, 0}}, mul(extra, 0.7f), ease, loose, 0.0062f);
         } else if (upper == Shirt && !vest && !kit && !old) {
             front({{hem, 0.0065f, 0}, {0.70f, 0.0065f, 0}, {0.835f, 0.0065f, 0}}, mul(top, 0.90f), ease, loose, 0.0010f);
             if (detail > 1) for (float y : {0.60f, 0.64f, 0.68f, 0.72f, 0.76f, 0.80f}) front({{y, 0.0022f, 0}, {y + 0.0045f, 0.0022f, 0}}, mul(palette::hex("EDE8DC"), 0.95f), ease, loose, 0.0020f);
@@ -616,6 +635,17 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
             skin(mb, {c, b, a}, sides);
         }
         if (!vest && !old && seed % 4 == 1 && upper != Coat && !child) front({{0.735f, 0.014f, 0.045f}, {0.765f, 0.014f, 0.045f}}, mul(top, 0.86f), ease, loose, 0.0014f);
+    }
+    if (!uniform && !kit && !old && detail > 0 && role != CitizenRole::Farmer) {
+        const uint32_t cut = uint32_t(seed) / 97u;
+        if ((upper == Tee || upper == Jumper) && cut % 3u == 0) {
+            // Its stripes were woven in with the cloth, above.
+        } else if (upper == Jumper && cut % 3u == 1) {
+            // A hood lying on the back, and a pocket across the front.
+            skin(mb, {{{0, Y(0.780f), -0.056f}, 0.030f, 0.010f, mul(top, 0.86f)}, {{0, Y(0.805f), -0.062f}, 0.056f, 0.022f, mul(top, 0.92f)}, {{0, Y(0.838f), -0.050f}, 0.058f, 0.026f, top}, {{0, Y(0.856f), -0.036f}, 0.044f, 0.018f, mul(top, 0.8f)}, {{0, Y(0.858f), -0.034f}, 0.004f, 0.004f, mul(top, 0.6f)}}, limb);
+            front({{0.585f, 0.050f, 0}, {0.625f, 0.044f, 0}, {0.650f, 0.032f, 0}}, mul(top, 0.86f), ease, loose, 0.0020f); for (float e : {-1.0f, 1.0f}) front({{0.755f, 0.0018f, e * 0.014f}, {0.825f, 0.0018f, e * 0.012f}}, palette::hex("E9E5DC"), ease, loose, 0.0028f);
+        }
+        if (heavy && cut % 4u == 2) { Ring a = wear(0.822f, 1.0f, extra, 0.8f, 0.004f), b{{0, Y(0.850f), 0.002f}, 0.050f, 0.048f, extra, 0.046f, 0, 1.0f}, c{{0, Y(0.868f), 0.002f}, 0.042f, 0.040f, mul(extra, 0.85f), 0.040f}; a.rx = 0.060f; a.rz = 0.052f; a.rb = 0.050f; skin(mb, {a, b, c}, sides); front({{0.700f, 0.013f, 0.022f}, {0.825f, 0.014f, 0.020f}}, extra, ease, loose, 0.0060f); }
     }
     if (role == CitizenRole::Farmer) {
         // Dungarees: a bib and two straps.
@@ -665,7 +695,7 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
     // --- neck and head ---
     Head hd; hd.w = 0.0480f * headScale; hd.h = headH; hd.d = 0.0605f * headScale; hd.at = {0, Y(0.862f) + headH * 0.98f, 0.007f};
     if (woman) { hd.jaw = 0.90f; hd.brow = 0.35f; hd.nose = 0.86f; hd.lips = 1.25f; hd.eye = 1.10f; hd.noseWide = 0.9f; } else { hd.jaw = 1.07f; hd.brow = 1.15f; }
-    hd.jaw *= 1.0f + 0.05f * stout; hd.nose *= rng.range(0.85f, 1.12f); hd.noseWide *= rng.range(0.9f, 1.25f); hd.lips *= rng.range(0.85f, 1.25f); hd.cheek = rng.range(0.7f, 1.4f);
+    hd.jaw *= 1.0f + 0.05f * stout; hd.nose *= rng.range(0.85f, 1.12f); hd.noseWide *= rng.range(0.9f, 1.25f); hd.lips *= rng.range(0.85f, 1.25f); hd.cheek = rng.range(0.7f, 1.4f); const float face = rng.range(0.93f, 1.08f); hd.w *= face; hd.h *= rng.range(0.96f, 1.04f) / std::sqrt(face); hd.eye *= rng.range(0.92f, 1.10f); hd.brow *= rng.range(0.6f, 1.3f);
     if (child) { hd.jaw = stage == Stage::Toddler ? 0.97f : 0.93f; hd.brow = 0.1f; hd.nose *= 0.62f; hd.eye = 1.28f; hd.cheek = 1.7f; hd.lips *= 0.95f; } else if (stage == Stage::Teen) { hd.brow *= 0.6f; hd.nose *= 0.92f; }
     if (elder) { hd.age = 1.0f; hd.eye *= 0.92f; }
     mb.pushSurface(surfaces::Skin); const float nk = (she ? 0.84f : child ? 0.80f : 1.0f) * (child ? 1.05f : 1.0f);
@@ -673,14 +703,35 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
     mb.popSurface();
     const bool hatted = role == CitizenRole::Officer || role == CitizenRole::Firefighter || role == CitizenRole::Worker || role == CitizenRole::Farmer || role >= CitizenRole::Soldier || (kit && kit->hat);
     Hair style;
-    if (woman) { const Hair s[] = {Hair::Long, Hair::Bob, Hair::Bun, Hair::Tail, Hair::Long, Hair::Curly}; style = s[rng.range(0, 6)]; if (elder && style == Hair::Long) style = Hair::Bob; }
-    else style = !child && rng.chance(elder ? 0.4f : 0.12f) ? Hair::Bald : rng.chance(0.2f) ? Hair::Curly : rng.chance(0.3f) ? Hair::Crop : rng.chance(0.5f) ? Hair::Short : Hair::Side;
+    if (woman) { const Hair s[] = {Hair::Long, Hair::Bob, Hair::Bun, Hair::Tail, Hair::Waves, Hair::Curly, Hair::Afro, Hair::Plaits, Hair::Fringe, Hair::TopKnot, Hair::Crop}; style = s[(uint32_t(seed) / 97u + uint32_t(rng.range(0, 3))) % 11u]; if (elder && (style == Hair::Long || style == Hair::Plaits)) style = Hair::Bob; if (child && style == Hair::Crop) style = Hair::Plaits; }
+    else style = !child && rng.chance(elder ? 0.3f : 0.10f) ? Hair::Bald : !child && rng.chance(elder ? 0.5f : 0.10f) ? Hair::Receding : rng.chance(0.15f) ? Hair::Curly : rng.chance(0.13f) ? Hair::Afro : rng.chance(0.18f) ? Hair::Quiff : rng.chance(0.06f) ? Hair::Bun : rng.chance(0.3f) ? Hair::Crop : rng.chance(0.5f) ? Hair::Short : Hair::Side;
     if (stage == Stage::Toddler) style = woman ? Hair::Bob : Hair::Short;
     if (hatted && style != Hair::Bald) style = woman ? (style == Hair::Bob ? Hair::Bob : Hair::Tail) : Hair::Crop;
     const bool beard = !woman && stage >= Stage::Adult && role != CitizenRole::Soldier && role != CitizenRole::Sailor && rng.chance(gAge < 2 ? 0.6f : 0.25f);
     head(mb, hd, dye, woman, beard, detail, rng);
-    hair(mb, hd, style, hairTone, detail);
-    if (elder && detail > 0 && gAge > 1 && seed % 3 != 0) {
+    // Something on their head, now and then.
+    enum { NoHat, Beanie, Scarf, Turban, SunHat } wearing = NoHat; const float luck = rng.range(0.0f, 1.0f);
+    if (!hatted && !kit && !old && role != CitizenRole::Student) wearing = luck < 0.08f ? Beanie : woman && grown && luck < 0.19f ? Scarf : !woman && grown && luck < 0.13f ? Turban : luck > 0.965f && !child ? SunHat : NoHat;
+    if (wearing == Beanie || wearing == SunHat) { if (style == Hair::Afro || style == Hair::Curly || style == Hair::TopKnot || style == Hair::Quiff || style == Hair::Bun) style = woman ? Hair::Bob : Hair::Crop; }
+    if (wearing != Scarf && wearing != Turban) hair(mb, hd, style, hairTone, detail);
+    if (wearing != NoHat) {
+        const auto band2 = [&](float y, float w, float d, float z = -0.04f) { return Ring{hd.at + Vec3{0, y * hd.h, z * hd.d}, w * hd.w, d * hd.d, extra}; };
+        if (wearing == Beanie) { Ring a = band2(0.34f, 1.18f, 1.20f), b = band2(0.56f, 1.20f, 1.22f); a.colour = b.colour = mul(extra, 0.82f); skin(mb, {a, b, band2(0.56f, 1.14f, 1.17f), band2(0.90f, 1.00f, 1.04f), band2(1.18f, 0.62f, 0.66f), band2(1.30f, 0.02f, 0.02f)}, sides); if (seed & 2) blob(mb, hd.at + Vec3{0, hd.h * 1.38f, 0}, Vec3{hd.w * 0.26f}, inner, 9); }
+        if (wearing == SunHat) { const Color straw = palette::hex("CDB47A"); const auto band2 = [&](float y, float w, float d) { return Ring{hd.at + Vec3{0, y * hd.h, -0.04f * hd.d}, w * hd.w, d * hd.d, straw}; }; Ring r = band2(0.52f, 1.75f, 1.75f), q = band2(0.47f, 1.84f, 1.84f); skin(mb, {q, r, band2(0.55f, 1.16f, 1.16f)}, sides); Ring t0 = band2(0.54f, 1.17f, 1.17f), t1 = band2(0.68f, 1.16f, 1.16f); t0.colour = t1.colour = extra; skin(mb, {t0, t1}, sides); skin(mb, {band2(0.68f, 1.14f, 1.14f), band2(1.08f, 0.96f, 0.98f), band2(1.20f, 0.5f, 0.5f), band2(1.22f, 0.02f, 0.02f)}, sides); }
+        if (wearing == Turban) { std::vector<Ring> r{band2(0.26f, 1.10f, 1.12f, -0.10f)}; for (int i = 0; i < 6; ++i) { Ring w = band2(0.36f + 0.17f * float(i), (1.22f - 0.03f * float(i * i)) , (1.30f - 0.035f * float(i * i)), -0.06f); w.colour = mul(extra, i % 2 ? 0.86f : 1.0f); r.push_back(w); } r.push_back(band2(1.36f, 0.05f, 0.05f, -0.06f)); skin(mb, r, sides); }
+        if (wearing == Scarf) {
+            // Over the hair, close round the face, and down on to the shoulders.
+            const int rows2 = detail > 1 ? 20 : 11, cols2 = detail > 1 ? 40 : 20; std::vector<Vec3> p; std::vector<Color> c;
+            for (int i = 0; i <= rows2; ++i) for (int k = 0; k <= cols2; ++k) {
+                const float a = float(k % cols2) / float(cols2) * kTwoPi + kPi * 0.5f, ca = std::cos(a), sa = std::sin(a), t = float(i) / float(rows2);
+                const float edge = sa > 0.0f ? lerpf(0.60f, -0.95f, smoothstepf(0.35f, 0.92f, std::fabs(ca))) : -0.95f, y = lerpf(edge, 1.0f, std::pow(t, 0.8f)), up = smoothstepf(0.35f, 0.95f, y);
+                Vec3 at = hd.round(std::max(y, -0.55f), ca, sa, 1.0f, (i ? 0.085f : 0.02f) * hd.w); at.y = hd.at.y + (y + up * 0.09f) * hd.h; p.push_back(gSpine.at(at)); c.push_back(mul(extra, 0.92f + 0.08f * std::sin(a * 9.0f + y * 5.0f)));
+            }
+            sheet(mb, p, c, cols2 + 1, true, {0, 1, 0});
+            Ring n0{{0, Y(0.800f), 0.004f}, 0.088f, 0.060f, extra, 0.058f, 0, 0.6f}, n1{{0, Y(0.835f), 0.004f}, 0.060f, 0.050f, extra, 0.050f, 0, 0.9f}, n2{hd.at + Vec3{0, -hd.h * 0.95f, 0.004f}, hd.w * 0.86f, hd.d * 0.86f, extra, hd.d * 0.80f, 0, 0.6f}, n3{hd.at + Vec3{0, -hd.h * 0.70f, 0.000f}, hd.w * 0.93f, hd.d * 0.90f, mul(extra, 0.9f), hd.d * 0.92f}; skin(mb, {n0, n1, n2, n3}, sides);
+        }
+    }
+    if ((elder ? seed % 3 != 0 : rng.chance(0.16f) && !child) && detail > 0 && gAge > 1) {
         // Spectacles.
         mb.pushSurface(surfaces::Metal); const Color rim = palette::hex("4A4238");
         for (float e : {-1.0f, 1.0f}) { std::vector<Ring> r; for (int i = 0; i <= 12; ++i) { const float a = float(i) / 12.0f * kTwoPi; r.push_back({hd.face(e * 0.37f, 0.03f, hd.d * 0.17f) + Vec3{std::cos(a) * hd.w * 0.24f, std::sin(a) * hd.h * 0.14f, -std::fabs(std::cos(a)) * 0.001f}, 0.0009f, 0.0009f, rim}); } skin(mb, r, 5); }

@@ -89,7 +89,7 @@ private:
     // People are modelled the first time each pose is needed.
     // A shape is a role, a sex, a time of life, a cut of clothes and a pose; the
     // colours of the person wearing it are filled in as it is drawn.
-    static constexpr int kLooks = 8;        // cuts of clothes and hair in each role
+    static constexpr int kLooks = 16;       // cuts of clothes and hair in each role
     struct Shape { Template tpl; uint32_t used = 0; };
     const Template& person(int role, int variant, const citizenmesh::Look& look, int pose, int detail);
     void drawPerson(int role, int variant, const citizenmesh::Look& look, const citizenmesh::Dye& dye, int pose, const Mat4& at);
@@ -128,7 +128,7 @@ private:
         float  bag = 0.0f;       // seconds left carrying the shopping
         Mind   mind;
         std::string name, title, family, looks; int age = 0, flat = 0, slot = -1;
-        citizenmesh::Look look; citizenmesh::Dye dye, babyDye; bool pram = false;
+        citizenmesh::Look look; citizenmesh::Dye dye, babyDye; bool pram = false; float tall = 1.0f, girth = 1.0f;
         float  room = 1.0f, held = 0.0f;   // how freely they can walk, and how long they have been stuck
         int    with = -1;         // a child out with this person
     };
