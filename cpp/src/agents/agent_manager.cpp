@@ -299,6 +299,8 @@ bool AgentManager::mayCross(const RoadNetwork& roads, const Agent& a, const Agen
     if (alarm_) return true;
     const Vec3 half{(a.position.x + step.at.x) * 0.5f, 0, (a.position.z + step.at.z) * 0.5f}; const bool lights = step.cross < 4 && roads.isSignalised(step.junction);
     if (lights && !traffic_.heldAt(roads, step.junction, step.cross >= 2)) return false;
+    // At a zebra people go over together and then let the traffic through.
+    if (!lights && step.cross < 4 && cars_.size() > 8 && std::fmod(clock_ + float((step.junction.x * 5 + step.junction.z * 11) % 8), 8.0f) > 3.2f) return false;
     const bool bold = a.waited > (step.cross < 4 ? 2.5f : 9.0f);        // nobody waits for ever
     for (const Traffic::Sighting& c : cars_) {
         const float dx = half.x - c.at.x, dz = half.z - c.at.z; if (std::fabs(dx) > 1.7f || std::fabs(dz) > 1.7f || std::fabs(c.at.y - a.position.y) > 0.5f) continue;

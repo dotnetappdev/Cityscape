@@ -1153,7 +1153,10 @@ int main(int argc, char** argv) {
             stormy = want;
         }
         const Vec3 steady = camera.focus();
-        if (!lookFor.empty()) {
+        if (lookFor == "lights") {
+            Coord best = Coord::invalid(); float near = 1e9f; const Vec3 mid = camera.focus(); if (lookId < 0) { for (int z = 0; z < grid->depth(); ++z) for (int x = 0; x < grid->width(); ++x) if (roads.isSignalised({x, z})) { const float d = std::hypot(float(x) - mid.x, float(z) - mid.z); if (d < near) { near = d; best = {x, z}; } } if (best.valid()) lookId = best.z * grid->width() + best.x; }
+            if (lookId >= 0) { const float x = float(lookId % grid->width()) + 0.5f, z = float(lookId / grid->width()) + 0.5f, a = lookTurn * kDeg2Rad; const Vec3 aim{x, roads.walkYAt(x, z) + 0.32f, z}, eye = aim + Vec3{std::sin(a) * lookFrom, 0.12f + lookFrom * 0.22f, std::cos(a) * lookFrom}; camera.setFocus(aim); camera.setDistance(6.0f); camera.ride(eye, (aim - eye).normalised(), {0, 1, 0}); }
+        } else if (!lookFor.empty()) {
             // Face to face with somebody of the kind asked for.
             const auto fits = [&](const AgentManager::Person& p) {
                 using namespace citizenmesh; if (!p.valid) return false; const Look& k = p.look;
