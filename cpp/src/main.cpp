@@ -36,6 +36,9 @@
 #include "agents/catastrophe.h"
 #include "buildings/mods.h"
 #include "mesh/humans.h"
+#include "platform/gpu.h"
+#include "render/quality.h"
+#include "render/studio.h"
 #include "agents/match_day.h"
 #include "agents/street_life.h"
 #include "save/save_game.h"
@@ -91,6 +94,11 @@ struct Lighting {
     float overcast    = 0.0f;
 };
 
+// The fine shadow map for what is close, if there is one, and whether brightness beyond white is kept.
+const ShadowMap* gNearShadows = nullptr;
+float gSpill = 0.0f;
+const char* const kLevels[] = {"low", "medium", "high", "ultra"};
+
 // Hands the shadow map to whichever shader is about to draw. With no map
 // the texel size is zero, which the shader reads as "no shadows".
 void applyShadows(const Shader& shader, const ShadowMap& shadows, float strength = 0.82f) {
@@ -104,6 +112,8 @@ void applyShadows(const Shader& shader, const ShadowMap& shadows, float strength
     shader.set("uShadowTexel", 1.0f / float(shadows.resolution()));
     shader.set("uShadowStrength", strength);
     shader.set("uLightViewProjection", shadows.lightViewProjection());
+    shader.set("uNearMap", 10); shader.set("uNearTexel", gNearShadows ? 1.0f / float(gNearShadows->resolution()) : 0.0f);
+    if (gNearShadows) { gNearShadows->bindTexture(gl::TEXTURE0 + 10); shader.set("uNearViewProjection", gNearShadows->lightViewProjection()); shader.set("uNearRange", gNearShadows->depthRange()); shader.set("uNearWidth", gNearShadows->width()); }
 }
 
 void applySkyOcclusion(const Shader& shader, const ShadowMap& top) {
@@ -119,6 +129,7 @@ inline float flat2(const Vec3& v) { return std::hypot(v.x, v.z); }
 float gRoadAge = 4.0f, gSpace = 0.0f;
 void applyLighting(const Shader& shader, const Lighting& light, const Camera& camera) {
     if (humans::ready()) { shader.set("uPeople", 7); shader.set("uDyes", 8); shader.set("uSharp", 9); const float* b = humans::headBox(); shader.set("uHeadBox", Vec4{b[0], b[1], b[2], b[3]}); humans::bind(7); }
+    shader.set("uSpill", gSpill);
     shader.set("uSunDirection", light.sunDirection.normalised());
     shader.set("uSunColor",     Vec3{light.sunColor.r, light.sunColor.g, light.sunColor.b});
     shader.set("uSkyColor",     Vec3{light.skyColor.r, light.skyColor.g, light.skyColor.b});
@@ -161,7 +172,7 @@ int main(int argc, char** argv) {
     // Render-test hooks: there is no pointer in a headless run, so the tool
     // and the hover position can be set from the command line.
     std::string forcedTool;
-    bool plainPeople = false; int simTestDays = 0, lifeTestYears = 0, passAtStart = 0, backgroundMode = -1; float awayFor = 0.0f;
+    int wantQuality = -2, wantSharp = 0; bool showGpus = false; std::vector<std::string> pretendCards; bool plainPeople = false; int simTestDays = 0, lifeTestYears = 0, passAtStart = 0, backgroundMode = -1; float awayFor = 0.0f;
     int warmupDays = 0;
     int inspectX = -1, inspectZ = -1, inspectR = 6;
     int forcedMouseX = -1, forcedMouseY = -1;
@@ -263,6 +274,10 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--pass") && i + 1 < argc) passAtStart = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--away") && i + 1 < argc) awayFor = float(std::atof(argv[++i]));     // as if in another window for this long
         else if (!std::strcmp(a, "--plain-people")) plainPeople = true;
+        else if (!std::strcmp(a, "--quality") && i + 1 < argc) { const std::string q = argv[++i]; wantQuality = q == "low" ? 0 : q == "medium" ? 1 : q == "high" ? 2 : q == "ultra" ? 3 : -1; }
+        else if (!std::strcmp(a, "--sharpness") && i + 1 < argc) wantSharp = std::clamp(std::atoi(argv[++i]), 50, 200);
+        else if (!std::strcmp(a, "--gpus")) showGpus = true;
+        else if (!std::strcmp(a, "--pretend-card") && i + 1 < argc) pretendCards.push_back(argv[++i]);     // to try the list without having the card
         else if (!std::strcmp(a, "--lifetest") && i + 1 < argc) lifeTestYears = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--simtest") && i + 1 < argc) simTestDays = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--warmup")  && i + 1 < argc) warmupDays  = std::atoi(argv[++i]);
@@ -296,6 +311,12 @@ int main(int argc, char** argv) {
     // filtered down afterwards, which is the cheapest anti-aliasing there is.
     cfg.width  *= superSample;
     cfg.height *= superSample;
+    const char* kSettingsFile = "cityscape-settings.txt";
+    // The graphics cards, and the one asked for last time.
+    std::vector<gpu::Card> cards = gpu::list();
+    for (const std::string& name : pretendCards) { gpu::Card c; c.name = name; c.memoryMb = name.find("RT") != std::string::npos ? 8192 : 512; c.builtIn = c.memoryMb < 1024; cards.push_back(c); }
+    if (showGpus) { for (const gpu::Card& c : cards) std::printf("card     : %s, %d MB%s, suits %s\n", c.name.c_str(), c.memoryMb, c.builtIn ? ", built in" : "", kLevels[gpu::suits(c.name)]); if (cards.empty()) std::printf("card     : this system does not say\n"); return 0; }
+    { UiSettings last; last.load(kSettingsFile); for (const gpu::Card& c : cards) if (c.name == last.card) gpu::applyPreference(c.id); }
     auto platform = Platform::create(cfg, error);
     if (!platform) {
         std::fprintf(stderr, "Cityscape could not start: %s\n", error.c_str());
@@ -505,7 +526,6 @@ int main(int argc, char** argv) {
 
     PlacementController placement;
 
-    const char* kSettingsFile = "cityscape-settings.txt";
     hud.settings().load(kSettingsFile);
     if (backgroundMode >= 0) hud.settings().background = std::clamp(backgroundMode, 0, 2);
     if (forcedText > 0)  hud.settings().textPercent = std::clamp(forcedText, 75, 250);
@@ -580,7 +600,18 @@ int main(int argc, char** argv) {
     // A city with no cast shadows reads as cardboard laid on a table. If the
     // driver will not give us a depth framebuffer we carry on without it.
     topDown.create(1024);
-    if (!shadows.create(4096))
+    const std::string renderer = reinterpret_cast<const char*>(gl::GetString(gl::RENDERER)); const int cardInUse = gpu::match(cards, renderer), suited = gpu::suits(cardInUse >= 0 && gpu::suits(renderer) > 0 ? cards[size_t(cardInUse)].name : renderer);
+    ShadowMap nearShadows; Studio stage; Turf turf; bool stageMade = false; int madeFor = -1;
+    // Sets everything up for one level of quality. If the card will not give a thing, do without it.
+    const auto setQuality = [&](int level) {
+        if (level == madeFor) return; madeFor = level; gQuality = Quality::of(level); std::string why;
+        if (gQuality.samples > 0 && !stageMade) { stageMade = stage.build(why) && turf.build(why); if (!stageMade) { std::fprintf(stderr, "graphics : %s\n", why.c_str()); gQuality = Quality::of(1); } }
+        topDown.create(gQuality.overhead); while (!shadows.create(gQuality.shadows) && gQuality.shadows > 1024) gQuality.shadows /= 2;
+        if (gQuality.near > 0) { if (!nearShadows.create(gQuality.near)) gQuality.near = 0; } else nearShadows.destroy();
+        std::printf("graphics : %s\n", kLevels[std::clamp(gQuality.level, 0, 3)]);
+    };
+    setQuality(wantQuality >= 0 ? wantQuality : 1);
+    if (!shadows.valid())
         std::fprintf(stderr, "shadow map unavailable; rendering without cast shadows\n");
 
 
@@ -1334,6 +1365,13 @@ int main(int argc, char** argv) {
                 gridLight.floodlit = [&](const BuildingInstance& b) { if (Funfair::holds(b)) return Funfair::open(city.hour) ? 0.7f : 0.0f; if (const Matches::Game* g = city.matches.at(b.id)) return g->on ? 1.0f : 0.0f; return MusicScene::seats(b) > 0 && city.music.playing ? 0.45f : 0.0f; };
                 gridLight.rebuild(*grid, roads, registry, sim.utilities());
                 lightsAt = current;
+                if (gQuality.blades > 0) {
+                    // Where grass grows: open ground that is not road, water, field or built on.
+                    static std::vector<float> heights; static std::vector<uint32_t> tiles; const int W = grid->width(), D = grid->depth(); heights.resize(size_t(W + 1) * size_t(D + 1)); tiles.resize(size_t(W) * size_t(D)); const float snow = terrainView.snowCover();
+                    for (int z = 0; z <= D; ++z) for (int x = 0; x <= W; ++x) heights[size_t(z) * size_t(W + 1) + size_t(x)] = grid->getCorner(x, z);
+                    for (int z = 0; z < D; ++z) for (int x = 0; x < W; ++x) { const Tile& t = grid->at(x, z); Color c = terrainView.groundColour(*grid, x, z); const bool grass = c.g > c.r * 1.02f && c.g > c.b * 1.12f, bare = t.isOccupied() || t.zone == ZoneType::Farmland || t.isWater() || roads.hasRoad({x, z}) || registry.at({x, z}); c.a = !grass || bare ? 0.0f : (t.terrain == TerrainType::Meadow ? 1.0f : 0.8f) * (1.0f - snow * 0.9f); tiles[size_t(z) * size_t(W) + size_t(x)] = c.packed(); }
+                    turf.map(W, D, heights.data(), tiles.data());
+                }
             }
         }
 
@@ -1349,7 +1387,27 @@ int main(int argc, char** argv) {
             if (layers & 0x08) { gl::Disable(gl::CULL_FACE); terrainView.drawScenery(); gl::Enable(gl::CULL_FACE); }
         };
 
+        // How much to ask of the card: what the player chose, or what suits it, less if that turned out slow.
+        static int autoLevel = -1; static double slowSince = 0.0, frameEvery = 0.016;
+        if (autoLevel < 0) autoLevel = suited;
+        {
+            frameEvery += (std::clamp(double(dt), 0.0, 0.2) - frameEvery) * 0.03; const int chosen = wantQuality >= -1 ? wantQuality : shotPath.empty() && !filmPictures ? hud.settings().graphics : 1;
+            if (chosen < 0 && shotPath.empty() && !filmPictures && current > 8.0 && platform->focused() && !platform->hidden()) { if (frameEvery < 0.030) slowSince = current; else if (current - slowSince > 5.0 && autoLevel > 0) { --autoLevel; slowSince = current + 4.0; } } else slowSince = current;
+            setQuality(chosen < 0 ? autoLevel : chosen); Hud::Graphics& g = hud.graphics(); g.suits = suited; g.now = gQuality.level; g.frames = int(1.0 / std::max(0.001, frameEvery) + 0.5);
+            if (g.running.empty()) { g.running = renderer; for (size_t i = 0; i < cards.size(); ++i) g.cards.push_back({cards[i].name, cards[i].memoryMb, cards[i].builtIn, int(i) == cardInUse}); }
+        }
+        // The size the world is drawn at; the window size again for everything on top.
+        const int windowW = w, windowH = h; const float drawAt = gQuality.samples > 0 ? float(wantSharp ? wantSharp : hud.settings().sharpness) / 100.0f : 1.0f;
+        const bool staged = gQuality.samples > 0 && layer == CityLayer::Normal; if (staged) { w = std::max(16, int(float(w) * drawAt)); h = std::max(16, int(float(h) * drawAt)); } gSpill = staged ? 1.0f : 0.0f;
+
         // --- shadow pass ---
+        if (gQuality.near > 0 && nearShadows.valid()) {
+            // A second map for what is close, fine enough for fingers and window ledges.
+            const float reach = clampf(camera.distance() * 0.42f + 3.5f, 4.5f, 46.0f); const Vec3 eye = camera.eye(), to = camera.focus() - eye; const float off = to.length(); const Vec3 at = eye + to * (std::min(off, std::max(off * 0.92f, 1.0f)) / std::max(off, 0.01f));
+            nearShadows.fit(player.on() || away.on() || rideKind >= 0 || off < 3.0f ? eye + to.normalised() * 3.0f : at, player.on() || rideKind >= 0 ? 7.0f : reach, lit.sunDirection); nearShadows.beginDepthPass();
+            depthShader.bind(); depthShader.set("uLightViewProjection", nearShadows.lightViewProjection()); depthShader.set("uModel", Mat4::identity()); drawSolidWorld(); nearShadows.endDepthPass(w, h);
+        }
+        gNearShadows = gQuality.near > 0 && nearShadows.valid() ? &nearShadows : nullptr;
         if (shadows.valid()) {
             // Fit the map to what the camera can actually see. Covering the
             // whole map instead would spend almost all of the resolution on
@@ -1373,9 +1431,13 @@ int main(int argc, char** argv) {
             topDown.endDepthPass(w, h);
         }
 
+        const bool drawnToStage = staged && stage.begin(w, h, gQuality.samples);
+        if (!drawnToStage) { w = windowW; h = windowH; gSpill = 0.0f; gl::BindFramebuffer(gl::FRAMEBUFFER, 0); gl::Viewport(0, 0, w, h); }
         gl::ClearColor(lit.fogColor.r, lit.fogColor.g, lit.fogColor.b, 1.0f);
         gl::Clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
 
+        // Grass, for a camera low enough to see a blade of it.
+        const float above = camera.eye().y - grid->sampleHeight(camera.eye().x, camera.eye().z); const bool grassy = drawnToStage && gQuality.blades > 0 && !elsewhere && (layers & 0x01) && turf.ready() && above < 16.0f;
         auto drawSkyAndWorld = [&] {
             // The sky, behind everything.
             gl::Disable(gl::DEPTH_TEST);
@@ -1402,13 +1464,20 @@ int main(int argc, char** argv) {
             if (CityLayers::isMap(layer)) cityLayers.applyMap(groundShader, 1.0f, hud.settings().colourSafe, *grid);
             if (CityLayers::underground(layer)) groundShader.set("uGhost", 0.86f);
             drawSolidWorld();
+            if (grassy) {
+                turf.shader.bind(); applyLighting(turf.shader, lit, camera); applyShadows(turf.shader, shadows, 1.0f * sunny); applySkyOcclusion(turf.shader, topDown); gridLight.apply(turf.shader, now.homes, now.work);
+                const Vec3 eye = camera.eye(), to = camera.focus() - eye; const float reach = clampf(above * 1.6f + 5.0f, 5.0f, 22.0f); const Vec3 flat = Vec3{to.x, 0, to.z}.normalised();
+                turf.draw(eye + flat * reach * 0.82f, reach, gQuality.blades, float(current), sky.wind, camera.viewProjection()); groundShader.bind();
+            }
         };
         const bool water = !elsewhere && (layers & 0x10) && terrainView.hasWater(), soft = photo.on && photo.blur;
-        if ((water || soft) && sceneCopy.begin(w, h)) {
+        if ((water || soft) && sceneCopy.begin(w, h, gQuality.mirror)) {
             drawSkyAndWorld();
             sceneCopy.end(w, h);
         }
         drawSkyAndWorld();
+
+        if (drawnToStage) stage.shade(camera, lit.sunDirection, elsewhere ? 1.0f : sunny, gQuality.shade);
 
         // Headlamps on the road.
         if (!elsewhere && (layers & 0x20) && now.day < 0.6f) {
@@ -1550,6 +1619,8 @@ int main(int argc, char** argv) {
                 gl::Disable(gl::BLEND);
             }
         }
+
+        if (drawnToStage) { stage.finish(gQuality.glow); if (w != windowW || h != windowH) { w = windowW; h = windowH; gl::Viewport(0, 0, w, h); } gSpill = 0.0f; }
 
         // --- build tools ---
         if (!inMenu && !photo.on && !player.on() && !away.on()) {
@@ -1770,6 +1841,7 @@ int main(int argc, char** argv) {
                     for (const BuildingInstance& b : registry.buildings())
                         if (b.def && b.occupants > 0) { hud.inspect(b.id); break; }
                 if (forcedUi == "settings") hud.openWindow(Hud::Window::Settings);
+                if (forcedUi == "graphics") hud.openWindow(Hud::Window::Graphics);
                 if (forcedUi == "shop")
                     for (const BuildingInstance& b : registry.buildings())
                         if (b.isShop() && b.takingsYesterday > 0) { hud.inspect(b.id); break; }
@@ -1814,7 +1886,7 @@ int main(int argc, char** argv) {
             if (act.speed >= 0.0f) gameSpeed = act.speed;
             if (act.passYears > 0) wantPass = act.passYears;
             if (act.stopPassing) passUntil = city.elapsedDays;
-            if (act.settingsChanged) hud.settings().save(kSettingsFile);
+            if (act.settingsChanged) { hud.settings().save(kSettingsFile); static std::string asked = hud.settings().card; if (asked != hud.settings().card) { asked = hud.settings().card; for (const gpu::Card& c : cards) if (c.name == asked && !gpu::prefer(&c)) hud.notify("This system would not take that choice", current); } }
             if (act.save) save(false);
             if (act.load || act.mainMenu) {
                 if (worthSaving) save(true);

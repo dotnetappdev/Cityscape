@@ -59,7 +59,10 @@ void ShadowMap::fit(const Vec3& centre, float radius, const Vec3& sunDirection) 
 
     const Mat4 view = Mat4::lookAt(eye, centre, up);
     const Mat4 proj = Mat4::orthographic(-span, span, -span, span, 1.0f, back + span * 2.4f);
-    lightViewProjection_ = proj * view;
+    lightViewProjection_ = proj * view; width_ = span * 2.0f;
+    // Move it a whole number of texels at a time, or the edges crawl as the camera moves.
+    const Vec3 o = lightViewProjection_.transformPoint({0.0f, 0.0f, 0.0f}); const float half = float(resolution_) * 0.5f;
+    lightViewProjection_ = Mat4::translation({(std::round(o.x * half) - o.x * half) / half, (std::round(o.y * half) - o.y * half) / half, 0.0f}) * lightViewProjection_;
     depthRange_ = back + span * 2.4f - 1.0f;
 }
 
@@ -76,7 +79,7 @@ void ShadowMap::beginDepthPass(bool cullFront) {
 
 void ShadowMap::endDepthPass(int viewportWidth, int viewportHeight) {
     gl::CullFace(gl::BACK);
-    gl::BindFramebuffer(gl::FRAMEBUFFER, 0);
+    gl::BindFramebuffer(gl::FRAMEBUFFER, gl::screenTarget);
     gl::Viewport(0, 0, viewportWidth, viewportHeight);
 }
 

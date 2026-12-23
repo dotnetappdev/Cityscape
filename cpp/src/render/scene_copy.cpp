@@ -4,9 +4,9 @@
 
 namespace cityscape {
 
-bool SceneCopy::begin(int width, int height) {
+bool SceneCopy::begin(int width, int height, float size) {
     if (failed_) return false;
-    const int w = std::max(16, width / 2), h = std::max(16, height / 2);
+    const int w = std::max(16, int(float(width) * size)), h = std::max(16, int(float(height) * size));
     if (w != width_ || h != height_) {
         if (fbo_ == 0) {
             gl::GenFramebuffers(1, &fbo_);
@@ -42,7 +42,7 @@ bool SceneCopy::begin(int width, int height) {
 }
 
 void SceneCopy::end(int width, int height) {
-    gl::BindFramebuffer(gl::FRAMEBUFFER, 0);
+    gl::BindFramebuffer(gl::FRAMEBUFFER, gl::screenTarget);
     gl::Viewport(0, 0, width, height);
 }
 

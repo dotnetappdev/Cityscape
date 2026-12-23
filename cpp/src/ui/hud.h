@@ -28,6 +28,9 @@ struct UiSettings {
     bool colourSafe     = false;    // blue and orange in place of green and red
     int  soundPercent   = 80;       // 0 to 100, everything but the tune
     int  musicPercent   = 40;
+    int  graphics       = -1;       // -1 whatever suits the card, or 0 low to 3 ultra
+    int  sharpness      = 100;      // size the picture is drawn at, 75 to 200 percent
+    std::string card;               // the graphics card asked for, by the system's name for it
     int  background     = 1;        // when you are doing something else: 0 pause, 1 carry on, 2 let the years go by
     bool load(const std::string& path);
     bool save(const std::string& path) const;
@@ -65,7 +68,14 @@ struct HudActions {
 
 class Hud {
 public:
-    enum class Window { None, Budget, Settings, Building, People, Person, Menu, Bands, Travel, Districts, Lines, Disasters, Junction, Ages, Family, Time, Return };
+    // What the graphics window shows.
+    struct Graphics { struct Card { std::string name; int memoryMb = 0; bool builtIn = false, inUse = false; }; std::vector<Card> cards; std::string running; int suits = 1, now = 1, frames = 0; };
+    void setGraphics(Graphics g) { graphics_ = std::move(g); }
+    Graphics& graphics() { return graphics_; }
+private:
+    Graphics graphics_;
+public:
+    enum class Window { None, Budget, Settings, Graphics, Building, People, Person, Menu, Bands, Travel, Districts, Lines, Disasters, Junction, Ages, Family, Time, Return };
     // What happened while nobody was looking.
     struct Absence { bool passing = false; float done = 0.0f; int months = 0, births = 0, deaths = 0, weddings = 0, people = 0; int64_t money = 0; std::vector<std::string> news; };
     Absence absence;
@@ -129,6 +139,8 @@ private:
     void drawBudget(Frame& f);
     void drawBuilding(Frame& f);
     void drawSettings(Frame& f);
+    void drawGraphics(Frame& f);
+    static std::string oneLine(Frame& f, const std::string& s, float size, float width);
     void drawAlerts(Frame& f);
     void drawPins(Frame& f);
     void drawPeople(Frame& f);

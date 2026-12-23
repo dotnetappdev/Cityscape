@@ -48,7 +48,11 @@ bool UiSettings::load(const std::string& path) {
     std::ifstream in(path);
     std::string key; int value = 0;
     if (!in) return false;
-    while (in >> key >> value) {
+    while (in >> key) {
+        if (key == "card") { std::getline(in, card); card.erase(0, card.find_first_not_of(' ') == std::string::npos ? card.size() : card.find_first_not_of(' ')); continue; }
+        if (!(in >> value)) break;
+        if (key == "graphics") graphics = std::clamp(value, -1, 3);
+        if (key == "sharpness") sharpness = std::clamp(value, 75, 200);
         if (key == "text")     textPercent  = std::clamp(value, 75, 250);
         if (key == "contrast") highContrast = value != 0;
         if (key == "colours")  colourSafe   = value != 0;
@@ -61,7 +65,7 @@ bool UiSettings::load(const std::string& path) {
 bool UiSettings::save(const std::string& path) const {
     std::ofstream out(path);
     out << "text " << textPercent << "\ncontrast " << int(highContrast)
-        << "\ncolours " << int(colourSafe) << "\nsound " << soundPercent << "\nmusic " << musicPercent << "\nbackground " << background << "\n";
+        << "\ncolours " << int(colourSafe) << "\nsound " << soundPercent << "\nmusic " << musicPercent << "\nbackground " << background << "\ngraphics " << graphics << "\nsharpness " << sharpness << "\ncard " << card << "\n";
     return bool(out);
 }
 
@@ -645,6 +649,7 @@ void Hud::drawSettings(Frame& f) {
     const float w = std::min(440.0f, f.W() - 16), h = 424.0f + 56.0f + 58.0f, x = (f.W() - w) * 0.5f, y = std::max(8.0f, (f.barTop - h) * 0.5f);
     f.surface(x, y, w, h, 14);
     f.text(x + 22, y + 32, 22, t.ink, "Settings");
+    if (f.button(x + w - 170, y + 14, 112, 34, "Graphics", true, true, 14)) window_ = Window::Graphics;
     f.close(x + w - 46, y + 15);
     const UiSettings before = settings_;
     f.text(x + 22, y + 82, 15, t.ink, "Text and menu size");
@@ -683,6 +688,34 @@ void Hud::drawSettings(Frame& f) {
     f.out.settingsChanged = before.textPercent != settings_.textPercent ||
         before.highContrast != settings_.highContrast || before.colourSafe != settings_.colourSafe ||
         before.soundPercent != settings_.soundPercent || before.musicPercent != settings_.musicPercent || before.background != settings_.background;
+}
+
+std::string Hud::oneLine(Frame& f, const std::string& s, float size, float width) { const auto l = f.ui.wrap(s, size, width); return l.empty() ? "" : l.size() > 1 ? l[0] + "..." : l[0]; }
+
+void Hud::drawGraphics(Frame& f) {
+    const Theme& t = f.t; const int cards = std::max(1, int(graphics_.cards.size()));
+    const float w = std::min(480.0f, f.W() - 16), h = 398.0f + 46.0f * float(cards), x = (f.W() - w) * 0.5f, y = std::max(8.0f, (f.barTop - h) * 0.5f); const UiSettings before = settings_;
+    f.surface(x, y, w, h, 14); f.text(x + 22, y + 32, 22, t.ink, "Graphics"); f.close(x + w - 46, y + 15);
+    f.text(x + 22, y + 66, 12.5f, t.dim, oneLine(f, "Running on " + graphics_.running, 12.5f * f.S, (w - 44) * f.S));
+    // How much to ask of the card.
+    static const char* names[] = {"Low", "Medium", "High", "Ultra"}, *notes[] = {"For older laptops and built-in graphics", "Shadows and reflections, no extras", "Softer shadows, shaded corners, glow and grass, for RTX 20 or RX 5000", "Everything, much further off, for RTX 30, RX 6000 and newer"};
+    const int now = settings_.graphics < 0 ? graphics_.suits : settings_.graphics; f.text(x + 22, y + 98, 15, t.ink, "Quality"); float bx = x + 22; const float bw = (w - 44 - 4 * 6) / 5;
+    if (f.button(bx, y + 114, bw, 38, "Auto", settings_.graphics < 0, true, 14)) settings_.graphics = -1;
+    for (int i = 0; i < 4; ++i) { bx += bw + 6; if (f.button(bx, y + 114, bw, 38, names[i], settings_.graphics == i, true, 14)) settings_.graphics = i; }
+    f.text(x + 22, y + 170, 12.5f, t.dim, oneLine(f, settings_.graphics < 0 ? std::string("Auto: ") + names[std::clamp(graphics_.now, 0, 3)] + (graphics_.now < graphics_.suits ? ", lowered to keep it smooth" : " suits this card") : notes[std::clamp(now, 0, 3)], 12.5f * f.S, (w - 44) * f.S));
+    f.text(x + 22, y + 206, 15, t.ink, "Picture size"); f.text(x + 22, y + 227, 12.5f, t.dim, "Over 100% is sharper and slower");
+    if (f.button(x + w - 176, y + 196, 40, 36, "-", false, settings_.sharpness > 75, 18)) settings_.sharpness -= 25; f.text(x + w - 98, y + 214, 16, t.ink, std::to_string(settings_.sharpness) + "%", TextAlign::Centre); if (f.button(x + w - 62, y + 196, 40, 36, "+", false, settings_.sharpness < 200, 18)) settings_.sharpness += 25;
+    f.text(x + 22, y + 262, 15, t.ink, "Speed"); f.text(x + w - 22, y + 262, 15, t.ink, graphics_.frames > 0 ? std::to_string(graphics_.frames) + " pictures a second" : "", TextAlign::Right);
+    f.text(x + 22, y + 296, 15, t.ink, "Graphics card"); float cy = y + 312;
+    if (graphics_.cards.empty()) { f.text(x + 22, cy + 18, 12.5f, t.dim, "This system shares out the cards itself."); cy += 46; }
+    for (const auto& c : graphics_.cards) {
+        const bool chosen = settings_.card.empty() ? c.inUse : settings_.card == c.name; const std::string label = c.name + (c.memoryMb >= 900 ? ", " + std::to_string((c.memoryMb + 512) / 1024) + " GB" : "") + (c.builtIn ? ", built in" : "") + (c.inUse ? "  (in use)" : "");
+        if (f.button(x + 22, cy, w - 44, 40, oneLine(f, label, 14 * f.S, (w - 70) * f.S).c_str(), chosen, true, 14)) { settings_.card = c.name; } cy += 46;
+    }
+    const bool waiting = [&] { for (const auto& c : graphics_.cards) if (c.name == settings_.card) return !c.inUse; return false; }();
+    f.text(x + 22, cy + 8, 12.5f, waiting ? t.bad : t.dim, waiting ? "Close the game and start it again to change card." : graphics_.cards.size() > 1 ? "Changing card takes effect the next time you start." : "");
+    if (f.button(x + 22, y + h - 52, w - 44, 38, "Back")) window_ = Window::Settings;
+    f.out.settingsChanged |= before.graphics != settings_.graphics || before.sharpness != settings_.sharpness || before.card != settings_.card;
 }
 
 void Hud::drawMenu(Frame& f) {
@@ -1375,6 +1408,7 @@ HudActions Hud::draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
     drawAlerts(f);
     if      (window_ == Window::Budget)   drawBudget(f);
     else if (window_ == Window::Settings) drawSettings(f);
+    else if (window_ == Window::Graphics) drawGraphics(f);
     else if (window_ == Window::Building) drawBuilding(f);
     else if (window_ == Window::Bands)    drawBands(f);
     else if (window_ == Window::Travel)   drawTravel(f);

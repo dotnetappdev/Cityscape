@@ -29,6 +29,7 @@ public:
     bool valid() const { return fbo_ != 0; }
     int  resolution() const { return resolution_; }
     float depthRange() const { return depthRange_; }   // world units over 0..1
+    float width() const { return width_; }          // across, in the world
 
     // Points the light at a box of the given radius around `centre`, looking
     // along `sunDirection` (which points from the ground towards the sun).
@@ -49,6 +50,7 @@ private:
     gl::GLuint texture_    = 0;
     int    resolution_ = 0;
     float  depthRange_ = 1.0f;
+    float width_ = 1.0f;
     Mat4   lightViewProjection_ = Mat4::identity();
 };
 

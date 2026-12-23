@@ -1,4 +1,5 @@
 #include "agents/crowds.h"
+#include "render/quality.h"
 #include "mesh/citizen_mesh.h"
 #include "mesh/landmarks.h"
 #include "mesh/military_mesh.h"
@@ -103,7 +104,7 @@ void Crowds::update(const WorldGrid& grid, const BuildingRegistry& buildings, co
             continue;
         }
         const std::string& id = b.def->id;
-        const int fine = away < 24.0f ? 1 : 0;
+        const int fine = away < 24.0f * gQuality.reach ? 1 : 0;
         const auto stride = [&](int look, float phase, float dist, const Mat4& at) { const Step s = step(dist / kStride + phase, false); if (fine) { const int a = person(look, s.a, fine), c = person(look, s.b, fine); batch_.place(a, c, s.mix, at); } else batch_.place(person(look, s.a, fine), at); };
         // Passengers out to the parked plane and back, along the green path.
         if (id == "airport_apron" && away < 70.0f && hour > 5.0f && hour < 23.0f) {
@@ -156,7 +157,7 @@ void Crowds::update(const WorldGrid& grid, const BuildingRegistry& buildings, co
             for (int i = 0; i < n; ++i, ++count_) {
                 const float a = float(i) / float(n) * kTwoPi + hash(g, slot) * kTwoPi, r = n > 1 ? 0.085f : 0.0f;
                 const bool talks = n > 1 && std::fmod(clock_ * 0.4f + float(i) / float(n) + hash(g, 2), 1.0f) < 1.0f / float(n);
-                batch_.place(person((g * 5 + i * 3 + b.id) % kCivilians, talks ? kWork : kStand, away < 24.0f ? 1 : 0), place(b, c + Vec3{std::sin(a) * r, 0, std::cos(a) * r}, a * kRad2Deg + 180.0f));
+                batch_.place(person((g * 5 + i * 3 + b.id) % kCivilians, talks ? kWork : kStand, away < 24.0f * gQuality.reach ? 1 : 0), place(b, c + Vec3{std::sin(a) * r, 0, std::cos(a) * r}, a * kRad2Deg + 180.0f));
             }
         }
     }

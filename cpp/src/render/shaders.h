@@ -109,6 +109,11 @@ vec3 tonemap(vec3 x) {
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 
+// Out to the picture. A buffer with room to spare also keeps how much brighter
+// than white something is, for the glow round it.
+uniform float uSpill;
+vec3 finish(vec3 c) { return toGamma(tonemap(c)) + uSpill * max(c - vec3(1.15), vec3(0.0)) * 0.45; }
+
 // Clear air in a direction, without clouds. Distance fades to this.
 vec3 airAt(vec3 d) {
     float up = clamp(d.y, 0.0, 1.0);
@@ -161,6 +166,9 @@ uniform sampler2DArray uSharp;       // faces, eyes and hair for close up
 uniform vec4      uHeadBox;     // where on a skin the head is
 in vec2 vTex;
 uniform sampler2D uShadowMap;
+uniform sampler2D uNearMap;
+uniform mat4      uNearViewProjection;
+uniform float     uNearTexel, uNearRange, uNearWidth;     // 0 for no near map
 uniform float     uShadowTexel;     // 1 / resolution; 0 disables shadowing
 uniform float     uShadowStrength;
 uniform float     uExposure;
@@ -404,6 +412,25 @@ float sunVisibility(vec3 worldPos, float ndl) {
     // Slope scaled: a surface nearly edge-on to the sun needs more room
     // before it stops shadowing itself.
     float bias = clamp(0.0016 * tan(acos(clamp(ndl, 0.0, 1.0))), 0.0005, 0.006);
+
+    if (uNearTexel > 0.0) {
+        // Close by there is a second, much finer map, and shadows that are crisp
+        // where something touches the ground and soften with distance from it.
+        vec3 q = (uNearViewProjection * vec4(worldPos, 1.0)).xyz * 0.5 + 0.5; vec2 edge = min(q.xy, 1.0 - q.xy); float inside = smoothstep(0.0, 0.05, min(edge.x, edge.y));
+        if (inside > 0.0 && q.z < 1.0) {
+            float slope = clamp(tan(acos(clamp(ndl, 0.0, 1.0))), 0.0, 6.0), hold = (0.004 + 0.010 * slope) / uNearRange, spin = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853, sum = 0.0, count = 0.0, perWorld = 1.0 / uNearWidth;
+            for (int i = 0; i < 8; ++i) { float a = spin + float(i) * 2.399963, r = sqrt((float(i) + 0.5) / 8.0) * max(0.12 * perWorld, uNearTexel * 2.0), d = texture(uNearMap, q.xy + vec2(cos(a), sin(a)) * r).r; if (d < q.z - hold) { sum += d; count += 1.0; } }
+            float sunHere = 1.0;
+            if (count > 0.0) {
+                float wide = clamp((q.z - sum / count) * uNearRange * 0.045, 0.004, 0.13) * perWorld; wide = max(wide, uNearTexel * 1.3); sunHere = 0.0;
+                for (int i = 0; i < 24; ++i) { float a = spin + float(i) * 2.399963; sunHere += (q.z - hold * (1.0 + wide * uNearWidth * 12.0)) <= texture(uNearMap, q.xy + vec2(cos(a), sin(a)) * sqrt((float(i) + 0.5) / 24.0) * wide).r ? 1.0 : 0.0; }
+                sunHere /= 24.0;
+            }
+            if (inside >= 1.0) return sunHere;
+            float far = 0.0; for (int y = -1; y <= 1; ++y) for (int x = -1; x <= 1; ++x) far += (proj.z - bias) <= texture(uShadowMap, proj.xy + vec2(float(x), float(y)) * uShadowTexel).r ? 1.0 : 0.0;
+            return mix(far / 9.0, sunHere, inside);
+        }
+    }
 
     // Three by three, which is enough to take the stair-stepping off an edge
     // at this scale.
@@ -679,7 +706,7 @@ void main() {
     float dist = length(vWorldPos - uCameraPos);
     float fog  = 1.0 - exp(-dist * uFogDensity);
     lit = mix(lit, airAt(vec3(-v.x, 0.02, -v.z)), clamp(fog, 0.0, 1.0));
-    lit = toGamma(tonemap(lit * uExposure));
+    lit = finish(lit * uExposure);
 
     FragColor = vec4(lit * uTint.rgb, uTint.a);
 }
@@ -883,7 +910,7 @@ void main() {
 
     float fog  = 1.0 - exp(-dist * uFogDensity);
     lit = mix(lit, airAt(vec3(-viewDir.x, 0.02, -viewDir.z)), clamp(fog, 0.0, 1.0));
-    lit = toGamma(tonemap(lit * uExposure));
+    lit = finish(lit * uExposure);
     // The bed is already in the colour, so only the very edge needs to fade.
     FragColor = vec4(lit, uHasScene > 0.5 ? smoothstep(0.0, 0.05, metres) : smoothstep(0.0, 0.10, chart));
 }
@@ -962,7 +989,7 @@ void main() {
                 float lightOn = smoothstep(-0.08, 0.35, dot(n, uTrueSun)); c = globe * lightOn * 1.15 + vec3(0.20, 0.42, 0.9) * pow(rr, 5.0) * 0.5 * lightOn;
             } else c += vec3(0.85, 0.90, 1.0) * star + vec3(0.16, 0.34, 0.8) * exp(-max(rr - 1.0, 0.0) * 9.0) * 0.35 * step(0.0, cosr);
         }
-        FragColor = vec4(toGamma(tonemap(c * uExposure)), 1.0);
+        FragColor = vec4(finish(c * uExposure), 1.0);
         return;
     }
     float clear = 1.0 - uOvercast * 0.9;
@@ -972,7 +999,7 @@ void main() {
     vec2 cell = floor(d.xz / (d.y + 0.4) * 160.0);
     float star = step(0.9965, hash21(cell)) * smoothstep(0.02, 0.25, d.y) * (1.0 - moon);
     c += vec3(0.8) * star * hash21(cell + 7.0) * pow(1.0 - uDay, 3.0) * clear;
-    FragColor = vec4(toGamma(tonemap(c * uExposure)), 1.0);
+    FragColor = vec4(finish(c * uExposure), 1.0);
 }
 )GLSL";
 
@@ -1020,6 +1047,141 @@ in vec3 vWorldPos;
 uniform float uStrength;
 out vec4 FragColor;
 void main() { FragColor = vec4(vColor.rgb * vColor.a * vColor.a * uStrength, 1.0); }
+)GLSL";
+
+
+// --- the picture buffer ------------------------------------------------------------
+// How shut in each point is, from the depth of everything round it, and whether
+// something small stands between it and the sun.
+inline constexpr const char* kCornerFS = R"GLSL(
+#version 330 core
+in vec2 vNdc;
+uniform sampler2D uDepth;
+uniform mat4 uInverse, uViewProjection;
+uniform vec3 uEye, uSun;
+uniform vec2 uTexel;
+uniform float uSunny;
+uniform int uSamples;
+out vec4 FragColor;
+vec3 place(vec2 uv) { vec4 p = uInverse * vec4(vec3(uv, texture(uDepth, uv).r) * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
+float noise(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+void main() {
+    vec2 uv = vNdc * 0.5 + 0.5; float z = texture(uDepth, uv).r; if (z >= 0.99999) { FragColor = vec4(1.0); return; }
+    vec3 p = place(uv), r = place(uv + vec2(uTexel.x, 0)), l = place(uv - vec2(uTexel.x, 0)), t = place(uv + vec2(0, uTexel.y)), b = place(uv - vec2(0, uTexel.y));
+    vec3 dx = distance(r, p) < distance(l, p) ? r - p : p - l, dy = distance(t, p) < distance(b, p) ? t - p : p - b, n = normalize(cross(dx, dy)), away = uEye - p; float dist = length(away); if (dot(n, away) < 0.0) n = -n;
+    // Near enough and it is the crease of a sleeve; from the air, the gap between two houses.
+    float reach = clamp(dist * 0.045, 0.05, 0.85); vec4 c = uViewProjection * vec4(p, 1.0); vec4 q = uViewProjection * vec4(p + normalize(cross(away, vec3(0.0, 1.0, 0.001))) * reach, 1.0);
+    float across = clamp(length((q.xy / q.w - c.xy / c.w) * 0.5 / uTexel), 6.0, 110.0), spin = noise(gl_FragCoord.xy) * 6.2831853, shut = 0.0;
+    for (int i = 0; i < uSamples; ++i) {
+        float u = (float(i) + 0.5) / float(uSamples), a = spin + float(i) * 2.399963; vec2 at = uv + vec2(cos(a), sin(a)) * u * across * uTexel; if (any(lessThan(at, vec2(0.0))) || any(greaterThan(at, vec2(1.0)))) continue;
+        vec3 v = place(at) - p; float d = length(v); shut += max(0.0, dot(n, v) / max(d, 1e-4) - 0.09) * smoothstep(reach * 1.6, reach * 0.3, d);
+    }
+    float open = clamp(1.0 - shut / float(uSamples) * 2.3, 0.0, 1.0);
+    float sun = 1.0;
+    if (uSunny > 0.0 && dist < 26.0 && dot(n, uSun) > 0.02) {
+        float far = clamp(dist * 0.02, 0.012, 0.12), start = noise(gl_FragCoord.xy + 7.0);
+        for (int i = 0; i < 10; ++i) { vec3 w = p + n * dist * 0.0012 + uSun * far * (float(i) + start) / 10.0; vec4 s = uViewProjection * vec4(w, 1.0); vec2 at = s.xy / s.w * 0.5 + 0.5; float gap = distance(w, uEye) - distance(place(at), uEye); if (gap > dist * 0.0012 && gap < far * 0.7) { sun = 0.0; break; } }
+        sun = mix(1.0, sun, uSunny * smoothstep(26.0, 16.0, dist));
+    }
+    float fade = smoothstep(220.0, 90.0, dist);
+    FragColor = vec4(mix(1.0, open, fade), mix(1.0, sun, fade), 0.0, 1.0);
+}
+)GLSL";
+inline constexpr const char* kSoftenFS = R"GLSL(
+#version 330 core
+in vec2 vNdc;
+uniform sampler2D uPicture, uDepth;
+uniform vec2 uStep;
+uniform float uNear, uFar;
+out vec4 FragColor;
+float away(vec2 uv) { float z = texture(uDepth, uv).r * 2.0 - 1.0; return 2.0 * uNear * uFar / (uFar + uNear - z * (uFar - uNear)); }
+void main() {
+    vec2 uv = vNdc * 0.5 + 0.5; float here = away(uv), n = 0.0; vec2 sum = vec2(0.0);
+    for (int i = -4; i <= 4; ++i) { vec2 at = uv + uStep * float(i); float w = exp(-float(i * i) * 0.10) * max(0.0, 1.0 - abs(away(at) - here) / (here * 0.02)); sum += texture(uPicture, at).rg * w; n += w; }
+    FragColor = vec4(n > 0.0 ? sum / n : texture(uPicture, uv).rg, 0.0, 1.0);
+}
+)GLSL";
+inline constexpr const char* kApplyFS = R"GLSL(
+#version 330 core
+in vec2 vNdc;
+uniform sampler2D uPicture;
+out vec4 FragColor;
+void main() { vec2 s = texture(uPicture, vNdc * 0.5 + 0.5).rg; float open = pow(s.r, 0.9); FragColor = vec4(mix(vec3(0.30, 0.32, 0.37), vec3(1.0), open) * mix(vec3(0.70, 0.73, 0.80), vec3(1.0), s.g), 1.0); }
+)GLSL";
+inline constexpr const char* kGlowFS = R"GLSL(
+#version 330 core
+in vec2 vNdc;
+uniform sampler2D uPicture;
+uniform vec2 uTexel;
+uniform float uFirst;
+out vec4 FragColor;
+vec3 take(vec2 uv) { vec3 c = texture(uPicture, uv).rgb; if (uFirst > 0.5) { float b = max(c.r, max(c.g, c.b)); c = min(c * smoothstep(1.01, 1.8, b), vec3(5.0)); } return c; }
+void main() {
+    vec2 uv = vNdc * 0.5 + 0.5; vec3 c = take(uv) * 4.0;
+    for (int i = 0; i < 4; ++i) c += take(uv + vec2(i % 2 == 0 ? -1.0 : 1.0, i < 2 ? -1.0 : 1.0) * uTexel);
+    FragColor = vec4(c / 8.0, 1.0);
+}
+)GLSL";
+inline constexpr const char* kFinalFS = R"GLSL(
+#version 330 core
+in vec2 vNdc;
+uniform sampler2D uPicture, uGlow;
+uniform vec2 uTexel;
+uniform float uAmount;
+out vec4 FragColor;
+vec3 at(vec2 uv) { return min(texture(uPicture, uv).rgb, vec3(1.0)); }
+float bright(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+void main() {
+    vec2 uv = vNdc * 0.5 + 0.5; vec3 m = at(uv), nw = at(uv + vec2(-1, -1) * uTexel), ne = at(uv + vec2(1, -1) * uTexel), sw = at(uv + vec2(-1, 1) * uTexel), se = at(uv + vec2(1, 1) * uTexel);
+    // Take the jaggies off what the extra samples do not reach: thin highlights and cut-out leaves.
+    float a = bright(nw), b = bright(ne), c = bright(sw), d = bright(se), e = bright(m), lo = min(e, min(min(a, b), min(c, d))), hi = max(e, max(max(a, b), max(c, d)));
+    vec3 col = m;
+    if (hi - lo > max(0.05, hi * 0.14)) {
+        vec2 dir = vec2(-((a + b) - (c + d)), (a + c) - (b + d)); dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + max((a + b + c + d) * 0.03, 0.008)), vec2(-6.0), vec2(6.0)) * uTexel;
+        vec3 x = 0.5 * (at(uv + dir * (1.0 / 3.0 - 0.5)) + at(uv + dir * (2.0 / 3.0 - 0.5))), y = x * 0.5 + 0.25 * (at(uv - dir * 0.5) + at(uv + dir * 0.5)); float k = bright(y); col = k < lo || k > hi ? x : y;
+    } else col = clamp(m + (m - 0.25 * (nw + ne + sw + se)) * 0.18, min(m, min(min(nw, ne), min(sw, se))) * 0.94, max(m, max(max(nw, ne), max(sw, se))) * 1.04);
+    vec3 glow = texture(uGlow, uv).rgb * uAmount * 0.32; col = 1.0 - (1.0 - col) * exp(-glow);
+    col = mix(vec3(bright(col)), col, 1.07); col = mix(col, col * col * (3.0 - 2.0 * col), 0.16);
+    vec2 v = vNdc * 0.62; col *= 1.0 - 0.16 * smoothstep(0.25, 0.85, dot(v, v));
+    col += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+    FragColor = vec4(col, 1.0);
+}
+)GLSL";
+
+// One blade of grass for every three triangles, wherever the map says it grows.
+inline constexpr const char* kTurfVS = R"GLSL(
+#version 330 core
+uniform sampler2D uHeights, uTiles;
+uniform mat4 uViewProjection;
+uniform vec2 uCentre, uWind, uSize;
+uniform float uRadius, uTime;
+uniform int uAcross;
+out vec3 vNormal;
+out vec4 vColor;
+out vec4 vSurface;
+out vec3 vWorldPos;
+out vec2 vTex;
+float hash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.13); }
+float high(ivec2 c) { return texelFetch(uHeights, clamp(c, ivec2(0), ivec2(uSize)), 0).r; }
+void main() {
+    int blade = gl_VertexID / 9, corner = gl_VertexID % 9; float gap = 2.0 * uRadius / float(uAcross);
+    vec2 cell = floor(uCentre / gap) + vec2(float(blade % uAcross), float(blade / uAcross)) - float(uAcross / 2); vec2 who = mod(cell, 4096.0);
+    float h1 = hash(who), h2 = hash(who + 71.7), h3 = hash(who + 19.3), h4 = hash(who + 113.1); vec2 at = (cell + vec2(h1, h2)) * gap;
+    vNormal = vec3(0, 1, 0); vColor = vec4(1); vSurface = vec4(0.92, 0.0, 0.10, 6.0 / 255.0); vWorldPos = vec3(0); vTex = vec2(0); gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    if (any(lessThan(at, vec2(0.02))) || any(greaterThan(at, uSize - 0.02))) return;
+    vec4 tile = texelFetch(uTiles, ivec2(at), 0); float far = length(at - uCentre) / uRadius, clump = hash(floor(at * 2.6) + 5.0);
+    if (h3 > tile.a * (0.55 + 0.75 * clump) || far > 0.99) return;
+    ivec2 k = ivec2(at); vec2 f = at - vec2(k); float y = mix(mix(high(k), high(k + ivec2(1, 0)), f.x), mix(high(k + ivec2(0, 1)), high(k + ivec2(1, 1)), f.x), f.y);
+    float tall = (0.018 + 0.022 * h4 * h4 + 0.018 * clump * h2) * smoothstep(1.0, 0.65, far) * (0.5 + 0.5 * tile.a), wide = max(gap * 0.17, 0.0016) * (0.8 + 0.6 * h1), turn = h2 * 6.2831853;
+    const float up[9] = float[9](0.0, 0.0, 0.55, 0.0, 0.55, 0.55, 0.55, 0.55, 1.0); const float side[9] = float[9](-1.0, 1.0, -0.75, 1.0, 0.75, -0.75, -0.75, 0.75, 0.0);
+    float u = up[corner]; vec2 along = vec2(cos(turn), sin(turn)), lean = vec2(cos(turn + 1.7), sin(turn + 1.7)) * (0.25 + 0.6 * h1);
+    float gust = sin(uTime * 1.7 + at.x * 0.9 + at.y * 0.6) * 0.5 + sin(uTime * 3.1 + at.x * 2.3 + h3 * 3.0) * 0.25 + 0.6; lean += uWind * 0.10 * gust;
+    vec3 p = vec3(at.x, y - 0.002, at.y) + vec3(along.x, 0.0, along.y) * side[corner] * wide + vec3(lean.x, 0.0, lean.y) * tall * u * u + vec3(0.0, tall * u * (1.0 - 0.18 * u * dot(lean, lean)), 0.0);
+    vWorldPos = p; vNormal = normalize(vec3(lean.x * 0.35 * u, 1.0, lean.y * 0.35 * u) + vec3(along.y, 0.0, -along.x) * 0.25 * (h4 - 0.5));
+    // Dark down among the stems, paler and yellower at the tips.
+    vec3 c = tile.rgb * mix(0.86, 1.22, u) * (0.86 + 0.30 * h3); c = mix(c, c * vec3(1.10, 1.04, 0.80), u * 0.5 * h1); vColor = vec4(c, 1.0);
+    gl_Position = uViewProjection * vec4(p, 1.0);
+}
 )GLSL";
 
 } // namespace cityscape::shaders

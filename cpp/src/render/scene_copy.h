@@ -12,7 +12,7 @@ namespace cityscape {
 class SceneCopy {
 public:
     // Matches the window; false if the driver will not give us the target.
-    bool begin(int width, int height);
+    bool begin(int width, int height, float size = 0.5f);
     void end(int width, int height);
     void apply(const Shader& shader) const;
     bool valid() const { return fbo_ != 0; }

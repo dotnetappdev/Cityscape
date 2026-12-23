@@ -1222,7 +1222,7 @@ void highSchool(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     // Courts and a running track along the front.
     const float cz = foot.z * 0.33f;
     mb.addFlatQuad({foot.x * 0.14f, 0.03f, cz}, foot.x * 0.62f, foot.z * 0.26f, palette::hex("A8513A"));
-    mb.addFlatQuad({foot.x * 0.14f, 0.036f, cz}, foot.x * 0.54f, foot.z * 0.17f, palette::hex("56803F"));
+    mb.addFlatQuad({foot.x * 0.14f, 0.036f, cz}, foot.x * 0.54f, foot.z * 0.17f, palette::hex("4C6B39"));
     for (float e : {-0.12f, -0.1f, 0.1f, 0.12f}) mb.addFlatQuad({foot.x * 0.14f, 0.037f, cz + foot.z * e}, foot.x * 0.6f, 0.014f, palette::hex("EDE9DE"));
     mb.addFlatQuad({foot.x * 0.14f, 0.042f, cz}, 0.016f, foot.z * 0.17f, palette::hex("EDE9DE"));
 }
@@ -1269,7 +1269,7 @@ void university(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     mb.addCylinder(lib + Vec3{0.0f, h + 0.72f + t * 0.7f, 0.0f}, 0.07f, 0.05f, 0.3f, 10, trim, true);
     // Lawn, paths and trees.
     mb.pushSurface(surfaces::Ground);
-    mb.addFlatQuad({0.0f, 0.03f, t * 0.15f}, w - t * 2.1f, d - t * 2.4f, palette::hex("55803F"));
+    mb.addFlatQuad({0.0f, 0.03f, t * 0.15f}, w - t * 2.1f, d - t * 2.4f, palette::hex("4C6B39"));
     mb.popSurface();
     mb.addFlatQuad({0.0f, 0.036f, t * 0.15f}, 0.22f, d - t * 2.4f, palette::hex("CFC4AC"));
     mb.addFlatQuad({0.0f, 0.036f, t * 0.4f}, w - t * 2.1f, 0.2f, palette::hex("CFC4AC"));
@@ -1377,8 +1377,10 @@ void railwayStation(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
 void park(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     // Lawn, a winding path, trees and benches, built here rather than scattered
     // as separate objects, so a park is one mesh and one draw call.
+    mb.pushSurface(surfaces::Ground);
     mb.addFlatQuad({0.0f, 0.035f, 0.0f}, foot.x * 0.96f, foot.z * 0.96f,
-                   palette::hex("63993F"));
+                   palette::hex("587A40"));
+    mb.popSurface();
 
     constexpr int steps = 7;
     for (int i = 0; i < steps; ++i) {
@@ -1468,7 +1470,7 @@ void playground(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     mb.popMatrix();
 
     mb.addFacetedSphere({-foot.x * 0.26f, 0.2f, -foot.z * 0.26f}, Vec3{0.26f}, 2, 6,
-                        palette::hex("6FA83F"));
+                        palette::hex("5F8146"));
 }
 
 void cemetery(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
@@ -1559,7 +1561,7 @@ void market(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
                    palette::hex("BCB6A8"));
 
     const Color canopies[] = {palette::hex("C23B3B"), palette::hex("2F6FB5"),
-                              palette::hex("E8B23A"), palette::hex("4F8C3F")};
+                              palette::hex("E8B23A"), palette::hex("4A6E38")};
     const Color produce[]  = {palette::hex("E08430"), palette::hex("C8332C"),
                               palette::hex("9FC27F"), palette::hex("C9A36A")};
 

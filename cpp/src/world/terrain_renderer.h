@@ -50,6 +50,7 @@ public:
     static Color terrainColor(TerrainType type, float variation);
     // Grass, meadow and riverbank, which get patchiness rather than a flat
     // colour with speckle on it.
+    Color groundColour(const WorldGrid& grid, int x, int z) const;
     Color grassColor(int x, int z, TerrainType type, float slope, float aboveWater) const;
 
 public:

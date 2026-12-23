@@ -240,6 +240,23 @@ The city can carry on while you do something else. In *Settings, In the backgrou
 
 Minimised, it draws nothing and stays quiet, and it still saves itself every few minutes. When you come back it tells you who was born, married and died, and how the money went. To skip ahead while you watch, choose *Let time pass* in the menu, for 1, 5, 10 or 25 years. The game has to be open: nothing happens while it is closed.
 
+## Graphics cards
+
+Settings, then Graphics, lists the graphics cards in the computer, shows which one the game is running on
+and lets you ask for another from the next start. Quality is chosen to suit the card, and lowered if the
+game runs slowly. You can fix it yourself instead.
+
+| Quality | Chosen for | What it adds |
+| --- | --- | --- |
+| Low | Older built-in graphics | Smaller shadows, detail kept closer in |
+| Medium | GTX 900 and 10 series, RX 400 and 500, laptops | Shadows, reflections in water |
+| High | RTX 20, GTX 16, RTX 3050, RX 5000, Arc A3 to A5 | Soft shadows, shaded corners and creases, glow, blades of grass, 4 times smoothing |
+| Ultra | RTX 3060 and up, RX 6600 and up, Arc A7 and B series | All of it at twice the size and much further off, 8 times smoothing |
+
+It is all ordinary drawing through OpenGL 3.3, not ray tracing. On Windows, asking for another card uses the
+system's own setting for this program (System, Display, Graphics), which tells built-in graphics from a
+separate card. On Linux it uses render offload, and macOS shares out the cards itself.
+
 ## Command line
 
 Useful while developing, and for reproducing a particular view.
@@ -263,6 +280,9 @@ Useful while developing, and for reproducing a particular view.
 | `--time H` | Hour of the day, 0 to 24 |
 | `--layer N` | Open a layer: 1 water, 2 sewers, 3 power, 4 to 12 the maps |
 | `--look-at WHO D T` | Face somebody from D away, T degrees round: `baby`, `pram`, `expecting`, `elder`, `pupil`, `talk`, `woman`, `man`, or `lights` for the nearest traffic lights |
+| `--quality LEVEL` | `low`, `medium`, `high`, `ultra` or `auto`, whatever Settings says |
+| `--sharpness N` | Draw at N percent of the window size, 50 to 200 |
+| `--gpus` | List the graphics cards and what each suits, then exit |
 | `--plain-people` | Use the simple bodies drawn in code instead of `people/people.bin` |
 | `--lifetest YEARS` | Run everybody's family life for that many years and print a report |
 | `--pass YEARS`, `--away S`, `--background N` | Skip ahead; or act as if in another window for S seconds, in mode 0, 1 or 2 |

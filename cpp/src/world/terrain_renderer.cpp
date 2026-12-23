@@ -148,18 +148,7 @@ void TerrainRenderer::refresh(const WorldGrid& grid) {
         }
 }
 
-void TerrainRenderer::buildChunk(const WorldGrid& grid, int cx, int cz, Chunk& chunk) {
-    groundBuilder_.clear();
-    groundBuilder_.setSurface(surfaces::Ground);
-    sceneryBuilder_.clear();
-    waterBuilder_.clear();
-
-    const int x0 = cx * kChunkSize;
-    const int z0 = cz * kChunkSize;
-    const int x1 = std::min(x0 + kChunkSize, grid.width());
-    const int z1 = std::min(z0 + kChunkSize, grid.depth());
-
-    auto tileColor = [&](int x, int z) {
+Color TerrainRenderer::groundColour(const WorldGrid& grid, int x, int z) const {
         const Tile& tile = grid.at(x, z);
         const float h00 = grid.getCorner(x, z),     h10 = grid.getCorner(x + 1, z);
         const float h01 = grid.getCorner(x, z + 1), h11 = grid.getCorner(x + 1, z + 1);
@@ -181,7 +170,20 @@ void TerrainRenderer::buildChunk(const WorldGrid& grid, int cx, int cz, Chunk& c
         if (urban || tile.isOccupied())
             color = cityscape::lerp(color, palette::hex("8F8A80"), urban ? 0.85f : 0.55f);
         return color;
-    };
+    }
+
+void TerrainRenderer::buildChunk(const WorldGrid& grid, int cx, int cz, Chunk& chunk) {
+    groundBuilder_.clear();
+    groundBuilder_.setSurface(surfaces::Ground);
+    sceneryBuilder_.clear();
+    waterBuilder_.clear();
+
+    const int x0 = cx * kChunkSize;
+    const int z0 = cz * kChunkSize;
+    const int x1 = std::min(x0 + kChunkSize, grid.width());
+    const int z1 = std::min(z0 + kChunkSize, grid.depth());
+
+    auto tileColor = [&](int x, int z) { return groundColour(grid, x, z); };
     auto cornerWater = [&](int x, int z) {
         // Levels differ from tile to tile down a river. Meeting at the corners
         // makes one sloping sheet instead of a flight of steps.

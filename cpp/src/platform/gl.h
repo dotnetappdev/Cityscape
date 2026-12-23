@@ -70,6 +70,13 @@ constexpr GLenum SRC_ALPHA                    = 0x0302;
 constexpr GLenum ONE_MINUS_SRC_ALPHA          = 0x0303;
 constexpr GLenum ONE                          = 1;
 constexpr GLenum ZERO                         = 0;
+constexpr GLenum SRC_COLOR                    = 0x0300;
+constexpr GLenum RGBA16F                      = 0x881A;
+constexpr GLenum HALF_FLOAT                   = 0x140B;
+constexpr GLenum R32F                         = 0x822E;
+constexpr GLenum READ_FRAMEBUFFER             = 0x8CA8;
+constexpr GLenum DRAW_FRAMEBUFFER             = 0x8CA9;
+constexpr GLenum MAX_SAMPLES                  = 0x8D57;
 
 constexpr GLenum BYTE                         = 0x1400;
 constexpr GLenum UNSIGNED_BYTE                = 0x1401;
@@ -132,7 +139,6 @@ constexpr GLenum RENDERER                     = 0x1F01;
 constexpr GLenum VERSION                      = 0x1F02;
 constexpr GLenum SHADING_LANGUAGE_VERSION     = 0x8B8C;
 constexpr GLenum MAX_TEXTURE_SIZE             = 0x0D33;
-constexpr GLenum MAX_SAMPLES                  = 0x8D57;
 
 constexpr GLenum PACK_ALIGNMENT               = 0x0D05;
 constexpr GLenum UNPACK_ALIGNMENT             = 0x0CF5;
@@ -220,6 +226,8 @@ constexpr GLenum UNPACK_ALIGNMENT             = 0x0CF5;
     X(void,           BindRenderbuffer,     (GLenum, GLuint))                                     \
     X(void,           RenderbufferStorage,  (GLenum, GLenum, GLsizei, GLsizei))                   \
     X(void,           FramebufferRenderbuffer, (GLenum, GLenum, GLenum, GLuint))             \
+    X(void,           RenderbufferStorageMultisample, (GLenum, GLsizei, GLenum, GLsizei, GLsizei)) \
+    X(void,           BlitFramebuffer,      (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum)) \
     X(void,           DrawBuffer,           (GLenum))                                             \
     X(void,           ReadBuffer,           (GLenum))
 
@@ -227,6 +235,9 @@ constexpr GLenum UNPACK_ALIGNMENT             = 0x0CF5;
 #define X(ret, name, params) extern ret (*name) params;
 CITYSCAPE_GL_FUNCTIONS
 #undef X
+
+// What the picture is being drawn into: a buffer, or 0 for the window itself.
+inline uint32_t screenTarget = 0;
 
 // Resolve every entry point. `loader` is the platform's GetProcAddress.
 // Returns false and fills `missing` with the first unavailable name.

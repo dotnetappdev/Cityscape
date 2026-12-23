@@ -1,4 +1,5 @@
 #include "agents/agent_manager.h"
+#include "render/quality.h"
 #include "sim/emergencies.h"
 #include "sim/opinions.h"
 #include "world/gridmath.h"
@@ -481,7 +482,7 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
         const Mat4 t = flat * Mat4::rotationX(-how.nose * kDeg2Rad) * Mat4::rotationZ(how.lean * kDeg2Rad) * Mat4::scaling({size, size, size});
         if ((at - viewer_).length() < 95.0f) boxes_.push_back({at, heading, vehiclemesh::length(kind)});
         if (inView(at, 1.4f)) {
-            const bool near = (at - viewer_).length() < 30.0f; const Template& tpl = (near ? templates_ : lite_)[size_t(int(kind) * Traffic::kVariants + variant)]; const size_t base = vertices_.size();
+            const bool near = (at - viewer_).length() < 30.0f * gQuality.reach; const Template& tpl = (near ? templates_ : lite_)[size_t(int(kind) * Traffic::kVariants + variant)]; const size_t base = vertices_.size();
             appendTransformed(tpl, t);
             // The wheels stay on the road, turn as fast as it goes by, and point into the bend.
             if (near) for (const vehiclemesh::Wheel& w : tpl.wheels) {
@@ -767,7 +768,7 @@ void AgentManager::drawPerson(int role, int variant, const citizenmesh::Look& lo
     const float far = (at.transformPoint({0.0f, 0.0f, 0.0f}) - viewer_).length();
     if (far > 95.0f || !inView(at.transformPoint({0.0f, 0.15f, 0.0f}), 0.5f)) return;
     // From across the street nobody can tell one haircut from another.
-    const int detail = far < 4.5f ? 2 : far < 17.0f ? 1 : 0;
+    const int detail = far < 4.5f * gQuality.reach ? 2 : far < 17.0f * gQuality.reach ? 1 : 0;
     appendPainted(person(role, detail ? variant : variant & 3, look, pose, detail), at, dye);
 }
 
@@ -775,8 +776,8 @@ void AgentManager::drawPosed(int role, int variant, const citizenmesh::Look& loo
     const float far = (at.transformPoint({0.0f, 0.0f, 0.0f}) - viewer_).length();
     if (far > 95.0f || !inView(at.transformPoint({0.0f, 0.15f, 0.0f}), 0.5f)) return;
     int most = 0; for (int k = 1; k < count; ++k) if (poses[k].second > poses[most].second) most = k;
-    if (far > 14.0f || count == 1) { drawPerson(role, variant, look, dye, poses[most].first, at); return; }
-    const int detail = far < 4.5f ? 2 : 1; Mix mix[4]; int n = 0; float all = 0.0f;
+    if (far > 14.0f * gQuality.reach || count == 1) { drawPerson(role, variant, look, dye, poses[most].first, at); return; }
+    const int detail = far < 4.5f * gQuality.reach ? 2 : 1; Mix mix[4]; int n = 0; float all = 0.0f;
     for (int k = 0; k < count; ++k) if (poses[k].second > 0.02f) { const Template& t = person(role, variant, look, poses[k].first, detail); mix[n++] = {&t.vertices, &t.indices, poses[k].second}; all += poses[k].second; }
     for (int k = 0; k < n; ++k) mix[k].share /= all;
     uint32_t last = 1, turned = 1; const citizenmesh::Dyes dyes = citizenmesh::dyesOf(dye);

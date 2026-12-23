@@ -1,4 +1,5 @@
 #include "agents/match_day.h"
+#include "render/quality.h"
 
 #include <algorithm>
 #include <cmath>
@@ -204,7 +205,7 @@ void MatchDay::update(const BuildingRegistry& buildings, const Matches& matches,
             if (g->seed != m->seed) begin(*g, b, *m);
             g->frame = frame; g->centre = b.worldCentre; g->clock += dt; const float before = g->party;
             if (dt > 0) { if (g->sport == Sport::American) gridiron(*g, *m, dt); else if (g->sport == Sport::Baseball) diamond(*g, *m, dt); else passing(*g, *m, dt); }
-            const int s = int(g->sport); const bool ice = g->sport == Sport::Hockey; const int detail = far < 24.0f ? 1 : 0;
+            const int s = int(g->sport); const bool ice = g->sport == Sport::Hockey; const int detail = far < 24.0f * gQuality.reach ? 1 : 0;
             for (const Player& p : g->players) {
                 const bool joy = g->party > 0 && p.team == g->partySide && g->sport != Sport::Baseball && p.speed < 0.45f;
                 const int pose = joy ? citizenmesh::kCheer : p.speed > 0.1f ? 0 : (g->sport == Sport::Baseball && (p.slot == 0) ? citizenmesh::kWork : citizenmesh::kStand);
@@ -234,7 +235,7 @@ void MatchDay::update(const BuildingRegistry& buildings, const Matches& matches,
             const bool visitor = seats[i].at.x > 0 && seats[i].at.z > 0 && i % 5 == 0; int look = visitor ? 7 : int((r >> 18) % 10u); if (look == 7 && !visitor) look = 0;
             const bool joy = g && g->party > 0.6f && ((r >> 4) % 8u) != 0 && (visitor == (g->partySide == 1)), wave = g && std::fabs(std::fmod(clock_ * 3.0f, 60.0f) - (seats[i].at.x + seats[i].at.z) - 8.0f) < 0.7f, stir = std::sin(clock_ * 0.7f + float(r % 628u) * 0.01f) > 0.985f;
             const float off = (frame.transformPoint(seats[i].at) - eye).length(); const int up = joy || wave || stir ? 1 : 0;
-            batch_.place(off < 6.0f ? seated_[1][up][look] : off < 18.0f ? seated_[0][up][look] : fans_[up][look], frame * Mat4::translation(seats[i].at + Vec3{0, joy ? 0.02f * std::fabs(std::sin(clock_ * 7.0f + float(r % 7u))) : 0.0f, 0}) * Mat4::rotationY(seats[i].facing * kDeg2Rad));
+            batch_.place(off < 6.0f * gQuality.reach ? seated_[1][up][look] : off < 18.0f * gQuality.reach ? seated_[0][up][look] : fans_[up][look], frame * Mat4::translation(seats[i].at + Vec3{0, joy ? 0.02f * std::fabs(std::sin(clock_ * 7.0f + float(r % 7u))) : 0.0f, 0}) * Mat4::rotationY(seats[i].facing * kDeg2Rad));
         }
     }
     batch_.upload();
