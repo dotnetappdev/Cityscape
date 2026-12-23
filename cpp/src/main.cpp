@@ -169,6 +169,7 @@ int main(int argc, char** argv) {
     float camDistance = 46.0f, camYaw = 35.0f, camPitch = 30.0f;
     int   focusX = -1, focusZ = -1;
     std::string showcaseName;
+    bool pace = false; std::vector<double> work; std::vector<std::pair<const char*, double>> laps;
     // Render-test hooks: there is no pointer in a headless run, so the tool
     // and the hover position can be set from the command line.
     std::string forcedTool;
@@ -293,6 +294,7 @@ int main(int argc, char** argv) {
         }
         else if (!std::strcmp(a, "--layers") && i + 1 < argc) layers = int(std::strtol(argv[++i], nullptr, 0));
         else if (!std::strcmp(a, "--no-vsync"))   cfg.vsync = false;
+        else if (!std::strcmp(a, "--pace"))       pace = true;      // how long the game itself takes, leaving out the drawing
         else if (!std::strcmp(a, "--fullscreen")) cfg.fullscreen = true;
     }
     {
@@ -1011,6 +1013,13 @@ int main(int argc, char** argv) {
     }
     bool mouseHeld = false; double playFrom = -1.0;
     while (platform->pumpEvents(device)) {
+        const auto began = std::chrono::steady_clock::now(); auto lapped = began;
+        const auto lap = [&](const char* what) {
+            if (!pace) return;
+            const auto t = std::chrono::steady_clock::now(); const double ms = std::chrono::duration<double, std::milli>(t - lapped).count(); lapped = t; if (work.size() < 20) return;
+            for (auto& l : laps) if (l.first == what) { l.second += ms; return; }
+            laps.push_back({what, ms});
+        };
         InputState input = device; InputState keys = device;
         // A picture was asked for: let things settle for a few frames, then stop.
         if (!shotPath.empty() && ++framesDrawn > 20) break;
@@ -1184,7 +1193,7 @@ int main(int argc, char** argv) {
         gl::Viewport(0, 0, w, h);
 
         if (layers & 0x20) {
-            if (std::fabs(city.elapsedDays - shopsAt) > 1.0) {
+            lap("city"); if (std::fabs(city.elapsedDays - shopsAt) > 1.0) {
                 shopsAt = city.elapsedDays;
                 agents.setPlaces(registry, city.matches, city.music, city.hour);
                 agents.follow(*grid, roads, trafficPlan());
@@ -1196,14 +1205,15 @@ int main(int argc, char** argv) {
             // Long steps are taken in short ones, or fast forward has cars
             // jumping through each other.
             agents.setDay(city.hour, weather.state().precipitation > 0.25f, city.disasters.active() && city.disasters.kind != Calamity::Wildfire);
-            const float span = std::min(dt, 0.1f) * std::min(gameSpeed, 3.0f);
+            lap("plans"); const float span = std::min(dt, 0.1f) * std::min(gameSpeed, 3.0f);
             const int pieces = std::max(1, int(std::ceil(span / 0.05f)));
+            Stamps::look(camera.viewProjection());
             for (int i = 0; i < pieces; ++i) {
-                movers.update(*grid, roads, registry, sim.emergencies(), span / float(pieces));
-                boats.update(*grid, span / float(pieces), std::min(1.0f, weather.state().wind.length() * 0.8f));
+                movers.update(*grid, roads, registry, sim.emergencies(), span / float(pieces)); lap("planes and trains");
+                boats.update(*grid, span / float(pieces), std::min(1.0f, weather.state().wind.length() * 0.8f)); lap("boats");
                 agents.setViewer(camera.eye()); agents.setView(camera.viewProjection()); agents.setPlayer(player.at(), player.on() && player.mode() == Player::Mode::Walk);
-                agents.update(*grid, roads, span / float(pieces));
-                if (city.ages.age >= 3) street.update(roads, agents.traffic().clock(), camera.eye(), span / float(pieces));
+                agents.update(*grid, roads, span / float(pieces)); lap("people and cars");
+                if (city.ages.age >= 3) street.update(roads, agents.traffic().clock(), camera.eye(), span / float(pieces)); lap("street");
             }
             static float sinceReport = 0.0f;
             if ((sinceReport += span) > 1.0f) { sinceReport = 0.0f; agents.traffic().report(roads); }
@@ -1293,13 +1303,16 @@ int main(int argc, char** argv) {
             weather.tick(city.season01,
                          float(std::min(dt, 0.1f)) * gameSpeed / CitySimulation::kSecondsPerDay * 0.25f);
         const WeatherState& sky = weather.state();
+        lap("land"); if (!inMenu || cityBehind) Stamps::look(camera.viewProjection());
         graves.update(registry, city.families, city.elapsedDays + city.clockOffset, city.hour, city.ages.age, camera.eye());
-        farms.update(*grid, registry, city.hour, city.month, camera.eye(), std::min(0.1f, dt) * std::min(gameSpeed, 3.0f));
+        farms.update(*grid, registry, city.hour, city.month, camera.eye(), std::min(0.1f, dt) * std::min(gameSpeed, 3.0f)); lap("graves and farms");
         rockets.update(registry, city.space, std::min(0.1f, dt));
-        rides.update(registry, city.fair, city.hour, camera.eye(), std::min(0.1f, dt) * std::min(gameSpeed, 1.0f));
-        matchDay.update(registry, city.matches, city.hour, camera.eye(), std::min(0.1f, dt) * std::min(gameSpeed, 1.0f));
+        rides.update(registry, city.fair, city.hour, camera.eye(), std::min(0.1f, dt) * std::min(gameSpeed, 1.0f)); lap("rides");
+        matchDay.update(registry, city.matches, city.hour, camera.eye(), std::min(0.1f, dt) * std::min(gameSpeed, 1.0f)); lap("matches");
         catastrophe.update(city.disasters, *grid, camera.eye(), std::min(0.1f, dt) * std::min(gameSpeed, 1.0f));
         crowds.update(*grid, registry, city.music, city.hour, sky.precipitation > 0.25f, camera.eye(), float(std::min(0.1f, dt)) * std::min(gameSpeed, 1.0f));
+        lap("crowds");
+        if (pace) work.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
         listener.engine = away.on() ? away.engine() : player.on() ? player.engine() : 0.0f; listener.engineKind = away.on() ? 2 : player.craft() == Player::Craft::Car ? 0 : player.craft() == Player::Craft::Helicopter ? 1 : 2;
         listener.hear(sound, camera, *grid, roads, registry, sim, city, agents, movers, boats, crowds, rockets, rides, matchDay, sky, Daylight::at(city.hour, city.season01).day, inMenu, gameSpeed > 0.0f,
                       float(hud.settings().soundPercent) / 100.0f * (away.on() ? 0.25f : 1.0f), float(hud.settings().musicPercent) / 100.0f, float(dt));
@@ -1378,7 +1391,8 @@ int main(int argc, char** argv) {
 
         // Everything solid, in one place, so the shadow pass and the lit pass
         // cannot disagree about what casts and what does not.
-        auto drawSolidWorld = [&] {
+        auto drawSolidWorld = [&](const Mat4& seenBy) {
+            Mesh::look(seenBy);
             if (elsewhere) { away.drawSolid(); return; }
             if (layers & 0x01) terrainView.drawGround();
             if (layers & 0x02) roads.draw();
@@ -1406,7 +1420,7 @@ int main(int argc, char** argv) {
             // A second map for what is close, fine enough for fingers and window ledges.
             const float reach = clampf(camera.distance() * 0.42f + 3.5f, 4.5f, 46.0f); const Vec3 eye = camera.eye(), to = camera.focus() - eye; const float off = to.length(); const Vec3 at = eye + to * (std::min(off, std::max(off * 0.92f, 1.0f)) / std::max(off, 0.01f));
             nearShadows.fit(player.on() || away.on() || rideKind >= 0 || off < 3.0f ? eye + to.normalised() * 3.0f : at, player.on() || rideKind >= 0 ? 7.0f : reach, lit.sunDirection); nearShadows.beginDepthPass();
-            depthShader.bind(); depthShader.set("uLightViewProjection", nearShadows.lightViewProjection()); depthShader.set("uModel", Mat4::identity()); drawSolidWorld(); nearShadows.endDepthPass(w, h);
+            depthShader.bind(); depthShader.set("uLightViewProjection", nearShadows.lightViewProjection()); depthShader.set("uModel", Mat4::identity()); drawSolidWorld(nearShadows.lightViewProjection()); nearShadows.endDepthPass(w, h);
         }
         gNearShadows = gQuality.near > 0 && nearShadows.valid() ? &nearShadows : nullptr;
         if (shadows.valid()) {
@@ -1419,7 +1433,7 @@ int main(int argc, char** argv) {
             depthShader.bind();
             depthShader.set("uLightViewProjection", shadows.lightViewProjection());
             depthShader.set("uModel", Mat4::identity());
-            drawSolidWorld();
+            drawSolidWorld(shadows.lightViewProjection());
             shadows.endDepthPass(w, h);
         }
         if (topDown.valid()) {
@@ -1428,7 +1442,7 @@ int main(int argc, char** argv) {
             depthShader.bind();
             depthShader.set("uLightViewProjection", topDown.lightViewProjection());
             depthShader.set("uModel", Mat4::identity());
-            drawSolidWorld();
+            drawSolidWorld(topDown.lightViewProjection());
             topDown.endDepthPass(w, h);
         }
 
@@ -1464,7 +1478,7 @@ int main(int argc, char** argv) {
             if (!elsewhere) gridLight.apply(groundShader, now.homes, now.work);
             if (CityLayers::isMap(layer)) cityLayers.applyMap(groundShader, 1.0f, hud.settings().colourSafe, *grid);
             if (CityLayers::underground(layer)) groundShader.set("uGhost", 0.86f);
-            drawSolidWorld();
+            drawSolidWorld(camera.viewProjection());
             if (grassy && turfToo) {
                 turf.shader.bind(); applyLighting(turf.shader, lit, camera); applyShadows(turf.shader, shadows, 1.0f * sunny); applySkyOcclusion(turf.shader, topDown); gridLight.apply(turf.shader, now.homes, now.work);
                 const Vec3 eye = camera.eye(), to = camera.focus() - eye; const float reach = clampf(above * 1.6f + 5.0f, 5.0f, 22.0f); const Vec3 flat = Vec3{to.x, 0, to.z}.normalised();
@@ -1926,6 +1940,12 @@ int main(int argc, char** argv) {
     }
 
     if (filmPictures) { std::fclose(filmPictures); std::fclose(filmSound); std::printf("filmed   : %d frames\n", filmed); }
+
+    if (work.size() > 30) {
+        std::vector<double> w(work.begin() + 20, work.end()); std::sort(w.begin(), w.end());
+        std::printf("pace     : the game takes %.1f ms a frame, %.1f at the slowest one in twenty, %.1f at worst, before any drawing\n         :", w[w.size() / 2], w[w.size() * 19 / 20], w.back());
+        for (const auto& l : laps) std::printf(" %s %.1f,", l.first, l.second / double(work.size() - 20)); std::printf("\n         : %.0f draws and %.1f million triangles a frame\n", double(Mesh::tally.calls) / double(work.size()), double(Mesh::tally.triangles) * 1e-6 / double(work.size()));
+    }
 
     // Closing the window should never cost anyone their city.
     if (worthSaving && shotPath.empty() && city.population > 0) save(true);

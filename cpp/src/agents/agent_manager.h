@@ -18,6 +18,7 @@
 #include "mesh/citizen_mesh.h"
 #include "mesh/vehicle_mesh.h"
 #include "render/mesh.h"
+#include "render/stamps.h"
 #include "world/grid.h"
 
 #include <cstdint>
@@ -74,7 +75,7 @@ public:
     void drawBeams() const { beams_.draw(); }
 
     int vehicleCount()   const { return traffic_.count(); }
-    int corners() const { return int(vertices_.size()); }
+    int corners() const { return stamps_.corners(); }
     int trafficCorners() const { return trafficCorners_; }
     int pedestrianCount() const { return pedestrianCount_; }
     int strandedCount()  const { return stranded_; }
@@ -178,8 +179,7 @@ private:
     Rng        rng_{1};
 
     // Rebuilt every frame.
-    std::vector<Vertex>   vertices_;
-    std::vector<uint32_t> indices_;
+    Stamps                stamps_;
     Mesh                  mesh_;
     std::vector<Vertex>   beamVertices_;
     std::vector<uint32_t> beamIndices_;

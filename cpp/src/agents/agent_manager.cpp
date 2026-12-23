@@ -463,10 +463,9 @@ void AgentManager::follow(const WorldGrid& grid, const RoadNetwork& roads, const
 
 void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float dt) {
     stranded_ = 0;
-    vertices_.clear();
+    stamps_.begin();
     beamVertices_.clear();
     beamIndices_.clear();
-    indices_.clear();
     boxes_.clear(); outdoors_.clear();
     clock_ += dt;
     // Shapes nobody has needed for a while are dropped, a few seconds apart.
@@ -478,12 +477,12 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
         const Mat4 t = flat * Mat4::rotationX(-how.nose * kDeg2Rad) * Mat4::rotationZ(how.lean * kDeg2Rad) * Mat4::scaling({size, size, size});
         if ((at - viewer_).length() < 95.0f) boxes_.push_back({at, heading, vehiclemesh::length(kind)});
         if (inView(at, 1.4f)) {
-            const bool near = (at - viewer_).length() < 30.0f * gQuality.reach; const Template& tpl = (near ? templates_ : lite_)[size_t(int(kind) * Traffic::kVariants + variant)]; const size_t base = vertices_.size();
+            const bool near = (at - viewer_).length() < 30.0f * gQuality.reach; const Template& tpl = (near ? templates_ : lite_)[size_t(int(kind) * Traffic::kVariants + variant)];
             appendTransformed(tpl, t);
             // The wheels stay on the road, turn as fast as it goes by, and point into the bend.
             if (near) for (const vehiclemesh::Wheel& w : tpl.wheels) {
                 const Mat4 on = flat * Mat4::scaling({size, size, size}) * Mat4::translation(w.hub) * Mat4::rotationY(w.steers ? how.steer * kDeg2Rad : 0.0f) * Mat4::rotationX(std::fmod(how.rolled / std::max(0.01f, w.radius), kTwoPi)) * Mat4::translation(w.hub * -1.0f);
-                for (uint32_t i = w.from; i < w.to; ++i) { Vertex& v = vertices_[base + i]; const Vertex& was = tpl.vertices[i]; v.position = on.transformPoint(was.position); v.normal = on.transformPoint(was.normal) - on.transformPoint({}); }
+                stamps_.move(w.from, w.to, on);
             }
         }
         if (leads) addBeam(roads, at, heading, vehiclemesh::length(kind));
@@ -493,7 +492,7 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
         appendTransformed(lampTemplates_[which], Mat4::translation(at) * Mat4::rotationY(facing * kDeg2Rad));
     });
 
-    trafficCorners_ = int(vertices_.size());
+    trafficCorners_ = stamps_.corners();
     cars_ = traffic_.sightings();
     inside_ = 0;
     // The sirens: whatever they were doing, they drop it and run.
@@ -579,7 +578,7 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
     for (const auto& [i, walking] : outdoors_) drawWalker(agents_[size_t(i)], walking);
 
     addCrews(roads);
-    mesh_.upload(vertices_, indices_, true);
+    stamps_.finish(mesh_);
     beams_.upload(beamVertices_, beamIndices_, true);
     refreshTimer_ += dt;
 }
@@ -737,17 +736,10 @@ bool AgentManager::inView(const Vec3& at, float size) const {
 }
 
 void AgentManager::appendTransformed(const Template& tpl, const Mat4& transform) {
-    stamp(vertices_, indices_, tpl.vertices, tpl.indices, transform, [](Vertex&) {});
+    stamps_.add(tpl.vertices, tpl.indices, transform);
 }
 
-void AgentManager::appendPainted(const Template& tpl, const Mat4& transform, const citizenmesh::Dye& dye) {
-    uint32_t last = 1, turned = 1;
-    const citizenmesh::Dyes dyes = citizenmesh::dyesOf(dye);
-    stamp(vertices_, indices_, tpl.vertices, tpl.indices, transform, [&](Vertex& v) {
-        if (v.surface.material >= 21) { if (v.surface.metalness < 16) v.surface.metalness = dyes.of[v.surface.metalness]; return; }
-        if (v.color != last) { last = v.color; turned = citizenmesh::paint(v.color, dye); } v.color = turned;
-    });
-}
+void AgentManager::appendPainted(const Template& tpl, const Mat4& transform, const citizenmesh::Dye& dye) { stamps_.add(tpl.vertices, tpl.indices, transform, dye); }
 
 const AgentManager::Template& AgentManager::person(int role, int variant, const citizenmesh::Look& look, int pose, int detail) {
     const uint64_t key = uint64_t(role) | uint64_t(variant) << 4 | uint64_t(look.woman) << 8 | uint64_t(look.stage) << 9 | uint64_t(look.expecting) << 12 | uint64_t(look.arms) << 13 | uint64_t(pose) << 16 | uint64_t(detail) << 24 | uint64_t(look.frame) << 26 | uint64_t(look.skin) << 28 | uint64_t(look.middle) << 30 | uint64_t(look.face) << 31;
@@ -776,11 +768,7 @@ void AgentManager::drawPosed(int role, int variant, const citizenmesh::Look& loo
     const int detail = far < 4.5f * gQuality.reach ? 2 : 1; Mix mix[4]; int n = 0; float all = 0.0f;
     for (int k = 0; k < count; ++k) if (poses[k].second > 0.02f) { const Template& t = person(role, variant, look, poses[k].first, detail); mix[n++] = {&t.vertices, &t.indices, poses[k].second}; all += poses[k].second; }
     for (int k = 0; k < n; ++k) mix[k].share /= all;
-    uint32_t last = 1, turned = 1; const citizenmesh::Dyes dyes = citizenmesh::dyesOf(dye);
-    stampMix(vertices_, indices_, mix, n, at, [&](Vertex& v) {
-        if (v.surface.material >= 21) { if (v.surface.metalness < 16) v.surface.metalness = dyes.of[v.surface.metalness]; return; }
-        if (v.color != last) { last = v.color; turned = citizenmesh::paint(v.color, dye); } v.color = turned;
-    });
+    stamps_.add(mix, n, at, dye);
 }
 
 void AgentManager::drawWalker(const Agent& agent, bool walking) {

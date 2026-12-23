@@ -1082,7 +1082,7 @@ void RoadNetwork::forEachNeighbour(Coord c, bool onFoot,
 }
 
 void RoadNetwork::draw() const {
-    for (const Mesh& m : chunks_) m.draw();
+    for (const Mesh& m : chunks_) m.drawIfSeen();
     rails_.draw();
 }
 

@@ -351,7 +351,7 @@ void BuildingRegistry::rebuildChunk(const WorldGrid& grid, int chunkIndex) {
 }
 
 void BuildingRegistry::draw() const {
-    for (const Mesh& m : chunks_) m.draw();
+    for (const Mesh& m : chunks_) m.drawIfSeen();
 }
 
 } // namespace cityscape

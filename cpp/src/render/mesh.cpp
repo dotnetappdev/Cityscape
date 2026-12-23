@@ -85,6 +85,11 @@ void Mesh::upload(const std::vector<Vertex>& vertices,
         gl::BufferSubData(gl::ELEMENT_ARRAY_BUFFER, 0, indexBytes, indices.data());
     }
 
+    describe();
+    gl::BindVertexArray(0);
+}
+
+void Mesh::describe() {
     constexpr auto stride = gl::GLsizei(sizeof(Vertex));
     gl::VertexAttribPointer(0, 3, gl::FLOAT, gl::FALSE_, stride,
                             reinterpret_cast<const void*>(offsetof(Vertex, position)));
@@ -101,8 +106,44 @@ void Mesh::upload(const std::vector<Vertex>& vertices,
     gl::VertexAttribPointer(2, 4, gl::UNSIGNED_BYTE, gl::TRUE_, stride,
                             reinterpret_cast<const void*>(offsetof(Vertex, color)));
     gl::EnableVertexAttribArray(2);
+}
 
+bool Mesh::open(uint32_t vertices, uint32_t indices, Vertex*& v, uint32_t*& i) {
+    indexCount_ = indices;
+    if (!vertices || !indices) { indexCount_ = 0; return false; }
+    const bool fresh = !vao_;
+    if (fresh) { gl::GenVertexArrays(1, &vao_); gl::GenBuffers(1, &vbo_); gl::GenBuffers(1, &ebo_); }
+    gl::BindVertexArray(vao_); gl::BindBuffer(gl::ARRAY_BUFFER, vbo_);
+    if (vertices > vertexCapacity_) { vertexCapacity_ = vertices + vertices / 4; gl::BufferData(gl::ARRAY_BUFFER, gl::GLsizeiptr(size_t(vertexCapacity_) * sizeof(Vertex)), nullptr, gl::STREAM_DRAW); }
+    gl::BindBuffer(gl::ELEMENT_ARRAY_BUFFER, ebo_);
+    if (indices > indexCapacity_) { indexCapacity_ = indices + indices / 4; gl::BufferData(gl::ELEMENT_ARRAY_BUFFER, gl::GLsizeiptr(size_t(indexCapacity_) * sizeof(uint32_t)), nullptr, gl::STREAM_DRAW); }
+    if (fresh) describe();
+    // The old contents may still be being drawn. Throwing them away gets new
+    // memory at once, instead of waiting for the card to finish.
+    const gl::GLbitfield how = gl::MAP_WRITE_BIT | gl::MAP_INVALIDATE_BUFFER_BIT;
+    v = static_cast<Vertex*>(gl::MapBufferRange(gl::ARRAY_BUFFER, 0, gl::GLsizeiptr(size_t(vertices) * sizeof(Vertex)), how));
+    i = static_cast<uint32_t*>(gl::MapBufferRange(gl::ELEMENT_ARRAY_BUFFER, 0, gl::GLsizeiptr(size_t(indices) * sizeof(uint32_t)), how));
+    mapped_ = v && i;
+    if (!mapped_) {
+        if (v) gl::UnmapBuffer(gl::ARRAY_BUFFER);
+        if (i) gl::UnmapBuffer(gl::ELEMENT_ARRAY_BUFFER);
+        spareV_.resize(vertices); spareI_.resize(indices); v = spareV_.data(); i = spareI_.data();
+    }
     gl::BindVertexArray(0);
+    return true;
+}
+
+void Mesh::close() {
+    gl::BindVertexArray(vao_); gl::BindBuffer(gl::ARRAY_BUFFER, vbo_);
+    if (mapped_) {
+        // Rarely, the memory is lost while it is being written: skip that frame.
+        if (!gl::UnmapBuffer(gl::ARRAY_BUFFER)) indexCount_ = 0;
+        if (!gl::UnmapBuffer(gl::ELEMENT_ARRAY_BUFFER)) indexCount_ = 0;
+    } else {
+        gl::BufferSubData(gl::ARRAY_BUFFER, 0, gl::GLsizeiptr(spareV_.size() * sizeof(Vertex)), spareV_.data());
+        gl::BufferSubData(gl::ELEMENT_ARRAY_BUFFER, 0, gl::GLsizeiptr(spareI_.size() * sizeof(uint32_t)), spareI_.data());
+    }
+    mapped_ = false; gl::BindVertexArray(0);
 }
 
 void Mesh::draw() const {
@@ -110,6 +151,24 @@ void Mesh::draw() const {
     gl::BindVertexArray(vao_);
     gl::DrawElements(gl::TRIANGLES, gl::GLsizei(indexCount_), gl::UNSIGNED_INT, nullptr);
     gl::BindVertexArray(0);
+    ++tally.calls; tally.triangles += indexCount_ / 3;
+}
+
+Mesh::Tally Mesh::tally;
+static Mat4 gLook = Mat4::identity();
+void Mesh::look(const Mat4& m) { gLook = m; }
+
+void Mesh::drawIfSeen() const {
+    if (!vao_ || indexCount_ == 0) return;
+    // Outside if all eight corners are past the same edge. The near and far ends
+    // do not count: a shadow can fall from beyond them.
+    int past[4] = {};
+    for (int k = 0; k < 8; ++k) {
+        const Vec4 c = gLook * Vec4{Vec3{k & 1 ? boundsMax_.x : boundsMin_.x, k & 2 ? boundsMax_.y : boundsMin_.y, k & 4 ? boundsMax_.z : boundsMin_.z}, 1.0f};
+        past[0] += c.x > c.w; past[1] += c.x < -c.w; past[2] += c.y > c.w; past[3] += c.y < -c.w;
+    }
+    for (int p : past) if (p == 8) return;
+    draw();
 }
 
 // --- MeshBuilder ----------------------------------------------------------

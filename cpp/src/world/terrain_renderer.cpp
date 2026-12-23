@@ -345,16 +345,16 @@ void TerrainRenderer::scatterScenery(const WorldGrid& grid, int x, int z, const 
 }
 
 void TerrainRenderer::drawGround() const {
-    for (const Chunk& c : chunks_) c.ground.draw();
+    for (const Chunk& c : chunks_) c.ground.drawIfSeen();
 }
 
 void TerrainRenderer::drawScenery() const {
-    for (const Chunk& c : chunks_) c.scenery.draw();
+    for (const Chunk& c : chunks_) c.scenery.drawIfSeen();
 }
 
 void TerrainRenderer::drawWater() const {
     openSea_.draw();
-    for (const Chunk& c : chunks_) c.water.draw();
+    for (const Chunk& c : chunks_) c.water.drawIfSeen();
 }
 
 } // namespace cityscape

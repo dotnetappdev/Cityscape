@@ -43,7 +43,7 @@ public:
 
     void markAllDirty() { std::fill(dirty_.begin(), dirty_.end(), uint8_t(1)); }
     void refresh(const WorldGrid& grid, const RoadNetwork& roads);
-    void draw() const { for (const Mesh& m : chunks_) m.draw(); }
+    void draw() const { for (const Mesh& m : chunks_) m.drawIfSeen(); }
 
 private:
     static constexpr int kChunk = 24;

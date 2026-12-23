@@ -85,6 +85,11 @@ if(TARGET SDL2::SDL2main)
     target_link_libraries(cityscape PRIVATE SDL2::SDL2main)
 endif()
 
+# Moving things are worked out on every core.
+set(THREADS_PREFER_PTHREAD_FLAG ON)
+find_package(Threads REQUIRED)
+target_link_libraries(cityscape PRIVATE Threads::Threads)
+
 if(CITYSCAPE_HEADLESS)
     target_compile_definitions(cityscape PRIVATE CITYSCAPE_HEADLESS=1)
     target_link_libraries(cityscape PRIVATE ${CMAKE_DL_LIBS})

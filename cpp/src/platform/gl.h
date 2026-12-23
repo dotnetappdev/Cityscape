@@ -92,6 +92,8 @@ constexpr GLenum UNIFORM_BUFFER               = 0x8A11;
 constexpr GLenum STATIC_DRAW                  = 0x88E4;
 constexpr GLenum DYNAMIC_DRAW                 = 0x88E8;
 constexpr GLenum STREAM_DRAW                  = 0x88E0;
+constexpr GLbitfield MAP_WRITE_BIT             = 0x0002;
+constexpr GLbitfield MAP_INVALIDATE_BUFFER_BIT = 0x0008;
 
 constexpr GLenum VERTEX_SHADER                = 0x8B31;
 constexpr GLenum FRAGMENT_SHADER              = 0x8B30;
@@ -169,6 +171,8 @@ constexpr GLenum UNPACK_ALIGNMENT             = 0x0CF5;
     X(void,           DeleteBuffers,        (GLsizei, const GLuint*))                             \
     X(void,           BindBuffer,           (GLenum, GLuint))                                     \
     X(void,           BufferData,           (GLenum, GLsizeiptr, const void*, GLenum))            \
+    X(void*,          MapBufferRange,       (GLenum, GLintptr, GLsizeiptr, GLbitfield))           \
+    X(GLboolean,      UnmapBuffer,          (GLenum))                                             \
     X(void,           BufferSubData,        (GLenum, GLintptr, GLsizeiptr, const void*))          \
     X(void,           GenVertexArrays,      (GLsizei, GLuint*))                                   \
     X(void,           DeleteVertexArrays,   (GLsizei, const GLuint*))                             \

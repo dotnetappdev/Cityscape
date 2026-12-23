@@ -68,37 +68,8 @@ struct Vertex {
 };
 #pragma pack(pop)
 
-// Adds a copy of a model to a list, moved and turned by `t` (which may scale, but
-// not shear). This is the hottest loop there is: hundreds of thousands a frame.
-template <typename Paint>
-inline void stamp(std::vector<Vertex>& into, std::vector<uint32_t>& indices, const std::vector<Vertex>& model, const std::vector<uint32_t>& order, const Mat4& t, Paint&& paint) {
-    const uint32_t base = uint32_t(into.size()); into.resize(base + model.size());
-    const float a = t.m[0], b = t.m[1], c = t.m[2], d = t.m[4], e = t.m[5], f = t.m[6], g = t.m[8], h = t.m[9], i = t.m[10], x = t.m[12], y = t.m[13], z = t.m[14];
-    Vertex* out = into.data() + base;
-    for (const Vertex& v : model) {
-        const float px = v.position.x, py = v.position.y, pz = v.position.z, nx = v.normal.x, ny = v.normal.y, nz = v.normal.z;
-        out->position = {a * px + d * py + g * pz + x, b * px + e * py + h * pz + y, c * px + f * py + i * pz + z};
-        out->normal = {a * nx + d * ny + g * nz, b * nx + e * ny + h * nz, c * nx + f * ny + i * nz};
-        out->color = v.color; out->surface = v.surface; paint(*out); ++out;
-    }
-    const size_t first = indices.size(); indices.resize(first + order.size()); uint32_t* q = indices.data() + first; for (uint32_t k : order) *q++ = base + k;
-}
-
-// The same, between several models of one thing in different poses. Where one has
-// something on the end the others lack, such as a phone in the hand, it keeps it.
+// One pose of a thing, and how much of it there is in a blend with others.
 struct Mix { const std::vector<Vertex>* model; const std::vector<uint32_t>* order; float share; };
-template <typename Paint>
-inline void stampMix(std::vector<Vertex>& into, std::vector<uint32_t>& indices, const Mix* mix, int count, const Mat4& t, Paint&& paint) {
-    int full = 0, most = 0; for (int k = 1; k < count; ++k) { if (mix[k].model->size() > mix[full].model->size()) full = k; if (mix[k].share > mix[most].share) most = k; }
-    const std::vector<Vertex>& big = *mix[full].model; size_t same = big.size(); for (int k = 0; k < count; ++k) same = std::min(same, mix[k].model->size());
-    if (count == 1 || big.size() - same > 400) { stamp(into, indices, *mix[most].model, *mix[most].order, t, paint); return; }
-    const size_t base = into.size(); stamp(into, indices, big, *mix[full].order, t, paint);
-    for (size_t i = 0; i < same; ++i) {
-        Vec3 p{}, n{}; for (int k = 0; k < count; ++k) { const Vertex& v = (*mix[k].model)[i]; p += v.position * mix[k].share; n += v.normal * mix[k].share; }
-        into[base + i].position = t.transformPoint(p); into[base + i].normal = {t.m[0] * n.x + t.m[4] * n.y + t.m[8] * n.z, t.m[1] * n.x + t.m[5] * n.y + t.m[9] * n.z, t.m[2] * n.x + t.m[6] * n.y + t.m[10] * n.z};
-    }
-}
-
 static_assert(sizeof(Vertex) == 32, "vertex layout must stay tightly packed");
 
 // A mesh living on the GPU. Move-only: it owns GL object names.
@@ -117,7 +88,20 @@ public:
                 const std::vector<uint32_t>& indices,
                 bool dynamic = false);
 
+    // For geometry worked out afresh every frame: somewhere to write that many
+    // corners and indices, straight into the card's memory. False if there is
+    // nothing to write. `close` when done. The bounds are not kept up to date.
+    bool open(uint32_t vertices, uint32_t indices, Vertex*& v, uint32_t*& i);
+    void close();
+
     void draw() const;
+
+    // For the blocks of a city, which stay put: draws nothing if the whole block
+    // is outside what is being drawn, as last given to `look`.
+    static void look(const Mat4& viewProjection);
+    void drawIfSeen() const;
+    struct Tally { long long calls = 0, triangles = 0; };
+    static Tally tally;                                 // what has been sent to the card
 
     bool     empty()      const { return indexCount_ == 0; }
     uint32_t indexCount() const { return indexCount_; }
@@ -128,6 +112,8 @@ public:
     void release();
 
 private:
+    void describe();
+    std::vector<Vertex> spareV_; std::vector<uint32_t> spareI_; bool mapped_ = false;    // if the card will not share its memory
     uint32_t vao_ = 0, vbo_ = 0, ebo_ = 0;
     uint32_t indexCount_    = 0;
     uint32_t vertexCapacity_ = 0;
