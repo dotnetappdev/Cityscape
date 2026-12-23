@@ -13,7 +13,9 @@ as the game runs. The one imported asset is the Inter typeface.
 | ![People at every time of life](docs/images/people.jpg)<br>People at every time of life | ![Out with the pram](docs/images/pram.jpg)<br>Out with the pram |
 | ![A newborn](docs/images/newborn.jpg)<br>A newborn | ![Stopping to talk](docs/images/chat.jpg)<br>Stopping to talk |
 | ![Home from school](docs/images/home-from-school.jpg)<br>Home from school | ![Old and young](docs/images/elders.jpg)<br>Old and young |
+| ![Waiting for the lights](docs/images/traffic-lights.jpg)<br>Waiting for the lights | ![The same junction at night](docs/images/lights-at-night.jpg)<br>The same junction at night |
 | ![A family and its bills](docs/images/household.jpg)<br>A family and its bills | ![A funeral at the cemetery](docs/images/graveyard.jpg)<br>A funeral at the cemetery |
+| ![While you were away](docs/images/while-away.jpg)<br>While you were away | |
 | ![The Stone Age](docs/images/stone-age.jpg)<br>The Stone Age | ![The Middle Ages](docs/images/middle-ages.jpg)<br>The Middle Ages |
 | ![The Machine Age](docs/images/machine-age.jpg)<br>The Machine Age | ![The Tech Age](docs/images/tech-age.jpg)<br>The Tech Age |
 | ![The Space Age](docs/images/space-age.jpg)<br>The Space Age | ![Ages and what the next one needs](docs/images/ages.jpg)<br>Ages and what the next one needs |
@@ -221,6 +223,16 @@ Click any home and choose *Their life and money*, or click somebody in the stree
 - **What you can do**: follow a family's news, pay what they owe, suggest a baby, or change which school the children go to.
 - **Graveyards**: people die, mostly of old age, and each is buried under a stone of their own, with a funeral the next morning. Build a burial mound, graveyard, cemetery or crematorium before you run out of room.
 
+### Leaving it running
+
+The city can carry on while you do something else. In *Settings, In the background*, choose what happens when you switch to another window or minimise the game:
+
+- **Pause**: the city waits for you.
+- **Carry on**: at whatever speed you left it. This is the default.
+- **Years go by**: about a year every 40 seconds.
+
+Minimised, it draws nothing and stays quiet, and it still saves itself every few minutes. When you come back it tells you who was born, married and died, and how the money went. To skip ahead while you watch, choose *Let time pass* in the menu, for 1, 5, 10 or 25 years. The game has to be open: nothing happens while it is closed.
+
 ## Command line
 
 Useful while developing, and for reproducing a particular view.
@@ -243,8 +255,9 @@ Useful while developing, and for reproducing a particular view.
 | `--menu` | Start at the title screen, which is also what no flags does |
 | `--time H` | Hour of the day, 0 to 24 |
 | `--layer N` | Open a layer: 1 water, 2 sewers, 3 power, 4 to 12 the maps |
-| `--look-at WHO D T` | Face somebody from D away, T degrees round: `baby`, `pram`, `expecting`, `elder`, `pupil`, `talk`, `woman`, `man` |
+| `--look-at WHO D T` | Face somebody from D away, T degrees round: `baby`, `pram`, `expecting`, `elder`, `pupil`, `talk`, `woman`, `man`, or `lights` for the nearest traffic lights |
 | `--lifetest YEARS` | Run everybody's family life for that many years and print a report |
+| `--pass YEARS`, `--away S`, `--background N` | Skip ahead; or act as if in another window for S seconds, in mode 0, 1 or 2 |
 | `--settle S` | Let the streets run for S seconds before a screenshot |
 | `--incident NAME` | Set off a `fire`, `crime` or `medical` call |
 | `--age N` | The age to start in, 0 for the Stone Age to 4 for the Space Age |
