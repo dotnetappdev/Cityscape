@@ -64,6 +64,10 @@ public:
     // Pairs of people overlapping by more than a brush of the shoulders, and
     // people who have got nowhere for a while.
     int  overlapping() const { return overlaps_; }
+    // People in the carriageway who are not crossing it, and how many are.
+    int  strays() const { return strays_; }
+    int  crossing() const { int n = 0; for (const Agent& a : agents_) n += a.crossing; return n; }
+    void eachLamp(const RoadNetwork& roads, const std::function<void(const Vec3&, float, int)>& emit) const { traffic_.eachLamp(roads, emit); }
     int  jammed() const { int n = 0; for (const Agent& a : agents_) n += a.held > 6.0f; return n; }
     void draw() const;
     // Light thrown on the road ahead of each vehicle. Additive, after dark.
@@ -107,6 +111,11 @@ private:
         float bobPhase  = 0.0f;
         std::vector<Coord> path;
         size_t pathIndex = 0;
+        // The way there along the pavements, corner by corner. A step with a
+        // `cross` goes over the road: 0 to 3 is an arm of a junction, 4 is a
+        // quiet stretch with nothing coming.
+        struct Step { Vec3 at; int tile = 0, cross = -1; Coord junction; };
+        std::vector<Step> way; size_t next = 0; bool crossing = false; float waited = 0.0f;
         float  repathTimer = 0.0f;
         // A shopping trip: walk to the shop's stretch of pavement, cross to the
         // door, spend a while inside, come out with a bag.
@@ -130,10 +139,13 @@ private:
     struct Box { Vec3 at; float heading, length; };
     std::vector<Body> bodies_; std::vector<Box> boxes_; std::vector<std::pair<int, bool>> outdoors_;
     std::unordered_map<int64_t, std::vector<int>> cells_;
-    Vec3 player_{}; bool playerOn_ = false; int overlaps_ = 0;
+    Vec3 player_{}; bool playerOn_ = false; int overlaps_ = 0, strays_ = 0;
     void standClear(const WorldGrid& grid, const RoadNetwork& roads, float dt);
     void shows(const Agent& agent, bool walking) { outdoors_.push_back({int(&agent - agents_.data()), walking}); }
     Agent makePedestrian();
+    void layOut(const RoadNetwork& roads, Agent& agent, const Vec3* door);
+    bool mayCross(const RoadNetwork& roads, const Agent& agent, const Agent::Step& step) const;
+    std::vector<Traffic::Sighting> cars_;
     bool goSomewhere(const RoadNetwork& roads, Agent& agent, int index);
     void meetOthers();
     bool runErrand(const RoadNetwork& roads, Agent& agent, float dt);
@@ -142,7 +154,7 @@ private:
     std::vector<int32_t> homes_;
     const class Emergencies* emergencies_ = nullptr;
     void addCrews(const RoadNetwork& roads);
-    Template bagTemplate_, lampTemplates_[3];
+    Template bagTemplate_, lampTemplates_[5];
     Traffic  traffic_;
     int inside_ = 0, purchases_ = 0;
     bool chooseRoute(const RoadNetwork& roads, Agent& agent, Rng& rng);

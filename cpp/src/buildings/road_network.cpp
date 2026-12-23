@@ -622,15 +622,23 @@ void RoadNetwork::addTrafficSignal(const Vec3& pos, float facing) {
     builder_.rotateY(facing);
 
     const Color pole = palette::hex("3B4046");
-    builder_.addCylinder(Vec3{}, 0.022f, 0.019f, 0.58f, 6, pole, true);
+    builder_.addCylinder(Vec3{}, 0.020f, 0.017f, 0.72f, 8, pole, true);
 
-    // The head, on a short arm over the carriageway.
-    builder_.addBox({0.0f, 0.56f, 0.05f}, {0.03f, 0.03f, 0.12f}, pole);
-    builder_.addBox({0.0f, 0.5f, 0.13f}, {0.075f, 0.2f, 0.06f}, pole);
-
-    // The lenses, unlit: whichever is showing is drawn over the top.
-    for (float y : {0.565f, 0.5f, 0.435f})
-        builder_.addPanel({0.0f, y, 0.163f}, 0.045f, 0.045f, palette::hex("24282C"));
+    // Two heads on a white-edged board, one for traffic coming in and one for
+    // whoever is looking from the far side. The lit lamps are drawn over the
+    // unlit ones as they change.
+    for (int back = 0; back < 2; ++back) {
+        builder_.pushMatrix(); if (back) builder_.rotateY(180.0f);
+        builder_.addBox({0.0f, 0.60f, 0.026f}, {0.128f, 0.300f, 0.008f}, palette::hex("E9EBEC"));
+        builder_.addBox({0.0f, 0.60f, 0.040f}, {0.112f, 0.284f, 0.036f}, palette::hex("15181B"));
+        for (float y : {0.688f, 0.600f, 0.512f}) {
+            builder_.addPanel({0.0f, y, 0.0590f}, 0.060f, 0.060f, palette::hex("2A2E33"));
+            builder_.addBox({0.0f, y + 0.037f, 0.074f}, {0.072f, 0.007f, 0.034f}, palette::hex("0D0F11"));      // a hood
+        }
+        builder_.popMatrix();
+    }
+    // The box for people on foot, lower down and facing across the road.
+    for (float e : {-1.0f, 1.0f}) builder_.addBox({e * 0.032f, 0.345f, 0.0f}, {0.022f, 0.105f, 0.055f}, palette::hex("15181B"));
 
     builder_.popMatrix();
 }
@@ -653,13 +661,15 @@ bool RoadNetwork::lampAt(Coord c, Vec3& base, float& facing) const {
     return true;
 }
 
+float RoadNetwork::halfWidthAt(Coord c) const { return surfaceWidth(classAt(c)) * 0.5f; }
+
 bool RoadNetwork::signalAt(Coord c, int d, Vec3& base, float& facing) const {
     if (!isSignalised(c) || (maskAt(c) & (1u << d)) == 0) return false;
     const Coord step = gridmath::kNeighbours4[size_t(d)];
     const Vec3 out{float(step.x), 0.0f, float(step.z)};
     const Vec3 left{-out.z, 0.0f, out.x};          // of somebody driving in
     base = tileCentre(c, 0.0f) + out * 0.455f + left * 0.455f;
-    base.y = surfaceYAt(base.x, base.z);
+    base.y = walkYAt(base.x, base.z);
     facing = std::atan2(out.x, out.z) * kRad2Deg;
     return true;
 }
@@ -882,6 +892,15 @@ void RoadNetwork::buildTile(const WorldGrid& grid, Coord c, RoadClass rc,
             Vec3 at; float facing;
             if (signalAt(c, d, at, facing)) addTrafficSignal(at, facing);
         }
+    if (rc != RoadClass::Dirt && rc != RoadClass::Footpath && age_ >= 2 && waysAt(c) >= 3)
+        for (int d = 0; d < 4; ++d) {
+            // Somewhere to cross each arm: a zebra, or two rows of studs at lights.
+            if (!(mask & (1u << d)) || classAt(c + gridmath::kNeighbours4[size_t(d)]) == RoadClass::Dirt) continue;
+            const Coord s = gridmath::kNeighbours4[size_t(d)]; const Vec3 out{float(s.x), 0, float(s.z)}, over{-out.z, 0, out.x}; const float reach = width * 0.5f - 0.03f;
+            const auto bar = [&](float from, float to, float a, float b) { addGroundQuad(drape(centre + out * from + over * a, 0.013f), drape(centre + out * from + over * b, 0.013f), drape(centre + out * to + over * b, 0.013f), drape(centre + out * to + over * a, 0.013f), palette::RoadMarking); };
+            if (signalised) { const int n = 9; for (int i = 0; i < n; ++i) { const float at = lerpf(-reach, reach, (float(i) + 0.5f) / float(n)); bar(0.355f, 0.372f, at - 0.022f, at + 0.022f); bar(0.483f, 0.498f, at - 0.022f, at + 0.022f); } }
+            else { const int n = 7; for (int i = 0; i < n; ++i) { const float at = lerpf(-reach, reach, (float(i) + 0.5f) / float(n)); bar(0.365f, 0.495f, at - 0.030f, at + 0.030f); } }
+        }
     if (!island) buildMarkings(c, rc, mask, centre, width);
     buildKerbs(c, rc, mask, centre, width, y);
 
@@ -933,7 +952,7 @@ void RoadNetwork::buildMarkings(Coord c, RoadClass rc, uint8_t mask,
         // Across the left-hand lane only: the side traffic arrives on.
         const Vec3 dir{float(step.x), 0.0f, float(step.z)};
         const Vec3 left{dir.z, 0.0f, -dir.x};
-        const Vec3 p = centre + dir * 0.42f;
+        const Vec3 p = centre + dir * 0.37f;
         const float in = 0.07f, out = width * 0.47f;
         addGroundQuad(drape(p + left * in  - dir * 0.03f, kMarkLift),
                       drape(p + left * out - dir * 0.03f, kMarkLift),

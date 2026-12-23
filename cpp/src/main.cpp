@@ -764,7 +764,7 @@ int main(int argc, char** argv) {
         movers.follow(*grid, roads, registry);
         boats.follow(*grid, registry); street.follow(*grid, roads, city.districts, city.lines, city.population);
         farms.follow(*grid, registry);
-        double peopleMs = 0, bumps = 0, jams = 0; float slide = 0.0f; int overlaps = 0, stuck = 0, frames = 0;
+        double peopleMs = 0, bumps = 0, jams = 0, strays = 0, over = 0; float slide = 0.0f; int overlaps = 0, stuck = 0, frames = 0;
         for (float t = 0.0f; t < settleSeconds; t += 0.05f) {
             sim.update(*grid, roads, registry, city, 0.05f, 1.0f);
             movers.update(*grid, roads, registry, sim.emergencies(), 0.05f);
@@ -774,7 +774,7 @@ int main(int argc, char** argv) {
             { const auto from = std::chrono::steady_clock::now(); agents.update(*grid, roads, 0.05f); peopleMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count(); }
             if (city.ages.age >= 3) street.update(roads, agents.traffic().clock(), camera.eye(), 0.05f);
             if (int(t) != int(t + 0.05f)) agents.traffic().report(roads);
-            slide = std::max(slide, agents.traffic().worstSlide()); bumps += agents.overlapping(); jams += agents.jammed();
+            slide = std::max(slide, agents.traffic().worstSlide()); bumps += agents.overlapping(); jams += agents.jammed(); strays += agents.strays(); over += agents.crossing();
             overlaps += agents.traffic().overlapping(); stuck += agents.traffic().standing(); ++frames;
         }
         // The busiest bit of pavement, for pointing a test camera at.
@@ -792,7 +792,7 @@ int main(int argc, char** argv) {
         std::printf("\n");
         std::printf("transport: %d jets, %d tractors, serving %d %d %d, travel %d an hour\n", movers.jets(), farms.tractors(), city.forces.serving[0], city.forces.serving[1], city.forces.serving[2], city.travel.perHour);
         std::printf("transport: people and traffic take %.1f ms a frame, %d corners, %d of them traffic\n", peopleMs / std::max(1, frames), agents.corners(), agents.trafficCorners());
-        std::printf("transport: %.2f pairs of people overlapping and %.2f people stuck at a time\n", bumps / std::max(1, frames), jams / std::max(1, frames));
+        std::printf("transport: %.2f pairs of people overlapping and %.2f people stuck at a time, %.2f straying into the road, %.1f crossing it\n", bumps / std::max(1, frames), jams / std::max(1, frames), strays / std::max(1, frames), over / std::max(1, frames));
         std::printf("transport: busiest pavement %.1f %.1f, %d people\n", double(busiest.x), double(busiest.z), most);
         { static const char* kWants[] = {"home", "work", "school", "food", "shops", "park", "rides", "match", "concert", "quiet", "stroll"}; const auto n = agents.census(); std::printf("transport: minds"); for (size_t i = 0; i < n.size(); ++i) std::printf(" %s %d", kWants[i], n[i]); std::printf(", inside %d, chats %d, lorries where banned %d, bikes %d, bus stops %d\n", agents.shoppersInside(), agents.chats(), agents.traffic().lorriesWhereBanned(), int(street.riders().size()), street.stops()); }
         registry.refresh(*grid);
@@ -1424,6 +1424,11 @@ int main(int argc, char** argv) {
             particles.begin(camera, t);
             const Vec3 look = camera.focus();
             if (elsewhere) away.effects(particles); else {
+            // Traffic lights glow, so they can be read from up here.
+            if (city.ages.age >= 2 && camera.distance() < 70.0f) agents.eachLamp(roads, [&](const Vec3& at, float facing, int which) {
+                if (which > 2 || flat2(at - look) > 42.0f) return; static const Color glow[] = {{1.0f, 0.16f, 0.10f, 1}, {1.0f, 0.62f, 0.12f, 1}, {0.14f, 1.0f, 0.42f, 1}};
+                const float a = facing * kDeg2Rad; for (float e : {-1.0f, 1.0f}) particles.sprite(at + Vec3{std::sin(a) * 0.075f * e, 0.688f - 0.088f * float(which), std::cos(a) * 0.075f * e}, 0.105f + 0.0022f * camera.distance(), glow[which].withAlpha(0.55f), 1.0f, -1.0f);
+            });
             // Fires in the early ages: a flicker, a glow and a thread of smoke.
             if (city.ages.age < 2) for (const BuildingInstance& b : registry.buildings()) {
                 if (!b.def || !b.isComplete() || flat2(b.worldCentre - look) > 34.0f) continue;

@@ -281,6 +281,14 @@ float Traffic::room(const RoadNetwork& roads, size_t self) const {
     const int n = int(me.path.size());
     const float front = me.s + me.length * 0.5f;
     float clear = float(n) - 1.0f - front + 0.4f;
+    // Anybody on a crossing in front of us.
+    if (!walkers_.empty() && me.size > 0.5f) {
+        const float a = me.heading * kDeg2Rad; const Vec3 f{std::sin(a), 0.0f, std::cos(a)};
+        for (const Vec3& w : walkers_) {
+            const Vec3 d{w.x - me.at.x, 0.0f, w.z - me.at.z}; const float along = d.x * f.x + d.z * f.z - me.length * 0.5f, across = d.x * f.z - d.z * f.x;
+            if (along > -0.02f && along < 1.3f && std::fabs(across) < 0.27f && std::fabs(w.y - me.at.y) < 0.4f) clear = std::min(clear, along - 0.13f);
+        }
+    }
     const int first = std::clamp(int(std::floor(me.s + 0.5f)), 0, n - 1);
 
     for (int k = first; k < std::min(n, first + 4); ++k) {
@@ -288,7 +296,7 @@ float Traffic::room(const RoadNetwork& roads, size_t self) const {
         const Vec3 in  = k > 0     ? dirOf(me.path[size_t(k - 1)], c) : dirOf(me.path[0], me.path[1]);
         const Vec3 out = k < n - 1 ? dirOf(c, me.path[size_t(k + 1)]) : in;
         const bool junction = waysOf(roads.maskAt(c)) >= 3, island = roads.isRoundabout(c);
-        const float line = float(k) - 0.5f - 0.05f;           // where to stop short of this tile
+        const float line = float(k) - 0.5f - (junction ? 0.115f : 0.05f);           // where to stop short of this tile, and clear of the crossing
         const bool before = front <= line + 0.12f;
 
         if (k > first && before && roads.isCrossingShut(c)) { clear = std::min(clear, line - front); break; }
@@ -459,6 +467,7 @@ void Traffic::eachLamp(const RoadNetwork& roads, const std::function<void(const 
             if (l == Light::Red || l == Light::RedAmber) emit(at, facing, 0);
             if (l == Light::Amber || l == Light::RedAmber) emit(at, facing, 1);
             if (l == Light::Green) emit(at, facing, 2);
+            emit(at, facing, l == Light::Red ? 4 : 3);          // the red and green man
         }
 }
 

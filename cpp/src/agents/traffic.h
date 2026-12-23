@@ -70,6 +70,14 @@ public:
     static Vec3 lanePoint(const RoadNetwork& roads, const std::vector<Coord>& path, float s, float lane = 0.17f);
 
     enum class Light { Red, RedAmber, Green, Amber };
+public:
+    // Whether the cars on this arm of a junction are being held, so people may cross it.
+    bool heldAt(const RoadNetwork& roads, Coord junction, bool northSouth) const { return lightAt(roads, junction, northSouth, clock_) == Light::Red; }
+    // People part of the way over a crossing. Everything stops for them.
+    void setWalkers(std::vector<Vec3> at) { walkers_ = std::move(at); }
+private:
+    std::vector<Vec3> walkers_;
+public:
     static Light lightAt(const RoadNetwork& roads, Coord junction, bool northSouth, float clock);
 
 private:
