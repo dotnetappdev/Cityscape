@@ -710,26 +710,15 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
     const bool beard = !woman && stage >= Stage::Adult && role != CitizenRole::Soldier && role != CitizenRole::Sailor && rng.chance(gAge < 2 ? 0.6f : 0.25f);
     head(mb, hd, dye, woman, beard, detail, rng);
     // Something on their head, now and then.
-    enum { NoHat, Beanie, Scarf, Turban, SunHat } wearing = NoHat; const float luck = rng.range(0.0f, 1.0f);
-    if (!hatted && !kit && !old && role != CitizenRole::Student) wearing = luck < 0.08f ? Beanie : woman && grown && luck < 0.19f ? Scarf : !woman && grown && luck < 0.13f ? Turban : luck > 0.965f && !child ? SunHat : NoHat;
+    enum { NoHat, Beanie, Turban, SunHat } wearing = NoHat; const float luck = rng.range(0.0f, 1.0f);
+    if (!hatted && !kit && !old && role != CitizenRole::Student) wearing = luck < 0.08f ? Beanie : !woman && grown && luck < 0.13f ? Turban : luck > 0.965f && !child ? SunHat : NoHat;
     if (wearing == Beanie || wearing == SunHat) { if (style == Hair::Afro || style == Hair::Curly || style == Hair::TopKnot || style == Hair::Quiff || style == Hair::Bun) style = woman ? Hair::Bob : Hair::Crop; }
-    if (wearing != Scarf && wearing != Turban) hair(mb, hd, style, hairTone, detail);
+    if (wearing != Turban) hair(mb, hd, style, hairTone, detail);
     if (wearing != NoHat) {
         const auto band2 = [&](float y, float w, float d, float z = -0.04f) { return Ring{hd.at + Vec3{0, y * hd.h, z * hd.d}, w * hd.w, d * hd.d, extra}; };
         if (wearing == Beanie) { Ring a = band2(0.34f, 1.18f, 1.20f), b = band2(0.56f, 1.20f, 1.22f); a.colour = b.colour = mul(extra, 0.82f); skin(mb, {a, b, band2(0.56f, 1.14f, 1.17f), band2(0.90f, 1.00f, 1.04f), band2(1.18f, 0.62f, 0.66f), band2(1.30f, 0.02f, 0.02f)}, sides); if (seed & 2) blob(mb, hd.at + Vec3{0, hd.h * 1.38f, 0}, Vec3{hd.w * 0.26f}, inner, 9); }
         if (wearing == SunHat) { const Color straw = palette::hex("CDB47A"); const auto band2 = [&](float y, float w, float d) { return Ring{hd.at + Vec3{0, y * hd.h, -0.04f * hd.d}, w * hd.w, d * hd.d, straw}; }; Ring r = band2(0.52f, 1.75f, 1.75f), q = band2(0.47f, 1.84f, 1.84f); skin(mb, {q, r, band2(0.55f, 1.16f, 1.16f)}, sides); Ring t0 = band2(0.54f, 1.17f, 1.17f), t1 = band2(0.68f, 1.16f, 1.16f); t0.colour = t1.colour = extra; skin(mb, {t0, t1}, sides); skin(mb, {band2(0.68f, 1.14f, 1.14f), band2(1.08f, 0.96f, 0.98f), band2(1.20f, 0.5f, 0.5f), band2(1.22f, 0.02f, 0.02f)}, sides); }
         if (wearing == Turban) { std::vector<Ring> r{band2(0.26f, 1.10f, 1.12f, -0.10f)}; for (int i = 0; i < 6; ++i) { Ring w = band2(0.36f + 0.17f * float(i), (1.22f - 0.03f * float(i * i)) , (1.30f - 0.035f * float(i * i)), -0.06f); w.colour = mul(extra, i % 2 ? 0.86f : 1.0f); r.push_back(w); } r.push_back(band2(1.36f, 0.05f, 0.05f, -0.06f)); skin(mb, r, sides); }
-        if (wearing == Scarf) {
-            // Over the hair, close round the face, and down on to the shoulders.
-            const int rows2 = detail > 1 ? 20 : 11, cols2 = detail > 1 ? 40 : 20; std::vector<Vec3> p; std::vector<Color> c;
-            for (int i = 0; i <= rows2; ++i) for (int k = 0; k <= cols2; ++k) {
-                const float a = float(k % cols2) / float(cols2) * kTwoPi + kPi * 0.5f, ca = std::cos(a), sa = std::sin(a), t = float(i) / float(rows2);
-                const float edge = sa > 0.0f ? lerpf(0.60f, -0.95f, smoothstepf(0.35f, 0.92f, std::fabs(ca))) : -0.95f, y = lerpf(edge, 1.0f, std::pow(t, 0.8f)), up = smoothstepf(0.35f, 0.95f, y);
-                Vec3 at = hd.round(std::max(y, -0.55f), ca, sa, 1.0f, (i ? 0.085f : 0.02f) * hd.w); at.y = hd.at.y + (y + up * 0.09f) * hd.h; p.push_back(gSpine.at(at)); c.push_back(mul(extra, 0.92f + 0.08f * std::sin(a * 9.0f + y * 5.0f)));
-            }
-            sheet(mb, p, c, cols2 + 1, true, {0, 1, 0});
-            Ring n0{{0, Y(0.800f), 0.004f}, 0.088f, 0.060f, extra, 0.058f, 0, 0.6f}, n1{{0, Y(0.835f), 0.004f}, 0.060f, 0.050f, extra, 0.050f, 0, 0.9f}, n2{hd.at + Vec3{0, -hd.h * 0.95f, 0.004f}, hd.w * 0.86f, hd.d * 0.86f, extra, hd.d * 0.80f, 0, 0.6f}, n3{hd.at + Vec3{0, -hd.h * 0.70f, 0.000f}, hd.w * 0.93f, hd.d * 0.90f, mul(extra, 0.9f), hd.d * 0.92f}; skin(mb, {n0, n1, n2, n3}, sides);
-        }
     }
     if ((elder ? seed % 3 != 0 : rng.chance(0.16f) && !child) && detail > 0 && gAge > 1) {
         // Spectacles.
