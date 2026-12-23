@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Turns MakeHuman's public-domain (CC0) core assets into people/people.bin.
 
-  bake.py MAKEHUMAN_DATA PACKED_DATA OUT
+  bake.py MAKEHUMAN_DATA PACKED_DATA FULL_SIZE_TEXTURES OUT
 
 MAKEHUMAN_DATA is makehuman/data from github.com/makehumancommunity/makehuman
 (base mesh, targets, skeleton). PACKED_DATA is public/data from the npm package
-makehuman-data (the core clothes, hair, eyes and skins). Only core items, made by
+makehuman-data (the core clothes, hair, eyes and skins). FULL_SIZE_TEXTURES is
+assets/textures from the npm package ara3d-data, the same core skins, hair and
+eyes at 2048 pixels, for close up. Only core items, made by
 the MakeHuman team and released as CC0, are listed here: see people/LICENCE.md.
 None of MakeHuman's program code is used.
 """
@@ -16,7 +18,7 @@ import meshoptimizer as mo
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
-MH, PK, OUT = sys.argv[1:4]
+MH, PK, FULL, OUT = sys.argv[1:5]
 f32, u16, i16, u8 = np.float32, np.uint16, np.int16, np.uint8
 
 # --- the base mesh ------------------------------------------------------------
@@ -77,6 +79,7 @@ for n, a, b in faces: targets.append((n + ' +', many(a))); targets.append((n + '
 EX = 'expression/units/caucasian/'
 targets.append(('smile', many([EX + 'mouth-corner-puller'])))
 targets.append(('blink', many([EX + 'eye-left-closure', EX + 'eye-right-closure'])))
+targets.append(('talk', many([EX + 'mouth-open']) * 0.55))
 belly = [f for f in glob.glob(TG + 'stomach/*.target') if 'pregnant' in f and 'incr' in f]
 print('pregnant', belly)
 targets.append(('expecting', sum((target(f) for f in belly), np.zeros_like(V))))
@@ -203,7 +206,8 @@ def smooth(img, name):
 skins = [(s, k, a, glob.glob(PK + f'/skins/*/textures/{a}_{k}_{s}_diffuse.png')[0]) for s in ('female', 'male') for k in ('lightskinned', 'darkskinned') for a in ('young', 'middleage', 'old')]
 skins += [('female', 'light3', 'young', glob.glob(PK + '/skins/*/textures/young_lightskinned_female_diffuse3.png')[0]), ('male', 'light3', 'young', glob.glob(PK + '/skins/*/textures/young_lightskinned_male_diffuse3.png')[0])]
 head_only = np.zeros((512, 512), bool); head_only[200:290, 430:480] = True
-for s, k, a, p in skins: add_layer(smooth(Image.open(p), p), f'skin {s} {k} {a}', head_only)
+race = {'lightskinned': 'caucasian', 'darkskinned': 'african', 'light3': 'caucasian'}
+for s, k, a, p in skins: p = f"{FULL}/skin_{a}_{race[k]}_{s}{'2' if k == 'light3' else ''}.jpg"; add_layer(smooth(Image.open(p), p), f'skin {s} {k} {a}', head_only)
 
 def proxy(kind, folder, name, layer, lods, **kw):
     d = json.load(open(f'{PK}/proxies/{folder}/{name}/{name}.json')); F, U = mesh_of(d); ref = np.array(d['ref_vIdxs']); wt = np.array(d['weights'], f32); off = np.array(d['offsets'], f32); uvs = np.array(d['uvs'][0], f32).reshape(-1, 2)
@@ -275,10 +279,32 @@ for a, n in zip(layers, layer_names):
         out += bc1(m); s //= 2
     blob.append(out)
 
+# --- the same faces, eyes and hair again, sharp enough to look someone in the eye --
+HEAD = (0.630, 0.171, 1.0, 0.859)                      # the part of a skin that is the head
+def full(n): return Image.open(f'{FULL}/{n}').convert('RGBA')
+hi = []
+race = {'lightskinned': 'caucasian', 'darkskinned': 'african', 'light3': 'caucasian'}
+for s, k, a, p in skins: im = full(f"skin_{a}_{race[k]}_{s}{'2' if k == 'light3' else ''}.jpg"); hi.append(im.crop([int(v * 2048) for v in HEAD]).resize((1024, 1024), Image.LANCZOS))
+sheet = Image.new('RGBA', (1024, 1024))
+for i, n in enumerate(['brown', 'brownlight', 'green', 'blue']): sheet.paste(full(f'eyes_{n}.png').resize((512, 512), Image.LANCZOS), (i % 2 * 512, i // 2 * 512))
+hi.append(sheet)
+for n in ['afro01', 'bob01', 'bob02', 'braid01', 'long01', 'ponytail01', 'short01', 'short02', 'short03', 'short04']: hi.append(full(f'hair_{n}.png').resize((1024, 1024), Image.LANCZOS))
+sharp = []
+for i, im in enumerate(hi):
+    a = np.asarray(im).copy(); thin = i > 14
+    if thin: a = spread(a)
+    img = Image.fromarray(a); out = b''; s = 1024
+    while s >= 4:
+        m = np.asarray(img if s == 1024 else img.resize((s, s), Image.BOX)).copy()
+        if thin and s < 1024: m[..., 3] = np.clip(m[..., 3].astype(int) * 1.5, 0, 255)
+        if not thin: m[..., 3] = 255
+        out += bc1(m); s //= 2
+    sharp.append(out)
+
 # --- write it out ----------------------------------------------------------------
 with open(OUT, 'wb') as o:
     w = lambda f, *x: o.write(struct.pack('<' + f, *x)); name = lambda s: (w('B', len(s)), o.write(s.encode()))
-    o.write(b'PEOPLE01'); w('IIIII', len(V), len(targets), len(bones), len(parts), len(layers)); o.write(V.astype('<f4').tobytes())
+    o.write(b'PEOPLE02'); w('IIIII', len(V), len(targets), len(bones), len(parts), len(layers)); o.write(V.astype('<f4').tobytes())
     for n, d in targets:
         i = np.where(np.abs(d).max(1) > 0.0009)[0]; s = max(float(np.abs(d).max()), 1e-6) / 32000; name(n); w('If', len(i), s); o.write(i.astype('<u2').tobytes()); o.write(np.round(d[i] / s).astype('<i2').tobytes())
     for b, j in zip(bones, joints): name(b[0]); w('bB', b[2], len(j)); o.write(np.array(j, '<u2').tobytes())
@@ -289,4 +315,5 @@ with open(OUT, 'wb') as o:
         o.write(p['deletes'].tobytes())
     for n, l in zip(layer_names, lum): name(n); w('fff', *[float(x) for x in l])
     w('I', len(blob[0])); [o.write(b) for b in blob]
+    w('IIffff', len(sharp), len(sharp[0]), *HEAD); [o.write(b) for b in sharp]
 print('wrote', OUT, os.path.getsize(OUT) / 1e6, 'MB,', len(layers), 'layers'); print(list(enumerate(layer_names)))

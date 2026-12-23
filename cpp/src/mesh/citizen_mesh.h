@@ -43,7 +43,7 @@ void setAge(int age);
 // What makes one person's body different from another's.
 enum class Stage : uint8_t { Toddler = 0, Child, Teen, Adult, Elder, Count };
 enum class Arms : uint8_t { Free = 0, Carry, Push };       // holding a baby, or pushing a pram
-struct Look { bool woman = false; Stage stage = Stage::Adult; bool expecting = false; Arms arms = Arms::Free; bool keyed = false; uint8_t frame = 1; uint8_t skin = 0; bool middle = false; };     // skin: 0 fair, 1 olive, 2 dark; middle: past forty
+struct Look { bool woman = false; Stage stage = Stage::Adult; bool expecting = false; Arms arms = Arms::Free; bool keyed = false; uint8_t frame = 1; uint8_t skin = 0; bool middle = false; uint8_t face = 0; };     // skin: 0 fair, 1 olive, 2 dark; middle: past forty; face: 1 eyes shut, 2 mouth open
 //       // frame: 0 slight, 1 average, 2 broad, 3 heavy
 
 // The colours that belong to a person rather than to a shape. A body built with

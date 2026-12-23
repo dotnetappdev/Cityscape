@@ -7,6 +7,7 @@ You may use them for anything, with no need to credit anyone. We credit them any
 
 - Shapes and targets: <https://github.com/makehumancommunity/makehuman>
 - Skins, hair and clothes: the same core set, from the `makehuman-data` package on npm
+- The same core skins, hair and eyes at full size, from the `ara3d-data` package on npm (also CC0)
 
 Only the team's own core items are used, none from the community collections, which have licences of
 their own. None of MakeHuman's program code, which is under the AGPL, is in this game.

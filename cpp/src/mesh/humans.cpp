@@ -36,9 +36,9 @@ struct Part {
 };
 struct Data {
     std::vector<Vec3> base; std::vector<Target> targets; std::unordered_map<std::string, int> targetOf, boneOf, partOf; std::vector<Bone> bones; std::vector<Part> parts;
-    int layers = 0; std::vector<Color> mean; std::vector<std::vector<uint8_t>> pixels; float hipY = 0;
+    int layers = 0; std::vector<Color> mean; std::vector<std::vector<uint8_t>> pixels; float hipY = 0; int sharpLayers = 0; float head[4] = {}; std::vector<std::vector<uint8_t>> sharp;
 };
-Data g; bool gReady = false; uint32_t gTexture = 0, gTints = 0; bool gTintsStale = true;
+Data g; bool gReady = false; uint32_t gTexture = 0, gTints = 0, gSharp = 0; bool gTintsStale = true;
 std::vector<uint32_t> gPalette(256, 0xFFFFFFFFu); int gUsed = 16;                    // 0 none; 1 to 15 are marks for `paint`
 
 // A body worked out for one person: every point, and where the joints are.
@@ -62,7 +62,7 @@ std::shared_ptr<Figure> figure(const Shape& s) {
     }
     static const char* names[kFaces] = {"nose width", "nose length", "nose hump", "nose point", "nose size", "mouth width", "lips", "cheekbones", "cheeks", "jaw", "chin", "eye size", "eye tilt", "eye spacing", "face shape", "face shape 2", "head width", "forehead", "ears", "neck"};
     for (int i = 0; i < kFaces; ++i) add(std::string(names[i]) + (s.face[i] >= 0 ? " +" : " -"), std::fabs(s.face[i]));
-    add("smile", s.smile); if (s.expecting) add("expecting", 1.0f);
+    add("smile", s.smile); add("blink", s.blink); add("talk", s.talk); if (s.expecting) add("expecting", 1.0f);
     for (const Bone& b : g.bones) { Vec3 j{}; for (uint16_t v : b.joint) j += f->p[v]; f->joint.push_back(j / float(std::max<size_t>(1, b.joint.size()))); }
     float lo = 1e9f, hi = -1e9f; const Part& body = g.parts[0]; for (int i = 0; i < body.n; ++i) { const float y = f->p[body.ref[size_t(i) * 3]].y; lo = std::min(lo, y); hi = std::max(hi, y); }
     f->height = hi - lo; f->floor = lo;
@@ -81,10 +81,11 @@ const Part* legsPart(Legs l) { static const char* n[] = {"male_casualsuit02", "m
 
 uint64_t Shape::key() const {
     uint64_t h = 1469598103934665603ull; const auto mix = [&](float v) { h = (h ^ uint64_t(int64_t(std::lround(v * 50.0f)) + 4096)) * 1099511628211ull; };
-    mix(woman); mix(expecting); mix(baby); mix(child); mix(young); mix(old); mix(weight); mix(muscle); mix(african); mix(asian); mix(smile); for (float v : face) mix(v); return h;
+    mix(woman); mix(expecting); mix(baby); mix(child); mix(young); mix(old); mix(weight); mix(muscle); mix(african); mix(asian); mix(smile); mix(blink); mix(talk); for (float v : face) mix(v); return h;
 }
 
 bool ready() { return gReady; }
+const float* headBox() { return g.head; }
 
 bool load(const std::vector<std::string>& places) {
     std::ifstream in; for (const std::string& p : places) { in.open(p, std::ios::binary); if (in) break; in.clear(); }
@@ -94,7 +95,7 @@ bool load(const std::vector<std::string>& places) {
     const auto u8 = [&] { uint8_t v; raw(&v, 1); return int(v); }; const auto u32 = [&] { uint32_t v; raw(&v, 4); return v; }; const auto f32 = [&] { float v; raw(&v, 4); return v; };
     const auto name = [&] { std::string s(size_t(u8()), 0); raw(s.data(), s.size()); return s; };
     const auto list = [&](auto& v, size_t n) { if (at + n * sizeof(v[0]) > all.size()) { ok = false; return; } v.resize(n); raw(v.data(), n * sizeof(v[0])); };
-    char magic[8]; raw(magic, 8); if (std::memcmp(magic, "PEOPLE01", 8)) return false;
+    char magic[8]; raw(magic, 8); if (std::memcmp(magic, "PEOPLE02", 8)) return false;
     const uint32_t verts = u32(), targets = u32(), bones = u32(), parts = u32(), layers = u32(); if (verts > 60000 || targets > 1000 || bones > 200 || parts > 200 || layers > 250) return false;
     for (uint32_t i = 0; i < verts; ++i) { Vec3 v; v.x = f32(); v.y = f32(); v.z = f32(); g.base.push_back(v); }
     for (uint32_t i = 0; i < targets && ok; ++i) { g.targetOf[name()] = int(i); Target t; const uint32_t n = u32(); t.scale = f32(); list(t.at, n); list(t.by, size_t(n) * 3); for (uint16_t v : t.at) ok &= v < verts; g.targets.push_back(std::move(t)); }
@@ -109,6 +110,7 @@ bool load(const std::vector<std::string>& places) {
     }
     g.layers = int(layers); for (uint32_t i = 0; i < layers; ++i) { name(); Color c; c.r = f32(); c.g = f32(); c.b = f32(); g.mean.push_back(c); }
     const uint32_t bytes = u32(); for (uint32_t i = 0; i < layers && ok; ++i) { std::vector<uint8_t> px; list(px, bytes); g.pixels.push_back(std::move(px)); }
+    g.sharpLayers = int(u32()); const uint32_t big = u32(); for (float& v : g.head) v = f32(); ok &= g.sharpLayers < 200; for (int i = 0; i < g.sharpLayers && ok; ++i) { std::vector<uint8_t> px; list(px, big); g.sharp.push_back(std::move(px)); }
     for (const char* need : {"body", "Low-Poly", "eyebrow001", "eyebrow006", "eyebrow010", "eyelashes02", "skirt", "male_casualsuit01", "male_casualsuit02", "male_casualsuit03", "male_casualsuit04", "male_casualsuit05", "male_casualsuit06", "male_elegantsuit01", "male_worksuit01", "female_casualsuit01", "female_casualsuit02", "female_elegantsuit01", "female_sportsuit01"}) ok &= g.partOf.count(need) > 0;
     for (const char* need : {"hips", "waist", "chest", "neck", "head", "clavicle.L", "arm.L", "forearm.L", "hand.L", "fingers.L", "tips.L", "thumb.L", "thigh.L", "shin.L", "foot.L", "toes.L", "arm.R"}) ok &= g.boneOf.count(need) > 0;
     if (!ok) { g = {}; std::fprintf(stderr, "people: the file of bodies is damaged, so the simple ones will be used\n"); return false; }
@@ -134,17 +136,19 @@ void bind(int unit) {
     if (!gReady) return;
     if (!gTexture) {
         while (gl::GetError() != 0) {}
-        gl::GenTextures(1, &gTexture); gl::ActiveTexture(gl::TEXTURE0 + uint32_t(unit)); gl::BindTexture(gl::TEXTURE_2D_ARRAY, gTexture);
-        std::vector<uint8_t> level; size_t from = 0; int mip = 0;
-        for (int s = 512; s >= 4; s /= 2, ++mip) {
-            const size_t one = size_t(s / 4) * size_t(s / 4) * 8; level.clear(); for (const auto& px : g.pixels) level.insert(level.end(), px.begin() + long(from), px.begin() + long(from + one)); from += one;
-            gl::CompressedTexImage3D(gl::TEXTURE_2D_ARRAY, mip, gl::COMPRESSED_RGBA_S3TC_DXT1, s, s, g.layers, 0, int(level.size()), level.data());
-        }
-        gl::TexParameteri(gl::TEXTURE_2D_ARRAY, gl::TEXTURE_MAX_LEVEL, mip - 1); gl::TexParameteri(gl::TEXTURE_2D_ARRAY, gl::TEXTURE_MIN_FILTER, int(gl::LINEAR_MIPMAP_LINEAR)); gl::TexParameteri(gl::TEXTURE_2D_ARRAY, gl::TEXTURE_MAG_FILTER, int(gl::LINEAR));
+        const auto send = [&](uint32_t& id, uint32_t at, int full, int count, std::vector<std::vector<uint8_t>>& from) {
+            gl::GenTextures(1, &id); gl::ActiveTexture(gl::TEXTURE0 + at); gl::BindTexture(gl::TEXTURE_2D_ARRAY, id); std::vector<uint8_t> level; size_t start = 0; int mip = 0;
+            for (int s = full; s >= 4; s /= 2, ++mip) {
+                const size_t one = size_t(s / 4) * size_t(s / 4) * 8; level.clear(); for (const auto& px : from) level.insert(level.end(), px.begin() + long(start), px.begin() + long(start + one)); start += one;
+                gl::CompressedTexImage3D(gl::TEXTURE_2D_ARRAY, mip, gl::COMPRESSED_RGBA_S3TC_DXT1, s, s, count, 0, int(level.size()), level.data());
+            }
+            gl::TexParameteri(gl::TEXTURE_2D_ARRAY, gl::TEXTURE_MAX_LEVEL, mip - 1); gl::TexParameteri(gl::TEXTURE_2D_ARRAY, gl::TEXTURE_MIN_FILTER, int(gl::LINEAR_MIPMAP_LINEAR)); gl::TexParameteri(gl::TEXTURE_2D_ARRAY, gl::TEXTURE_MAG_FILTER, int(gl::LINEAR)); from.clear();
+        };
+        send(gTexture, uint32_t(unit), 512, g.layers, g.pixels); send(gSharp, uint32_t(unit) + 2, 1024, g.sharpLayers, g.sharp);
         if (const auto e = gl::GetError()) std::fprintf(stderr, "people: this graphics card would not take the textures (%x)\n", e);
-        g.pixels.clear(); gl::GenTextures(1, &gTints);
+        gl::GenTextures(1, &gTints);
     }
-    gl::ActiveTexture(gl::TEXTURE0 + uint32_t(unit)); gl::BindTexture(gl::TEXTURE_2D_ARRAY, gTexture); gl::ActiveTexture(gl::TEXTURE0 + uint32_t(unit) + 1); gl::BindTexture(gl::TEXTURE_2D, gTints);
+    gl::ActiveTexture(gl::TEXTURE0 + uint32_t(unit)); gl::BindTexture(gl::TEXTURE_2D_ARRAY, gTexture); gl::ActiveTexture(gl::TEXTURE0 + uint32_t(unit) + 1); gl::BindTexture(gl::TEXTURE_2D, gTints); gl::ActiveTexture(gl::TEXTURE0 + uint32_t(unit) + 2); gl::BindTexture(gl::TEXTURE_2D_ARRAY, gSharp); gl::ActiveTexture(gl::TEXTURE0 + uint32_t(unit) + 1);
     if (gTintsStale) {
         // The colours in use, and under them the usual colour of each texture.
         std::vector<uint32_t> two = gPalette; for (int i = 0; i < 256; ++i) { const Color c = i < g.layers ? g.mean[size_t(i)] : Color{0.5f, 0.5f, 0.5f}; two.push_back(Color{std::sqrt(c.r), std::sqrt(c.g), std::sqrt(c.b), 1}.packed()); }

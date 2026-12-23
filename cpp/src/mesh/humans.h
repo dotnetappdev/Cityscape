@@ -25,7 +25,7 @@ enum class Cut : uint8_t { Bald, Afro, Bob, Fringe, Braid, Long, Ponytail, Swept
 struct Shape {
     bool woman = false, expecting = false;
     float baby = 0, child = 0, young = 1, old = 0;             // how much of each time of life
-    float weight = 0.5f, muscle = 0.0f, african = 0, asian = 0, smile = 0.25f;
+    float weight = 0.5f, muscle = 0.0f, african = 0, asian = 0, smile = 0.25f, blink = 0, talk = 0;
     float face[kFaces] = {};                                   // -1 to 1
     uint64_t key() const;
 };
@@ -45,7 +45,8 @@ struct Placed { Vec3 head; float headW = 0.045f, headH = 0.065f, headD = 0.055f;
 
 bool load(const std::vector<std::string>& places);             // true if the bodies were found
 bool ready();
-void bind(int unit);                                           // the textures, sent to the card the first time
+void bind(int unit);                                           // the textures, sent to the card the first time; uses three units
+const float* headBox();                                        // the part of a skin the sharper pictures of faces cover
 
 // Which skin photograph is nearest, and an index that stands for a colour.
 int skinLayer(bool woman, float tone, float age);

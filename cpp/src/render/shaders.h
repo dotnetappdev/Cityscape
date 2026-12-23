@@ -157,6 +157,8 @@ uniform vec4  uTint;
 uniform mat4      uLightViewProjection;
 uniform sampler2DArray uPeople;
 uniform sampler2D uDyes;
+uniform sampler2DArray uSharp;       // faces, eyes and hair for close up
+uniform vec4      uHeadBox;     // where on a skin the head is
 in vec2 vTex;
 uniform sampler2D uShadowMap;
 uniform float     uShadowTexel;     // 1 / resolution; 0 disables shadowing
@@ -439,11 +441,15 @@ void main() {
     float metalness = vSurface.y;
     float specular  = vSurface.z;
     int person = int(vSurface.w * 255.0 + 0.5);
-    vec3 worn = vec3(0.0);
+    vec3 worn = vec3(0.0); float thin = 0.0;
     if (person >= 21) {
         // Skin, cloth, hair or an eye, from the photographs, dyed if a dye is given.
         int layer = int(vSurface.x * 255.0 + 0.5), dye = int(vSurface.y * 255.0 + 0.5);
-        vec4 photo = texture(uPeople, vec3(vTex, float(layer)));
+        vec2 dx = dFdx(vTex), dy = dFdy(vTex), at = vTex, wide = vec2(1.0); int sharp = -1;
+        if (person == 21 && all(greaterThan(vTex, uHeadBox.xy)) && all(lessThan(vTex, uHeadBox.zw))) { wide = 1.0 / (uHeadBox.zw - uHeadBox.xy); at = (vTex - uHeadBox.xy) * wide; sharp = layer; }
+        else if (person == 24) sharp = 14; else if (person == 23 && layer >= 34) sharp = layer - 19;
+        dx *= wide; dy *= wide;
+        vec4 photo = sharp >= 0 ? textureGrad(uSharp, vec3(at, float(sharp)), dx, dy) : textureGrad(uPeople, vec3(vTex, float(layer)), dx, dy);
         if (person == 23 && photo.a < 0.5) discard;
         worn = toLinear(photo.rgb);
         vec3 usual = texelFetch(uDyes, ivec2(layer, 1), 0).rgb; usual *= usual;
@@ -452,12 +458,29 @@ void main() {
         if (dye > 0) {
             if (person == 21) worn = clamp(worn * mix(vec3(1.0), wanted / max(usual, vec3(0.02)), 0.85), 0.0, 1.0);
             else if (person == 23) worn = wanted * clamp(0.25 + 0.75 * dot(worn, kLum) / max(dot(usual, kLum), 0.01), 0.35, 2.2);
-            else worn = wanted * clamp(0.15 + 0.85 * dot(worn, kLum) / max(dot(usual, kLum), 0.01), 0.25, 1.55);
+            else worn = wanted * clamp(0.15 + 0.85 * dot(worn, kLum) / max(dot(usual, kLum), 0.01), 0.25, 1.16);
         }
+        if (person == 21) worn = mix(worn, vec3(dot(worn, kLum)) * vec3(1.12, 0.98, 0.90), 0.26) * 0.93;
+        if (person == 24) worn *= 0.72;
         metalness = 0.0;
         roughness = person == 21 ? 0.52 : person == 22 ? 0.93 : person == 23 ? 0.46 : 0.12;
         specular = person == 21 ? 0.20 : person == 22 ? 0.10 : person == 23 ? 0.26 : 0.55;
         if (person == 23 && dot(n, v) < 0.0) n = -n;
+        if (sharp >= 0 && person != 24) {
+            // Pores, wrinkles and strands stand up from the photograph: light
+            // parts are high, dark parts low.
+            float here = dot(photo.rgb, kLum), scale = 1.0 / max(dot(sqrt(usual), kLum), 0.30);
+            float hx = (dot(textureGrad(uSharp, vec3(at + dx, float(sharp)), dx, dy).rgb, kLum) - here) * scale;
+            float hy = (dot(textureGrad(uSharp, vec3(at + dy, float(sharp)), dx, dy).rgb, kLum) - here) * scale;
+            vec3 sx = dFdx(vWorldPos), sy = dFdy(vWorldPos), r1 = cross(sy, n), r2 = cross(n, sx); float det = dot(sx, r1);
+            vec3 slope = sign(det) * (hx * r1 + hy * r2) * (person == 21 ? 0.0007 : 0.0004); float steep = length(slope) / max(abs(det), 1e-12); slope *= min(1.0, 0.45 / max(steep, 1e-4));
+            n = normalize(n * abs(det) - slope * smoothstep(0.012, 0.002, length(dx) + length(dy)));
+            if (person == 21) {
+                roughness = 0.44; specular = 0.26;
+                // Ears are thin enough for the sun to shine through.
+                vec2 ear = min(abs(at - vec2(0.59, 0.29)), abs(at - vec2(0.59, 0.71))); thin = (1.0 - smoothstep(0.06, 0.10, ear.x)) * (1.0 - smoothstep(0.03, 0.06, ear.y));
+            } else { roughness = 0.40; n = normalize(n + vec3(0.0, 0.55, 0.0) + v * 0.25); }
+        }
     }
 
     // Surface colours are authored in gamma and have to be decoded. Light
@@ -542,6 +565,7 @@ void main() {
         // Skin: light bleeds past the edge of the shadow, reddest furthest in.
         float w = dot(n, l);
         scatter = (max(vec3(0.0), (vec3(w) + vec3(0.42, 0.20, 0.12)) / (1.0 + vec3(0.42, 0.20, 0.12))) - vec3(ndl)) * visible;
+        scatter += vec3(1.0, 0.22, 0.10) * thin * max(0.0, -w) * 0.9;
     }
     wrapped *= visible;
 
@@ -576,6 +600,12 @@ void main() {
     vec3 lit = diffuse + direct + reflected;
     if (material == 19) lit += albedo * (ambient * 0.5 + sunCol * visible * 0.12) * pow(1.0 - ndv, 3.0) * 0.8;
     if (material == 18) lit += vec3(0.35, 0.10, 0.06) * albedo * ambient * pow(1.0 - ndv, 2.0);
+    if (person == 24) {
+        // An eye is a wet ball: the sky and the sun shine back off it, and the
+        // lid throws a soft shadow over the top.
+        vec3 back = reflect(-v, n); float sky = smoothstep(-0.15, 0.55, back.y), edge = 0.03 + 0.97 * pow(1.0 - ndv, 5.0);
+        lit = lit * mix(0.62, 1.0, smoothstep(0.55, -0.15, n.y)) + skyCol * sky * (0.10 + edge * 0.6) + sunCol * visible * pow(max(dot(back, l), 0.0), 260.0) * 6.0;
+    }
     vec3 mirrorAdd = vec3(0.0);
 
     if (material == 4) {

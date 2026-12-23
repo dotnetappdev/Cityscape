@@ -586,7 +586,7 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
         const int shade = keyed ? look->skin : tone > 0.55f ? 2 : tone > 0.30f ? 1 : 0; const bool east = shade < 2 && face.chance(shade == 1 ? 0.45f : 0.12f);
         b.african = shade == 2 ? face.range(0.72f, 0.95f) : shade == 1 ? 0.12f : 0.0f; b.asian = shade == 2 ? 0.05f : east ? face.range(0.7f, 0.95f) : shade == 1 ? 0.18f : 0.0f;
         static const float kWeights[] = {0.34f, 0.50f, 0.62f, 0.80f}; b.weight = child ? (keyed ? 0.40f + 0.06f * float(look->frame) : 0.48f) : keyed ? kWeights[look->frame & 3] : clampf(0.5f + (wide - 1.0f) * 1.5f, 0.32f, 0.8f); b.muscle = child ? 0.0f : face.range(0.0f, woman ? 0.25f : 0.65f);
-        for (float& v : b.face) { v = (face.range(-1.0f, 1.0f) + face.range(-1.0f, 1.0f)) * 0.36f * (child ? 0.5f : 1.0f); } b.face[12] += east ? 0.15f : 0.0f; b.smile = face.range(0.05f, pose == kCheer || pose == kSitCheer || pose == kBenchCheer ? 0.9f : 0.42f);
+        for (float& v : b.face) { v = (face.range(-1.0f, 1.0f) + face.range(-1.0f, 1.0f)) * 0.36f * (child ? 0.5f : 1.0f); } b.face[12] += east ? 0.15f : 0.0f; b.smile = face.range(0.05f, pose == kCheer || pose == kSitCheer || pose == kBenchCheer ? 0.9f : 0.42f); if (look) { b.blink = look->face == 1 ? 1.0f : 0.0f; b.talk = look->face == 2 ? 1.0f : 0.0f; }
 
         Outfit w; const auto mark = [&](int which, const Color& c) { return keyed ? uint8_t(which + 1) : tint(c); };
         w.skinLayer = uint8_t(skinLayer(woman, shade == 2 ? 0.7f : shade == 1 ? 0.4f : 0.1f, elder ? 70.0f : b.old > 0.2f ? 50.0f : 25.0f)); w.skin = mark(Dye::Skin, skinTone); w.hair = w.brow = mark(Dye::Hair, hairTone); w.lashes = woman; w.brows = woman ? face.range(0, 2) * 2 : face.range(0, 3);

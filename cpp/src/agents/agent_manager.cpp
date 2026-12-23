@@ -726,7 +726,7 @@ void AgentManager::appendPainted(const Template& tpl, const Mat4& transform, con
 }
 
 const AgentManager::Template& AgentManager::person(int role, int variant, const citizenmesh::Look& look, int pose, int detail) {
-    const uint64_t key = uint64_t(role) | uint64_t(variant) << 4 | uint64_t(look.woman) << 8 | uint64_t(look.stage) << 9 | uint64_t(look.expecting) << 12 | uint64_t(look.arms) << 13 | uint64_t(pose) << 16 | uint64_t(detail) << 24 | uint64_t(look.frame) << 26 | uint64_t(look.skin) << 28 | uint64_t(look.middle) << 30;
+    const uint64_t key = uint64_t(role) | uint64_t(variant) << 4 | uint64_t(look.woman) << 8 | uint64_t(look.stage) << 9 | uint64_t(look.expecting) << 12 | uint64_t(look.arms) << 13 | uint64_t(pose) << 16 | uint64_t(detail) << 24 | uint64_t(look.frame) << 26 | uint64_t(look.skin) << 28 | uint64_t(look.middle) << 30 | uint64_t(look.face) << 31;
     Shape& t = people_[key]; t.used = frame_;
     if (t.tpl.vertices.empty()) {
         MeshBuilder mb;
@@ -751,7 +751,9 @@ void AgentManager::drawWalker(const Agent& agent, bool walking) {
     if (!walking && agent.look.arms == Arms::Free && agent.look.stage >= Stage::Teen) pose = agent.mind.chatting > 0.0f ? (std::fmod(clock_ * 0.4f + agent.laneOffset * 1.3f + agent.speed * 9.0f, 1.0f) < 0.5f ? kTalk : kStand) : agent.templateIndex % 3 == 0 ? kPhone : kStand;
     const Mat4 t = Mat4::translation(agent.position) * Mat4::rotationY(agent.heading * kDeg2Rad);
     const bool near = (agent.position - viewer_).length() < 60.0f && inView(agent.position, 0.6f);
-    drawPerson(agent.templateIndex / kLooks, agent.templateIndex % kLooks, agent.look, agent.dye, pose, t * Mat4::scaling({agent.girth, agent.tall, agent.girth}));
+    // Close to, people blink, and their lips move when they talk.
+    citizenmesh::Look face = agent.look; if ((agent.position - viewer_).length() < 3.2f) { const float own = agent.laneOffset * 3.7f + agent.speed * 5.3f + float(agent.age) * 0.37f, b = clock_ * 0.27f + own; if (b - std::floor(b) < 0.035f) face.face = 1; else if ((pose == kTalk || pose == kPhone) && std::sin(clock_ * 17.0f + own) + 0.8f * std::sin(clock_ * 7.3f + own) > 0.25f) face.face = 2; }
+    drawPerson(agent.templateIndex / kLooks, agent.templateIndex % kLooks, face, agent.dye, pose, t * Mat4::scaling({agent.girth, agent.tall, agent.girth}));
     if (near && agent.pram) { const Mat4 at = t * Mat4::translation({0, 0, 0.19f}); appendPainted(pram_, at, agent.babyDye); appendPainted(baby_, at * Mat4::translation({0, 0.128f, 0.0f}) * Mat4::rotationY(90.0f * kDeg2Rad) * Mat4::scaling({0.86f, 0.86f, 0.86f}), agent.babyDye); }
     else if (near && agent.look.arms == Arms::Carry) appendPainted(baby_, t * Mat4::translation({0.0f, 0.212f, 0.047f}) * Mat4::rotationZ(0.42f) * Mat4::rotationX(0.6f) * Mat4::scaling({0.74f, 0.74f, 0.74f}), agent.babyDye);
     if (agent.bag > 0.0f && !agent.pram) appendTransformed(bagTemplate_, t);
