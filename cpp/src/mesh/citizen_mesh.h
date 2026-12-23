@@ -71,6 +71,9 @@ inline uint32_t paint(uint32_t packed, const Dye& dye) {
 }
 void baby(MeshBuilder& mb, const Dye& dye);                 // wrapped up, lying along X
 Dye marks();                                                // what a keyed body is painted with
+// The right hand of whoever was last built, and a bag of shopping to hang from it.
+Vec3 freeHand();
+void shopping(MeshBuilder& mb);
 // Where a baby lies in the arms of somebody with `Arms::Carry`, for `tall` times the usual height.
 Mat4 cradled(bool woman, float tall);
 void pram(MeshBuilder& mb, const Color& hood);              // handle towards -Z

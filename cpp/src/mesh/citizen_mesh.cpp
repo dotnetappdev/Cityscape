@@ -425,6 +425,13 @@ void pram(MeshBuilder& mb, const Color& hood) {
 }
 
 namespace {
+thread_local Vec3 gHand;
+// A bag hanging straight down from a hand: two loops of handle and a soft body.
+void hang(MeshBuilder& mb, const Vec3& hand, float k, const Color& body, const Color& trim) {
+    const Vec3 at = hand + Vec3{0.006f, -0.040f, 0.004f} * k; const auto P = [&](float y) { return at + Vec3{0, y * k, 0}; };
+    for (float e : {-1.0f, 1.0f}) skin(mb, {{at + Vec3{e * 0.003f, 0.002f, -0.006f} * k, 0.0030f * k, 0.0030f * k, trim}, {at + Vec3{e * 0.012f, -0.050f, -0.040f} * k, 0.0030f * k, 0.0030f * k, trim}}, 5), skin(mb, {{at + Vec3{e * 0.003f, 0.002f, 0.006f} * k, 0.0030f * k, 0.0030f * k, trim}, {at + Vec3{e * 0.012f, -0.050f, 0.040f} * k, 0.0030f * k, 0.0030f * k, trim}}, 5);
+    skin(mb, {{P(-0.202f), 0.002f * k, 0.004f * k, body}, {P(-0.200f), 0.026f * k, 0.070f * k, body}, {P(-0.185f), 0.030f * k, 0.076f * k, body}, {P(-0.120f), 0.029f * k, 0.074f * k, body}, {P(-0.060f), 0.018f * k, 0.070f * k, body}, {P(-0.044f), 0.013f * k, 0.069f * k, trim}, {P(-0.046f), 0.004f * k, 0.060f * k, trim}}, 12);
+}
 // What goes on their head and what they carry, whichever sort of body it is.
 struct Dressed { CitizenRole role; const Kit* kit; Head hd; int sides, pose; int32_t seed; bool old, woman, elder, tight, real; Color top, extra, shoe; float base, trunk; };
 void carry(MeshBuilder& mb, const Dressed& is, Rng& rng) {
@@ -488,6 +495,7 @@ void carry(MeshBuilder& mb, const Dressed& is, Rng& rng) {
             }
             break;
         case CitizenRole::Shopper:
+            if (is.real) break;     // theirs hangs from the hand
             // A shoulder bag on its strap.
             skin(mb, {{{0.118f, Y(0.47f), 0.0f}, 0.012f, 0.03f, shoe}, {{0.12f, Y(0.475f), 0.0f}, 0.019f, 0.046f, shoe}, {{0.12f, Y(0.55f), 0.0f}, 0.016f, 0.042f, shoe}, {{0.119f, Y(0.555f), 0.0f}, 0.003f, 0.01f, shoe}}, 8);
             break;
@@ -496,6 +504,9 @@ void carry(MeshBuilder& mb, const Dressed& is, Rng& rng) {
 }
 
 } // namespace
+
+Vec3 freeHand() { return gHand; }
+void shopping(MeshBuilder& mb) { gSpine = {}; mb.pushSurface(surfaces::Paint); hang(mb, {}, kAdultHeight, palette::hex("E9E4D8"), palette::hex("C8584A")); mb.popSurface(); }
 
 void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail, const Kit* kit, const Look* look) {
     Rng rng(seed);
@@ -653,7 +664,9 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
         } else if (look && look->arms == Arms::Push) for (int k = 0; k < 2; ++k) { const float e = k ? 1.0f : -1.0f; st.reach[k] = {true, {e * 0.080f, kHandle.y / tall + 0.012f, (0.19f + kHandle.z) / tall - 0.035f}, {e * 0.7f, -1.0f, -0.5f}, {-e * 0.15f, -0.25f, 1.0f}, {0.0f, -1.0f, -0.30f}, 1.5f}; }
         mb.pushMatrix(); mb.scale(tall); const Placed at = humans::build(mb, b, w, st, detail, strips);
         Head hd; hd.at = at.head - Vec3{0, at.headH * (capped || peaked ? 0.13f : 0.0f), 0}; hd.w = at.headW * 1.07f; hd.h = at.headH * 1.03f; hd.d = at.headD * 1.07f; gSpine = {};
-        mb.pushSurface(surfaces::Cloth); carry(mb, {role == CitizenRole::Resident && !peaked ? CitizenRole::Child : role, kit, hd, detail > 1 ? 20 : detail > 0 ? 12 : 7, pose, seed, old, woman, elder, true, true, top, extra, shoe, at.hips, child ? 0.95f : 1.0f}, rng); mb.popSurface();
+        mb.pushSurface(surfaces::Cloth); carry(mb, {role == CitizenRole::Resident && !peaked ? CitizenRole::Child : role, kit, hd, detail > 1 ? 20 : detail > 0 ? 12 : 7, pose, seed, old, woman, elder, true, true, top, extra, shoe, at.hips, child ? 0.95f : 1.0f}, rng);
+        if (role == CitizenRole::Shopper && !old && !kit && st.reach[1].on == false && pose != kPhone && pose < kRide) hang(mb, at.hand[1], 1.0f, shoe, shoe);
+        mb.popSurface(); gHand = at.hand[0] * tall;
         if (pose == kPhone && gAge > 2 && !old) { mb.pushSurface(surfaces::Paint); mb.addBox(at.hand[1] + Vec3{-0.012f, 0.045f, 0.012f}, {0.008f, 0.050f, 0.026f}, palette::hex("16181C")); mb.popSurface(); }
         mb.popMatrix(); return;
     }

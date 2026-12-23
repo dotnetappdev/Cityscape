@@ -172,7 +172,7 @@ int main(int argc, char** argv) {
     // Render-test hooks: there is no pointer in a headless run, so the tool
     // and the hover position can be set from the command line.
     std::string forcedTool;
-    int wantQuality = -2, wantSharp = 0; bool showGpus = false; std::vector<std::string> pretendCards; bool plainPeople = false; int simTestDays = 0, lifeTestYears = 0, passAtStart = 0, backgroundMode = -1; float awayFor = 0.0f;
+    int wantQuality = -2, wantSharp = 0, wantSamples = 0; bool showGpus = false; std::vector<std::string> pretendCards; bool plainPeople = false; int simTestDays = 0, lifeTestYears = 0, passAtStart = 0, backgroundMode = -1; float awayFor = 0.0f;
     int warmupDays = 0;
     int inspectX = -1, inspectZ = -1, inspectR = 6;
     int forcedMouseX = -1, forcedMouseY = -1;
@@ -277,6 +277,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--quality") && i + 1 < argc) { const std::string q = argv[++i]; wantQuality = q == "low" ? 0 : q == "medium" ? 1 : q == "high" ? 2 : q == "ultra" ? 3 : -1; }
         else if (!std::strcmp(a, "--sharpness") && i + 1 < argc) wantSharp = std::clamp(std::atoi(argv[++i]), 50, 200);
         else if (!std::strcmp(a, "--gpus")) showGpus = true;
+        else if (!std::strcmp(a, "--samples") && i + 1 < argc) wantSamples = std::clamp(std::atoi(argv[++i]), 1, 8);
         else if (!std::strcmp(a, "--pretend-card") && i + 1 < argc) pretendCards.push_back(argv[++i]);     // to try the list without having the card
         else if (!std::strcmp(a, "--lifetest") && i + 1 < argc) lifeTestYears = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--simtest") && i + 1 < argc) simTestDays = std::atoi(argv[++i]);
@@ -604,7 +605,7 @@ int main(int argc, char** argv) {
     ShadowMap nearShadows; Studio stage; Turf turf; bool stageMade = false; int madeFor = -1;
     // Sets everything up for one level of quality. If the card will not give a thing, do without it.
     const auto setQuality = [&](int level) {
-        if (level == madeFor) return; madeFor = level; gQuality = Quality::of(level); std::string why;
+        if (level == madeFor) return; madeFor = level; gQuality = Quality::of(level); std::string why; if (wantSamples && gQuality.samples > 0) gQuality.samples = wantSamples;
         if (gQuality.samples > 0 && !stageMade) { stageMade = stage.build(why) && turf.build(why); if (!stageMade) { std::fprintf(stderr, "graphics : %s\n", why.c_str()); gQuality = Quality::of(1); } }
         topDown.create(gQuality.overhead); while (!shadows.create(gQuality.shadows) && gQuality.shadows > 1024) gQuality.shadows /= 2;
         if (gQuality.near > 0) { if (!nearShadows.create(gQuality.near)) gQuality.near = 0; } else nearShadows.destroy();
@@ -1438,7 +1439,7 @@ int main(int argc, char** argv) {
 
         // Grass, for a camera low enough to see a blade of it.
         const float above = camera.eye().y - grid->sampleHeight(camera.eye().x, camera.eye().z); const bool grassy = drawnToStage && gQuality.blades > 0 && !elsewhere && (layers & 0x01) && turf.ready() && above < 16.0f;
-        auto drawSkyAndWorld = [&] {
+        auto drawSkyAndWorld = [&](bool turfToo = true) {
             // The sky, behind everything.
             gl::Disable(gl::DEPTH_TEST);
             gl::Disable(gl::BLEND);
@@ -1464,7 +1465,7 @@ int main(int argc, char** argv) {
             if (CityLayers::isMap(layer)) cityLayers.applyMap(groundShader, 1.0f, hud.settings().colourSafe, *grid);
             if (CityLayers::underground(layer)) groundShader.set("uGhost", 0.86f);
             drawSolidWorld();
-            if (grassy) {
+            if (grassy && turfToo) {
                 turf.shader.bind(); applyLighting(turf.shader, lit, camera); applyShadows(turf.shader, shadows, 1.0f * sunny); applySkyOcclusion(turf.shader, topDown); gridLight.apply(turf.shader, now.homes, now.work);
                 const Vec3 eye = camera.eye(), to = camera.focus() - eye; const float reach = clampf(above * 1.6f + 5.0f, 5.0f, 22.0f); const Vec3 flat = Vec3{to.x, 0, to.z}.normalised();
                 turf.draw(eye + flat * reach * 0.82f, reach, gQuality.blades, float(current), sky.wind, camera.viewProjection()); groundShader.bind();
@@ -1472,7 +1473,7 @@ int main(int argc, char** argv) {
         };
         const bool water = !elsewhere && (layers & 0x10) && terrainView.hasWater(), soft = photo.on && photo.blur;
         if ((water || soft) && sceneCopy.begin(w, h, gQuality.mirror)) {
-            drawSkyAndWorld();
+            drawSkyAndWorld(false);                       // nobody looks for single blades in a reflection
             sceneCopy.end(w, h);
         }
         drawSkyAndWorld();

@@ -85,6 +85,7 @@ private:
         std::vector<Vertex>   vertices;
         std::vector<uint32_t> indices;
         std::vector<vehiclemesh::Wheel> wheels;
+        Vec3 hand{};        // the right one, on people
     };
 
     // People are modelled the first time each pose is needed.

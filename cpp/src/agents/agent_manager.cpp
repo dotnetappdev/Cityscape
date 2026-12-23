@@ -60,11 +60,7 @@ void AgentManager::initialise(const WorldGrid& grid, const RoadNetwork& roads, i
     builder.clear(); citizenmesh::pram(builder, citizenmesh::marks().c[citizenmesh::Dye::Extra]); pram_ = {builder.vertices(), builder.indices()};
     builder.clear(); citizenmesh::baby(builder, citizenmesh::marks()); baby_ = {builder.vertices(), builder.indices()};
 
-    builder.clear();
-    builder.pushSurface(surfaces::Paint);
-    builder.addGroundedBox({0.056f, 0.062f, 0.006f}, {0.026f, 0.06f, 0.05f}, palette::hex("E8F0F4"));
-    builder.addBox({0.056f, 0.094f, 0.006f}, {0.027f, 0.018f, 0.051f}, palette::hex("D8574A"));
-    builder.popSurface();
+    builder.clear(); citizenmesh::shopping(builder);
     bagTemplate_ = {builder.vertices(), builder.indices()};
     // Lamps for both faces of a signal, and the two little men.
     const Color lens[] = {palette::hex("FF3B2B"), palette::hex("FFB52E"), palette::hex("3CF08A")};
@@ -759,7 +755,7 @@ const AgentManager::Template& AgentManager::person(int role, int variant, const 
     if (t.tpl.vertices.empty()) {
         MeshBuilder mb;
         citizenmesh::build(mb, CitizenRole(role), 6000 + variant * 97 + role * 13, pose, detail, nullptr, &look);
-        t.tpl = {mb.vertices(), mb.indices()};
+        t.tpl = {mb.vertices(), mb.indices()}; t.tpl.hand = citizenmesh::freeHand();
     }
     return t.tpl;
 }
@@ -807,7 +803,11 @@ void AgentManager::drawWalker(const Agent& agent, bool walking) {
     drawPosed(agent.templateIndex / kLooks, agent.templateIndex % kLooks, face, agent.dye, poses, n, stance * Mat4::scaling({agent.girth, agent.tall, agent.girth}));
     if (near && agent.pram) { const Mat4 at = t * Mat4::translation({0, 0, 0.19f}); appendPainted(pram_, at, agent.babyDye); appendPainted(baby_, at * Mat4::translation({0, 0.128f, 0.0f}) * Mat4::rotationY(90.0f * kDeg2Rad) * Mat4::scaling({0.86f, 0.86f, 0.86f}), agent.babyDye); }
     else if (near && agent.look.arms == Arms::Carry) appendPainted(baby_, t * citizenmesh::cradled(agent.look.woman, agent.tall), agent.babyDye);
-    if (agent.bag > 0.0f && !agent.pram) appendTransformed(bagTemplate_, t);
+    // Shopping hangs from the right hand, wherever the walk has swung it.
+    if (near && agent.bag > 0.0f && !agent.pram && agent.look.arms == Arms::Free) {
+        Vec3 hand{}; float all = 0.0f; for (int k = 0; k < n; ++k) { hand += person(agent.templateIndex / kLooks, agent.templateIndex % kLooks, agent.look, poses[k].first, 1).hand * poses[k].second; all += poses[k].second; }
+        hand = hand * (1.0f / std::max(all, 0.01f)); if (hand.y > 0.01f) appendTransformed(bagTemplate_, stance * Mat4::translation({hand.x * agent.girth, hand.y * agent.tall, hand.z * agent.girth}));
+    }
 }
 
 void AgentManager::draw() const { mesh_.draw(); }
