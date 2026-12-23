@@ -68,6 +68,7 @@ jobs:
           ls "$(dirname "$bin")/trailer"
           $run "$bin" --trailer --trailer-shots 1 --width 320 --height 180 --quality medium --trailer-to "film test.avi" || cat trailer-parts/*.log
           $run "$bin" --town --seed 7 --quality low --scenery 0.2 --width 640 --height 360 --time 12 --record 4 | tail -3
+          find "$HOME" "${APPDATA:-/none}" -name "*film 1.avi" -exec ls -l {} \; 2>/dev/null || true
           ls -l "film test."*
 
       - uses: actions/upload-artifact@v4

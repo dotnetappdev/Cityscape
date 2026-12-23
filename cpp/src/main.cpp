@@ -173,7 +173,7 @@ int main(int argc, char** argv) {
     int   focusX = -1, focusZ = -1;
     std::string showcaseName;
     bool trailer = false, sized = false; int trailerShots = 0; double recordFor = 0.0; std::string trailerTo;
-    bool pace = false; std::vector<double> work; std::vector<std::pair<const char*, double>> laps;
+    bool pretendLive = false, pace = false; std::vector<double> work; std::vector<std::pair<const char*, double>> laps;
     // Render-test hooks: there is no pointer in a headless run, so the tool
     // and the hover position can be set from the command line.
     std::string forcedTool;
@@ -302,7 +302,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--trailer-shots") && i + 1 < argc) trailerShots = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--trailer-to") && i + 1 < argc) trailerTo = argv[++i];
         else if (!std::strcmp(a, "--record") && i + 1 < argc) recordFor = std::atof(argv[++i]);  // as if F10 were pressed, twice
-        else if (!std::strcmp(a, "--pace"))       pace = true;      // how long the game itself takes, leaving out the drawing
+        else if (!std::strcmp(a, "--pace"))       pace = pretendLive = true;      // how long the game itself takes, leaving out the drawing
         else if (!std::strcmp(a, "--fullscreen")) cfg.fullscreen = true;
     }
     {
@@ -1043,6 +1043,7 @@ int main(int argc, char** argv) {
         const auto lap = [&](const char* what) {
             if (!pace) return;
             const auto t = std::chrono::steady_clock::now(); const double ms = std::chrono::duration<double, std::milli>(t - lapped).count(); lapped = t; if (work.size() < 20) return;
+            if (ms > 12.0) std::printf("pace     : %s took %.0f ms on frame %d\n", what, ms, int(work.size()));
             for (auto& l : laps) if (l.first == what) { l.second += ms; return; }
             laps.push_back({what, ms});
         };
@@ -1238,7 +1239,7 @@ int main(int argc, char** argv) {
             for (int i = 0; i < pieces; ++i) {
                 movers.update(*grid, roads, registry, sim.emergencies(), span / float(pieces)); lap("planes and trains");
                 boats.update(*grid, span / float(pieces), std::min(1.0f, weather.state().wind.length() * 0.8f)); lap("boats");
-                agents.setViewer(camera.eye()); agents.setView(camera.viewProjection()); agents.setPlayer(player.at(), player.on() && player.mode() == Player::Mode::Walk);
+                agents.setLive((shotPath.empty() && !filmPictures) || pretendLive); agents.setViewer(camera.eye()); agents.setView(camera.viewProjection()); agents.setPlayer(player.at(), player.on() && player.mode() == Player::Mode::Walk);
                 agents.update(*grid, roads, span / float(pieces)); lap("people and cars");
                 if (city.ages.age >= 3) street.update(roads, agents.traffic().clock(), camera.eye(), span / float(pieces)); lap("street");
             }
@@ -1969,7 +1970,7 @@ int main(int argc, char** argv) {
             hud.notify(fine ? std::string(why) + "Recording saved in the films folder" : "The recording could not be finished. The disk may be full.", current);
             if (fine) squeezing = std::async(std::launch::async, [path = tapePath] { return toMp4(path); });
         };
-        static int recordStep = 0; const bool timed = recordFor > 0.0 && ((recordStep == 0 && current > 1.0) || (recordStep == 1 && platform->now() - tapeFrom > recordFor)); if (timed) ++recordStep;
+        static int recordStep = 0; const bool timed = recordFor > 0.0 && ((recordStep == 0 && current > 1.0) || (recordStep == 1 && tape.seconds() >= recordFor)); if (timed) ++recordStep;
         if ((keys.pressed(Key::F10) || timed) && !filmPictures) {
             if (tape.on()) endTape("");
             else {

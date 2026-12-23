@@ -464,6 +464,7 @@ void AgentManager::follow(const WorldGrid& grid, const RoadNetwork& roads, const
 void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float dt) {
     stranded_ = 0;
     stamps_.begin();
+    modelled_ = 0;
     beamVertices_.clear();
     beamIndices_.clear();
     boxes_.clear(); outdoors_.clear();
@@ -743,9 +744,15 @@ void AgentManager::appendPainted(const Template& tpl, const Mat4& transform, con
 
 const AgentManager::Template& AgentManager::person(int role, int variant, const citizenmesh::Look& look, int pose, int detail) {
     const uint64_t key = uint64_t(role) | uint64_t(variant) << 4 | uint64_t(look.woman) << 8 | uint64_t(look.stage) << 9 | uint64_t(look.expecting) << 12 | uint64_t(look.arms) << 13 | uint64_t(pose) << 16 | uint64_t(detail) << 24 | uint64_t(look.frame) << 26 | uint64_t(look.skin) << 28 | uint64_t(look.middle) << 30 | uint64_t(look.face) << 31;
+    if (live_ && modelled_ >= 4) if (const auto known = people_.find(key); known == people_.end() || known->second.tpl.vertices.empty()) {
+        // Enough new ones for this frame. The same person as last modelled will do for a moment.
+        const uint64_t anyone = key & ~(uint64_t(255) << 16) & ~(uint64_t(1) << 31);
+        for (int d : {detail, 1, 0, 2}) for (int p : {citizenmesh::kStand, pose, 0, 4, 8, 12}) if (const auto near = people_.find((anyone & ~(uint64_t(3) << 24)) | uint64_t(d) << 24 | uint64_t(p) << 16); near != people_.end() && !near->second.tpl.vertices.empty()) { near->second.used = frame_; return near->second.tpl; }
+    }
     Shape& t = people_[key]; t.used = frame_;
     if (t.tpl.vertices.empty()) {
         MeshBuilder mb;
+        ++modelled_;
         citizenmesh::build(mb, CitizenRole(role), 6000 + variant * 97 + role * 13, pose, detail, nullptr, &look);
         t.tpl = {mb.vertices(), mb.indices()}; t.tpl.hand = citizenmesh::freeHand();
     }

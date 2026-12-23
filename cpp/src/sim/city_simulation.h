@@ -108,6 +108,7 @@ private:
 
     double accumulatedDays_ = 0.0;
     float  sinceSlowTick_   = 0.0f;
+    bool cropsStale_ = false;
     bool   toldReady_ = false;
     bool   warnedPower_ = false, warnedWater_ = false, warnedFunds_ = false;
     float  rainfall_ = 0.45f;

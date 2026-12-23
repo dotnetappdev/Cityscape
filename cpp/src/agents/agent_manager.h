@@ -52,6 +52,8 @@ public:
     void setEmergencies(const class Emergencies* e) { emergencies_ = e; }
     struct Person { int32_t home = -1; uint32_t seed = 0; Vec3 at{}; const char* job = ""; bool valid = false, inside = false; const Mind* mind = nullptr; std::string name, work, family, looks; int age = 0, flat = 0; citizenmesh::Look look; float heading = 0; };
     // Where the camera is, so people near it get the detailed models.
+    // In a game being played, only so many new bodies are modelled in one frame.
+    void setLive(bool on) { live_ = on; }
     void setViewer(const Vec3& eye) { viewer_ = eye; }
     void setView(const Mat4& viewProjection) { view_ = viewProjection; culls_ = true; }
     int  personCount() const { return int(agents_.size()); }
@@ -95,6 +97,7 @@ private:
     static constexpr int kLooks = 16;       // cuts of clothes and hair in each role
     struct Shape { Template tpl; uint32_t used = 0; };
     const Template& person(int role, int variant, const citizenmesh::Look& look, int pose, int detail);
+    mutable int modelled_ = 0; bool live_ = false;
     void drawPerson(int role, int variant, const citizenmesh::Look& look, const citizenmesh::Dye& dye, int pose, const Mat4& at);
     void drawPosed(int role, int variant, const citizenmesh::Look& look, const citizenmesh::Dye& dye, const std::pair<int, float>* poses, int count, const Mat4& at);
     void drawWalker(const Agent& agent, bool walking);

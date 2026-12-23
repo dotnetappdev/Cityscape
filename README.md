@@ -10,7 +10,8 @@ public-domain assets, shaped, dressed and posed by the game.
 
 [![Watch the trailer](docs/images/trailer.jpg)](docs/trailer.mp4)
 
-[Watch the trailer](docs/trailer.mp4): 72 seconds, all filmed in the game.
+[Watch the trailer](docs/trailer.mp4): 72 seconds, all filmed in the game. [Film it yourself](#filming)
+on your own graphics card.
 
 ![The city](docs/images/town.jpg)
 
@@ -111,6 +112,7 @@ You may need the usual SDL2 build dependencies (`libx11-dev`, `libxext-dev`,
 | `Q` `E` | Rotate |
 | Mouse wheel | Zoom |
 | Right-drag | Orbit |
+| `F10` | Record what you are doing; again to stop |
 | `F12` | Screenshot (written beside the executable) |
 | `1`–`9`, `0`, `-`, `=` | Open a toolbox: zones, roads, buildings and so on |
 | `B` | Bulldoze |
@@ -257,6 +259,29 @@ It is all ordinary drawing through OpenGL 3.3, not ray tracing. On Windows, aski
 system's own setting for this program (System, Display, Graphics), which tells built-in graphics from a
 separate card. On Linux it uses render offload, and macOS shares out the cards itself.
 
+Everything that moves is worked out on all the processor's cores, and only what the camera can see. Build
+the Release version to play: Debug is many times slower.
+
+## Filming
+
+**While you play:** press `F10` to start recording and `F10` again to stop. It takes thirty pictures a second
+with the sound, and puts the film in a `films` folder beside your saved cities.
+
+**The trailer:** open the `trailer` folder beside the game and double-click `Film the trailer.bat`, or run
+`film-the-trailer.sh` on Mac and Linux. It films all 23 shots at 1920 by 1080, adds the titles and the music,
+and saves `Cityscape trailer.avi` beside the game. It needs about 4 GB of free disk while it works.
+
+| Flag | Meaning |
+| --- | --- |
+| `--trailer` | Film the trailer |
+| `--film-rate 60` | Sixty pictures a second instead of thirty |
+| `--width N` `--height N` | Another size, such as 3840 by 2160 |
+| `--quality ultra` | Instead of whatever suits the card |
+| `--trailer-shots N`, `--trailer-to PATH` | Only the first N shots; where to save it |
+
+Films are `.avi`, with nothing to install. If [ffmpeg](https://ffmpeg.org) is installed you get a much smaller
+`.mp4` as well. The shots are listed in `trailer/shots.txt`, one to a line, so you can change them.
+
 ## Command line
 
 Useful while developing, and for reproducing a particular view.
@@ -298,6 +323,8 @@ Useful while developing, and for reproducing a particular view.
 | `--film PATH`, `--film-seconds N` | Record raw video (`PATH.rgb`) and sound (`PATH.f32`) for ffmpeg |
 | `--film-shot T X Z DIST PITCH YAW HEIGHT` | A camera position at time T. Repeat to move between them |
 | `--film-follow bus`, `--film-ride 0` | Film from a bus, car, bike or person, or from a ride |
+| `--record S` | Record S seconds of play, then exit |
+| `--pace` | Print how long the game takes a frame, part by part |
 | `--fullscreen`, `--no-vsync` | As they sound |
 
 ## How it is laid out
@@ -314,6 +341,7 @@ cpp/src/
   agents/     pathfinding, citizens, traffic
   ui/         text, widgets, HUD, menus
   save/       binary save format
+  film/       recording: the video writer and the trailer
   tools/      showcase scenes, demo town, render tests
 unity/        the earlier Unity/C# version, kept for reference
 ```

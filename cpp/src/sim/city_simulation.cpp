@@ -39,6 +39,7 @@ float CitySimulation::demandFor(ZoneType zone) const {
 
 void CitySimulation::update(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& buildings,
                             CityState& city, float realSeconds, float speed) {
+    if (cropsStale_) { cropsStale_ = false; farms_.refresh(grid); }
     if (speed <= 0.0f) return;
 
     const float days = realSeconds / kSecondsPerDay * speed;
@@ -152,7 +153,7 @@ void CitySimulation::tickDay(WorldGrid& grid, RoadNetwork& roads, BuildingRegist
     // The city eats. A shortfall is felt in happiness rather than starvation,
     // which would be punishing in a builder.
     foodStored_ = std::max(0.0f, foodStored_ - float(city.population) * 0.02f * days);
-    farms_.refresh(grid);
+    cropsStale_ = true;         // drawn afresh next frame, so that one frame does not do everything
 
     updatePopulation(buildings, city, days);
     city.districts.tally(roads, buildings);
