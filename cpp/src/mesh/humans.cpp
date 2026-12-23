@@ -21,6 +21,8 @@ Mat3 about(const Vec3& axis, float a) {
     const Vec3 k = axis.normalised(); const float c = std::cos(a), s = std::sin(a), t = 1 - c;
     return {{t * k.x * k.x + c, t * k.x * k.y + s * k.z, t * k.x * k.z - s * k.y}, {t * k.x * k.y - s * k.z, t * k.y * k.y + c, t * k.y * k.z + s * k.x}, {t * k.x * k.z + s * k.y, t * k.y * k.z - s * k.x, t * k.z * k.z + c}};
 }
+Mat3 across(const Mat3& m) { return {{m.x.x, m.y.x, m.z.x}, {m.x.y, m.y.y, m.z.y}, {m.x.z, m.y.z, m.z.z}}; }
+Mat3 frame(const Vec3& a, const Vec3& b) { const Vec3 x = a.normalised(), y = (b - x * dot(b, x)).normalised(); return {x, y, cross(x, y)}; }
 // The shortest turn that takes one direction to another.
 Mat3 swing(const Vec3& from, const Vec3& to) {
     const Vec3 a = from.normalised(), b = to.normalised(), k = cross(a, b); const float c = clampf(dot(a, b), -1, 1);
@@ -167,9 +169,10 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
     // --- which way every bone points ---
     const size_t hips = id("hips"), waist = id("waist"), chest = id("chest"), neck = id("neck"), head = id("head"); const Vec3 X{1, 0, 0}, YY{0, 1, 0};
     R[hips] = about(YY, -pose.turn * 0.35f); if (pose.sitting) R[hips] = about(X, -0.10f); if (pose.riding) R[hips] = about(X, 0.42f);
+    if (pose.gait) R[hips] = R[hips] * about({0, 0, 1}, pose.list);
     const float bend = pose.stoop + (pose.riding ? 0.62f : pose.sitting ? 0.02f : 0.015f);
-    R[waist] = about(YY, pose.turn * 0.3f) * about(X, bend * 0.55f); R[chest] = about(YY, pose.turn * 0.9f) * about(X, bend); R[neck] = about(YY, pose.turn * 0.35f + pose.headTurn * 0.5f) * about(X, bend * 0.65f); R[head] = about(YY, pose.headTurn) * about(X, bend * 0.22f);
-    Vec3 hipAt[2], kneeAt[2], ankleAt[2]; size_t foot[2];
+    R[waist] = about(YY, pose.turn * 0.3f) * about(X, bend * 0.55f); R[chest] = about(YY, pose.turn * 0.9f) * about(X, bend); R[neck] = about(YY, pose.turn * 0.35f + pose.headTurn * 0.5f) * about(X, bend * 0.65f); R[head] = about(YY, pose.headTurn) * about(X, bend * 0.22f + pose.look);
+    Vec3 hipAt[2], kneeAt[2], ankleAt[2], ballOf[2]; size_t foot[2], toes[2];
     for (int s = 0; s < 2; ++s) {
         const std::string t = sideOf[s]; const float e = s ? 1.0f : -1.0f; const size_t th = id(("thigh" + t).c_str()), sh = id(("shin" + t).c_str()), ft = id(("foot" + t).c_str()), to = id(("toes" + t).c_str()); foot[s] = ft;
         float swingBy = pose.swing[s], kneeBy = pose.knee[s]; const float lt = (J[sh] - J[th]).length(), ls = (J[ft] - J[sh]).length();
@@ -177,14 +180,18 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
             const float a = pose.pedal + float(s) * kPi, y = (-0.350f + std::cos(a) * 0.072f) * f.height, z = (0.10f + std::sin(a) * 0.072f) * f.height, d = clampf(std::sqrt(y * y + z * z), 0.1f, (lt + ls) * 0.998f);
             const float A = std::acos(clampf((lt * lt + d * d - ls * ls) / (2 * lt * d), -1, 1)), K = std::acos(clampf((ls * ls + d * d - lt * lt) / (2 * ls * d), -1, 1)); swingBy = std::atan2(z, -y) + A; kneeBy = A + K;
         }
-        const float c = swingBy - kneeBy, q = clampf(c * 0.72f, -0.75f, 0.28f), wide = pose.sitting ? 0.10f : pose.still ? pose.apart : 0.0f; const Vec3 rt = J[sh] - J[th], rs = J[ft] - J[sh];
+        const float c = swingBy - kneeBy, q = pose.gait ? pose.foot[s] : clampf(c * 0.72f, -0.75f, 0.28f), wide = pose.sitting ? 0.10f : pose.still ? pose.apart : 0.0f; const Vec3 rt = J[sh] - J[th], rs = J[ft] - J[sh];
         R[th] = swing(rt, Vec3{e * (0.03f + wide), -std::cos(swingBy), std::sin(swingBy)}); R[sh] = swing(rs, Vec3{e * (wide * 0.5f - 0.01f), -std::cos(c), std::sin(c)});
-        R[ft] = about(YY, e * (pose.still ? 0.16f : 0.05f)) * about(X, -q); R[to] = R[ft] * about(X, -std::max(0.0f, -q - 0.12f) * 0.75f);
+        R[ft] = about(YY, e * (pose.still ? 0.16f : 0.05f)) * about(X, -q); R[to] = R[ft] * about(X, -std::max(0.0f, pose.gait ? -q : -q - 0.12f) * (pose.gait ? pose.toe[s] : 0.75f)); ballOf[s] = J[to] - J[ft]; toes[s] = to;
         hipAt[s] = R[hips] * (J[th] - J[hips]); kneeAt[s] = hipAt[s] + R[th] * rt; ankleAt[s] = kneeAt[s] + R[sh] * rs;
     }
     // Stand on whichever foot is lowest.
-    float lowest = 1e9f; for (int s = 0; s < 2; ++s) { const float ankle = J[foot[s]].y - f.floor; for (const Vec3& p : {Vec3{0, -ankle, -0.45f * f.height / 17.0f}, Vec3{0, -ankle, 0.95f * f.height / 17.0f}}) lowest = std::min(lowest, (ankleAt[s] + R[foot[s]] * p).y); }
-    const float hipY = pose.sitting || pose.riding ? pose.hips * f.height : -lowest; P[hips] = {pose.sway * f.height, hipY, 0}; out.hips = hipY * unit;
+    // A foot is on its heel, on the ball of it, or on the toes.
+    float lowest = 1e9f; for (int s = 0; s < 2; ++s) {
+        const float ankle = J[foot[s]].y - f.floor, size = f.height / 17.0f; const Vec3 heel = R[foot[s]] * Vec3{0, -ankle, -0.45f * size}, ball = R[foot[s]] * ballOf[s]; const float under = J[toes[s]].y - f.floor;
+        lowest = std::min({lowest, ankleAt[s].y + heel.y, ankleAt[s].y + (R[foot[s]] * (ballOf[s] - Vec3{0, under, 0})).y, ankleAt[s].y + ball.y + (R[toes[s]] * Vec3{0, -under, 0.42f * size}).y});
+    }
+    const float hipY = pose.sitting || pose.riding ? pose.hips * f.height : -lowest + pose.hop * f.height; P[hips] = {pose.sway * f.height, hipY, 0}; out.hips = hipY * unit;
     for (int s = 0; s < 2; ++s) {
         const std::string t = sideOf[s]; const float e = s ? 1.0f : -1.0f;
         const size_t cl = id(("clavicle" + t).c_str()), ar = id(("arm" + t).c_str()), fo = id(("forearm" + t).c_str()), ha = id(("hand" + t).c_str()), fi = id(("fingers" + t).c_str()), ti = id(("tips" + t).c_str()), tb = id(("thumb" + t).c_str());
@@ -194,7 +201,17 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
         const Mat3 carried = R[ar]; R[fo] = swing(carried * rf, want) * carried; R[ha] = R[fo];
         // Fingers curl towards the palm, which faces the thigh.
         const Vec3 hd = (J[fi] - J[ha]).normalised(); Vec3 side = (J[tb] - J[ha]).normalised(); side = (side - hd * dot(side, hd)).normalised(); Vec3 palm = cross(hd, side); if (palm.y > 0) palm = palm * -1.0f; const Vec3 axis = cross(hd, palm);
-        R[fi] = R[ha] * about(axis, 0.24f); R[ti] = R[fi] * about(axis, 0.42f); R[tb] = R[ha] * swing(J[tb] - J[ha], (J[tb] - J[ha]).normalised() + hd * 0.45f + palm * 0.10f);
+        float close = 0.24f;
+        if (const Stance::Reach& r = pose.reach[s]; r.on) {
+            // Shoulder, elbow and wrist make a triangle that ends where the hand has to be.
+            Vec3 from; { std::vector<int> line; for (int q = int(ar); q >= 0; q = g.bones[size_t(q)].parent) line.push_back(q); Vec3 at = P[size_t(line.back())]; for (size_t q = line.size() - 1; q-- > 0;) at = at + R[size_t(line[q + 1])] * (J[size_t(line[q])] - J[size_t(line[q + 1])]); from = at; }
+            const float lu = ru.length(), lf = rf.length(); Vec3 way = r.to * f.height - from; const float d = clampf(way.length(), std::fabs(lu - lf) * 1.05f, (lu + lf) * 0.995f); way = way.normalised();
+            const float a1 = (lu * lu - lf * lf + d * d) / (2 * d), h1 = std::sqrt(std::max(0.0f, lu * lu - a1 * a1)); const Vec3 out1 = (r.elbow - way * dot(r.elbow, way)).normalised(), bent = way * a1 + out1 * h1;
+            R[ar] = swing(ru, bent); R[fo] = swing(R[ar] * rf, way * d - bent) * R[ar]; R[ha] = frame(r.fingers, r.palm) * across(frame(hd, palm)); close = r.close;
+            // The wrist takes only part of the twist; the forearm turns with it.
+            const Vec3 bone = (R[fo] * rf).normalised(), handUp = R[ha] * palm, armUp = R[fo] * palm; const Vec3 p1 = (armUp - bone * dot(armUp, bone)).normalised(), p2 = (handUp - bone * dot(handUp, bone)).normalised(); const float twist = std::atan2(dot(cross(p1, p2), bone), clampf(dot(p1, p2), -1, 1)); R[fo] = about(bone, twist * 0.55f) * R[fo];
+        }
+        R[fi] = R[ha] * about(axis, close); R[ti] = R[fi] * about(axis, close * 1.2f + 0.13f); R[tb] = R[ha] * swing(J[tb] - J[ha], (J[tb] - J[ha]).normalised() + hd * 0.45f + palm * 0.10f);
     }
     for (size_t b = 0; b < B; ++b) if (g.bones[b].parent >= 0) { const size_t q = size_t(g.bones[b].parent); P[b] = P[q] + R[q] * (J[b] - J[q]); }
 

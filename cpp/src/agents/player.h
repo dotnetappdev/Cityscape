@@ -82,7 +82,7 @@ public:
 
 private:
     struct Shell { int w = 0, d = 0; std::vector<uint8_t> wall, tall; std::vector<float> low, high; };
-    struct Ride  { Craft craft = Craft::Car; VehicleKind kind = VehicleKind::Car; int variant = 0; Vec3 at{}; float yaw = 0, pitch = 0, roll = 0, speed = 0, throttle = 0, vy = 0, spin = 0, air = 99; bool airborne = false; int32_t home = -1; };
+    struct Ride  { Craft craft = Craft::Car; VehicleKind kind = VehicleKind::Car; int variant = 0; Vec3 at{}; float yaw = 0, steer = 0, rolled = 0, nose = 0, pitch = 0, roll = 0, speed = 0, throttle = 0, vy = 0, spin = 0, air = 99; bool airborne = false; int32_t home = -1; };
     struct Choice { std::string text; int what; int cost; };
     enum { kDoctor = 1, kWork, kEat, kClothes, kRest, kClass, kLight, kAirliner, kJet, kHeli, kWatch, kOut, kGame = 40 };
 
@@ -137,6 +137,7 @@ private:
     std::unordered_map<int32_t, Shell> shells_; std::unordered_map<int32_t, uint64_t> shellOf_;
     ActorBatch batch_;
     std::unordered_map<int64_t, int> models_;
+    std::unordered_map<int, std::vector<vehiclemesh::Wheel>> wheels_;
     uint32_t seed_ = 1;
     Rng rng_{90210};
     std::vector<Traffic::Sighting> cars_;

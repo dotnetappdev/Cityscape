@@ -394,6 +394,11 @@ void baby(MeshBuilder& mb, const Dye& dye) {
     gSpine = was;
 }
 
+Mat4 cradled(bool woman, float tall) {
+    const float h = kAdultHeight * (woman ? 0.943f : 1.017f) * tall;
+    return Mat4::translation({0.012f * h, 0.722f * h, 0.128f * h}) * Mat4::rotationY(-0.10f) * Mat4::rotationZ(0.24f) * Mat4::rotationX(-0.38f) * Mat4::scaling({0.66f, 0.66f, 0.66f});
+}
+
 void pram(MeshBuilder& mb, const Color& hood) {
     const Color frame = palette::hex("3A3E44"), tyre = palette::hex("1C1D20");
     mb.pushSurface(surfaces::Cloth);
@@ -547,17 +552,25 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
     float swing[2] = {0.05f, -0.03f}, knee[2] = {0.10f, 0.03f}, arm[2] = {-0.03f, 0.06f}, elbow[2] = {0.24f, 0.30f}, inward[2] = {0.05f, 0.05f}, splay[2] = {0.12f, 0.12f};
     float turn = 0.0f, tilt = 0.0f, sway = pose == kStand || pose >= kTalk ? (seed & 1 ? 0.010f : -0.010f) : 0.0f;
     const float zip = elder ? 0.72f : 1.0f;
-    if (pose < kWalkPoses) {
-        const float a = float(pose) / float(kWalkPoses) * kTwoPi;
+    float foot[2] = {}, curl[2] = {}, list = 0.0f, hop = 0.0f, lean = 0.0f; const bool strides = pose < kStand;
+    if (strides) {
+        // How a thigh, a knee and a foot turn through one stride, from the heel
+        // coming down, in degrees every twentieth of the way: measured from
+        // people walking and running.
+        static const float kThigh[2][20] = {{23, 21, 17, 13, 8, 3, -2, -7, -11, -14, -16, -16, -12, -4, 7, 17, 24, 27, 27, 25}, {28, 26, 21, 13, 4, -5, -14, -21, -24, -21, -12, 2, 16, 29, 39, 44, 45, 42, 37, 32}};
+        static const float kKnee[2][20] = {{4, 9, 15, 18, 17, 13, 9, 6, 5, 7, 13, 25, 40, 54, 61, 60, 49, 32, 15, 5}, {17, 28, 38, 41, 36, 28, 21, 20, 28, 48, 72, 92, 103, 102, 90, 72, 50, 31, 17, 12}};
+        static const float kFoot[2][20] = {{20, 8, 0, 0, 0, 0, 0, -1, -4, -11, -23, -42, -60, -66, -55, -36, -16, 0, 11, 18}, {5, 1, 0, 0, -5, -17, -32, -48, -62, -72, -75, -70, -58, -42, -26, -12, -2, 5, 8, 7}};
+        const int run = pose >= kRun; const float phase = float(pose % kWalkPoses) / float(kWalkPoses), ease = run ? 1.0f : zip;
+        const auto read = [](const float* t, float p) { const float u = (p - std::floor(p)) * 20.0f; const int k = int(u) % 20; const float f = u - std::floor(u), a = t[(k + 19) % 20], b = t[k], c = t[(k + 1) % 20], d = t[(k + 2) % 20]; return (b + 0.5f * f * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)))) * kDeg2Rad; };
         for (int s = 0; s < 2; ++s) {
-            const float f = a + float(s) * kPi;
-            swing[s] = 0.46f * zip * std::sin(f) + 0.05f;
-            // The knee folds while the leg comes forward and straightens to land.
-            knee[s]  = 0.09f + 0.95f * zip * std::pow(std::max(0.0f, std::cos(f + 0.35f)), 1.3f);
-            arm[s]   = -0.42f * zip * std::sin(f);
-            elbow[s] = 0.32f + 0.24f * std::max(0.0f, -std::sin(f));
+            const float p = phase + 0.5f * float(s), round = std::cos(p * kTwoPi), at = p - std::floor(p);
+            swing[s] = read(kThigh[run], p) * ease; knee[s] = std::max(0.02f, read(kKnee[run], p) * (run ? 1.0f : 0.5f + 0.5f * ease)); foot[s] = read(kFoot[run], p) * ease; curl[s] = at < (run ? 0.42f : 0.62f) ? 0.95f : 0.25f;
+            // Each arm swings with the other leg.
+            arm[s] = run ? -0.12f - 0.52f * round : 0.04f - 0.33f * ease * round; elbow[s] = run ? 1.55f - 0.22f * round : 0.24f + 0.13f * (1.0f - round); inward[s] = run ? 0.30f : 0.04f;
         }
-        turn = 0.20f * zip * std::sin(a); tilt = 0.0f; sway = -0.008f * std::cos(a);
+        const float round = phase * kTwoPi; turn = -(run ? 0.17f : 0.10f * zip) * std::cos(round); sway = -(run ? 0.004f : 0.013f) * std::sin(round); list = -(run ? 0.05f : 0.07f) * std::sin(round); lean = run ? 0.13f : 0.02f;
+        // Running, there is a moment with both feet off the ground.
+        const float half = std::fmod(phase * 2.0f, 1.0f); if (run && half > 0.76f) hop = 0.028f * std::sin((half - 0.76f) / 0.24f * kPi);
     } else if (pose == kWork) {
         swing[0] = 0.2f; swing[1] = -0.22f; knee[0] = 0.18f; knee[1] = 0.08f;
         arm[0] = 0.75f; arm[1] = 0.55f; elbow[0] = 0.75f; elbow[1] = 0.95f; turn = 0.12f;
@@ -628,8 +641,16 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
         const bool peaked = !capped && !old && !woman && role == CitizenRole::Resident && !child && !elder && face.chance(0.10f); if (capped || peaked) w.brim = 0.22f; if (detail == 0 && (w.top == Top::Striped || w.top == Top::Blouse || w.top == Top::Jacket)) w.top = Top::LongSleeve;
 
         Stance st; for (int k = 0; k < 2; ++k) { st.swing[k] = swing[k]; st.knee[k] = knee[k]; st.arm[k] = arm[k]; st.elbow[k] = elbow[k]; st.inward[k] = inward[k]; st.splay[k] = splay[k]; }
-        st.turn = turn; st.sway = sway * 0.7f; st.still = pose == kStand || pose >= kTalk; st.apart = woman ? 0.015f : 0.05f; st.stoop = elder ? 0.16f : 0.0f; st.headTurn = pose == kTalk || pose == kPhone ? 0.0f : st.still ? face.range(-0.25f, 0.25f) : 0.0f;
+        st.gait = strides; for (int k = 0; k < 2; ++k) { st.foot[k] = foot[k]; st.toe[k] = curl[k]; } st.list = list; st.hop = hop;
+        st.turn = turn; st.sway = strides ? sway : sway * 0.7f; st.still = pose == kStand || pose >= kTalk; st.apart = woman ? 0.015f : 0.05f; st.stoop = (elder ? 0.16f : 0.0f) + lean; st.headTurn = pose == kTalk || pose == kPhone ? 0.0f : st.still ? face.range(-0.25f, 0.25f) : 0.0f;
         st.sitting = pose >= kSit && pose < kTalk; st.riding = pose >= kRide && pose < kSit; st.hips = st.sitting ? 0.075f : 0.545f; if (st.riding) st.pedal = float(pose - kRide) / 8.0f * kTwoPi;
+        if (look && look->arms == Arms::Carry) {
+            // The head in the crook of the left arm, that forearm round the
+            // outside, and the other hand underneath.
+            st.reach[1] = {true, {-0.005f, 0.655f, 0.150f}, {0.75f, -1.0f, -0.25f}, {-0.96f, 0.02f, -0.20f}, {0.10f, 0.45f, -0.88f}, 0.75f};
+            st.reach[0] = {true, {-0.085f, 0.610f, 0.150f}, {-0.70f, -1.0f, -0.35f}, {0.86f, 0.20f, 0.10f}, {-0.10f, 0.86f, -0.50f}, 0.60f};
+            st.stoop -= 0.05f; st.look = 0.16f; st.headTurn = 0.22f;
+        } else if (look && look->arms == Arms::Push) for (int k = 0; k < 2; ++k) { const float e = k ? 1.0f : -1.0f; st.reach[k] = {true, {e * 0.080f, kHandle.y / tall + 0.012f, (0.19f + kHandle.z) / tall - 0.035f}, {e * 0.7f, -1.0f, -0.5f}, {-e * 0.15f, -0.25f, 1.0f}, {0.0f, -1.0f, -0.30f}, 1.5f}; }
         mb.pushMatrix(); mb.scale(tall); const Placed at = humans::build(mb, b, w, st, detail, strips);
         Head hd; hd.at = at.head - Vec3{0, at.headH * (capped || peaked ? 0.13f : 0.0f), 0}; hd.w = at.headW * 1.07f; hd.h = at.headH * 1.03f; hd.d = at.headD * 1.07f; gSpine = {};
         mb.pushSurface(surfaces::Cloth); carry(mb, {role == CitizenRole::Resident && !peaked ? CitizenRole::Child : role, kit, hd, detail > 1 ? 20 : detail > 0 ? 12 : 7, pose, seed, old, woman, elder, true, true, top, extra, shoe, at.hips, child ? 0.95f : 1.0f}, rng); mb.popSurface();
@@ -722,7 +743,7 @@ void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail
     };
     if (lower == Skirt || lower == Dress) {
         // Cloth that hangs, and swings with the stride.
-        const float drop = lower == Dress ? 0.29f : 0.33f, kick = 0.022f * std::fabs(std::sin(float(pose < kWalkPoses ? pose : 0) / float(kWalkPoses) * kTwoPi)), flare = pose < kWalkPoses ? 0.118f + kick * 1.6f : 0.100f;
+        const float drop = lower == Dress ? 0.29f : 0.33f, kick = 0.022f * std::fabs(std::sin(float(strides ? pose % kWalkPoses : 0) / float(kWalkPoses) * kTwoPi)), flare = pose < kWalkPoses ? 0.118f + kick * 1.6f : 0.100f;
         const Vec3 swingBy{0, 0, 0.0f}; std::vector<Ring> cloth{{{0, base + (drop - 0.525f), 0}, 0.098f * wide + 0.004f, flare, mul(legs, 0.93f), flare, 0, 1.1f}, {{0, base + (0.40f - 0.525f), 0}, 0.103f * wide, 0.086f + kick * 0.8f, legs, 0.090f + kick * 0.8f, 0, 0.8f}, {{0, base + (0.46f - 0.525f), 0}, 0.102f * wide, 0.072f + kick * 0.4f, legs, 0.080f + kick * 0.4f, 0, 0.5f}};
         (void)swingBy; const bool under = lower == Skirt && (upper == Tee || upper == Jumper); if (under) cloth.push_back(wear(0.538f, 1.0f, legs));
         for (float y : {0.525f, 0.565f, 0.60f, 0.632f}) if (!under) cloth.push_back(wear(y, y > 0.61f ? 1.0f : 1.04f, legs, 0.3f, y > 0.61f ? 0.0f : 0.003f));

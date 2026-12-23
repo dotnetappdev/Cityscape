@@ -33,7 +33,7 @@ void AgentManager::initialise(const WorldGrid& grid, const RoadNetwork& roads, i
     auto addTemplate = [&](auto buildFn) {
         builder.clear();
         buildFn(builder);
-        templates_.push_back({builder.vertices(), builder.indices()});
+        templates_.push_back({builder.vertices(), builder.indices(), vehiclemesh::turning()});
         // For the distance: corners drawn together onto a grid, and every face
         // that comes to nothing dropped. Six pixels long, nobody can tell.
         const Template& full = templates_.back(); Template lite; std::unordered_map<uint64_t, uint32_t> made;
@@ -165,7 +165,8 @@ void AgentManager::setHomes(const BuildingRegistry& registry, const Families& fa
         a.look.skin = uint8_t(m.genes.tone() > 0.55f ? 2 : m.genes.tone() > 0.30f ? 1 : 0); a.look.middle = m.age > 42;
         a.look.expecting = m.expecting && h.books.due - float(day) < 130.0f; a.dye = dyeOf(h, m); a.pram = false;
         a.templateIndex = int(roleOf(m, s >> 5)) * kLooks + int((s >> 9) % uint32_t(kLooks));
-        a.speed = (a.look.stage == Stage::Elder ? 0.36f : 0.44f) + float(s % 100u) * 0.0015f;
+        a.size = (a.look.stage == Stage::Toddler ? 0.53f : a.look.stage == Stage::Child ? 0.73f : a.look.stage == Stage::Teen ? 0.93f : a.look.stage == Stage::Elder ? 0.96f : 1.0f) * (a.look.woman ? 0.945f : 1.015f);
+        a.speed = (a.look.stage == Stage::Elder ? 0.185f : 0.235f) + float(s % 100u) * 0.0006f;
         a.looks = std::string(Genes::hairName(m.genes.hair())) + (m.age > 62 ? " hair going grey, " : " hair, ") + Genes::eyeName(m.genes.eyes()) + " eyes"; a.looks[0] = char(std::toupper(a.looks[0]));
         // Out with the baby: in somebody's arms at first, then in the pram.
         for (const Member& k : h.members) if (k.age < 2 && m.slot < 2 && (h.members.size() < 3 || h.members[1].slot != 1 || int(h.books.seed & 1u) == m.slot)) { a.look.arms = k.age < 1 && (s & 64u) ? citizenmesh::Arms::Carry : citizenmesh::Arms::Push; a.pram = a.look.arms == citizenmesh::Arms::Push; a.babyDye = dyeOf(h, k); if (a.templateIndex / kLooks != int(CitizenRole::Resident)) a.templateIndex = int(CitizenRole::Resident) * kLooks + a.templateIndex % kLooks; }
@@ -346,15 +347,14 @@ void AgentManager::meetOthers() {
         for (int k : cell) {
             Agent& b = agents_[size_t(k)];
             const Vec3 d = b.position - a.position; const float far = std::hypot(d.x, d.z);
-            if (b.mind.chatting > 0.0f || b.crossing || far > 0.6f || a.mind.need[3] + b.mind.need[3] < 0.75f) continue;
+            if (b.mind.chatting > 0.0f || b.crossing || far > 0.6f || far < (a.pram || b.pram ? 0.34f : 0.17f) || a.mind.need[3] + b.mind.need[3] < 0.75f) continue;
             const float t = rng_.range(3.5f, 9.0f);
             a.mind.chatting = b.mind.chatting = t; a.mind.notAgain = b.mind.notAgain = 5.0f;
             a.mind.friendName = b.name; b.mind.friendName = a.name;
             a.mind.need[3] *= 0.35f; b.mind.need[3] *= 0.35f;
             // An arm's length apart, or the length of a pram.
             const float room = a.pram || b.pram ? 0.40f : 0.21f; const Vec3 way = far > 0.02f ? Vec3{d.x / far, 0, d.z / far} : Vec3{0, 0, 1};
-            if (far < room) { const float y = b.position.y; b.position = a.position + way * room; b.position.y = y; }
-            a.heading = std::atan2(way.x, way.z) * kRad2Deg; b.heading = a.heading + 180.0f; ++chats_;
+            static_cast<void>(room); a.face = b.face = true; a.faceTo = std::atan2(way.x, way.z) * kRad2Deg; b.faceTo = a.faceTo + 180.0f; ++chats_;
             break;
         }
         if (a.mind.chatting <= 0.0f) cell.push_back(int(i));
@@ -409,14 +409,12 @@ bool AgentManager::runErrand(const RoadNetwork& roads, Agent& agent, float dt) {
         return true;
     }
     const Vec3 dir = to / d;
-    agent.position.x += dir.x * std::min(d, agent.speed * agent.room * dt);
-    agent.position.z += dir.z * std::min(d, agent.speed * agent.room * dt);
+    const float went = std::min(d, carryOn(agent, std::atan2(dir.x, dir.z) * kRad2Deg, agent.speed * agent.room, dt));
+    agent.position.x += dir.x * went; agent.position.z += dir.z * went;
     agent.position.y = roads.walkYAt(agent.position.x, agent.position.z);
     // The shop floor is level even where the ground outside it is not.
     if (d < 0.5f && agent.errand == Errand::ToDoor)
         agent.position.y = std::max(agent.position.y, agent.door.y);
-    agent.heading = std::atan2(dir.x, dir.z) * kRad2Deg;
-    agent.bobPhase += dt * agent.speed / citizenmesh::kStride * kTwoPi;
     shows(agent, true);
     return true;
 }
@@ -432,7 +430,7 @@ AgentManager::Agent AgentManager::makePedestrian() {
     CitizenRole role = CitizenRole::Resident;
     for (const auto& [r, share] : kMix) { role = r; if ((roll -= share) <= 0.0f) break; }
     a.templateIndex = int(role) * kLooks + rng_.range(0, kLooks);
-    a.speed      = rng_.range(0.4f, 0.62f);
+    a.speed      = rng_.range(0.23f, 0.29f);
     a.laneOffset = rng_.sign() * kPedestrianLane;
     a.bobPhase   = rng_.range(0.0f, kTwoPi);
     return a;
@@ -478,11 +476,19 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
     if (++frame_ % 240 == 0 && people_.size() > 900) for (auto it = people_.begin(); it != people_.end();) it = frame_ - it->second.used > 200 ? people_.erase(it) : std::next(it);
 
     traffic_.update(roads, dt);
-    traffic_.each(roads, [&](VehicleKind kind, int variant, const Vec3& at, float heading, float pitch, float size, bool leads) {
-        const Mat4 t = Mat4::translation(at) * Mat4::rotationY(heading * kDeg2Rad) * Mat4::rotationX(-pitch * kDeg2Rad) *
-                       Mat4::scaling({size, size, size});
+    traffic_.each(roads, [&](VehicleKind kind, int variant, const Vec3& at, float heading, float pitch, float size, bool leads, const Traffic::Motion& how) {
+        const Mat4 flat = Mat4::translation(at) * Mat4::rotationY(heading * kDeg2Rad) * Mat4::rotationX(-pitch * kDeg2Rad);
+        const Mat4 t = flat * Mat4::rotationX(-how.nose * kDeg2Rad) * Mat4::rotationZ(how.lean * kDeg2Rad) * Mat4::scaling({size, size, size});
         if ((at - viewer_).length() < 95.0f) boxes_.push_back({at, heading, vehiclemesh::length(kind)});
-        if (inView(at, 1.4f)) appendTransformed(((at - viewer_).length() > 30.0f ? lite_ : templates_)[size_t(int(kind) * Traffic::kVariants + variant)], t);
+        if (inView(at, 1.4f)) {
+            const bool near = (at - viewer_).length() < 30.0f; const Template& tpl = (near ? templates_ : lite_)[size_t(int(kind) * Traffic::kVariants + variant)]; const size_t base = vertices_.size();
+            appendTransformed(tpl, t);
+            // The wheels stay on the road, turn as fast as it goes by, and point into the bend.
+            if (near) for (const vehiclemesh::Wheel& w : tpl.wheels) {
+                const Mat4 on = flat * Mat4::scaling({size, size, size}) * Mat4::translation(w.hub) * Mat4::rotationY(w.steers ? how.steer * kDeg2Rad : 0.0f) * Mat4::rotationX(std::fmod(how.rolled / std::max(0.01f, w.radius), kTwoPi)) * Mat4::translation(w.hub * -1.0f);
+                for (uint32_t i = w.from; i < w.to; ++i) { Vertex& v = vertices_[base + i]; const Vertex& was = tpl.vertices[i]; v.position = on.transformPoint(was.position); v.normal = on.transformPoint(was.normal) - on.transformPoint({}); }
+            }
+        }
         if (leads) addBeam(roads, at, heading, vehiclemesh::length(kind));
     });
     // The lamps that are lit on the traffic lights.
@@ -510,12 +516,14 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
                 agent.mind.want = lessons ? Want::Learn : big.mind.want; agent.mind.where = lessons ? "school" : big.mind.where; agent.mind.going = big.mind.going;
                 if (agent.errand == Agent::Errand::Inside) { ++inside_; agent.position = big.position; continue; }
                 const float h = big.heading * kDeg2Rad; Vec3 to = big.position - Vec3{std::sin(h) * 0.135f - std::cos(h) * 0.02f, 0, std::cos(h) * 0.135f + std::sin(h) * 0.02f}; agent.crossing = big.crossing; to.y = roads.walkYAt(to.x, to.z);
-                Vec3 step = to - agent.position; step.y = 0; const float far = step.length(), go = far > 1.5f ? far : std::min(far, dt * (big.speed + far * 3.0f));
+                Vec3 step = to - agent.position; step.y = 0; const float far = step.length(), go = far > 1.5f ? far : std::min(far, dt * (far < 0.03f && big.going < 0.05f ? 0.0f : big.going + std::min(0.45f, far * 1.6f)));
                 if (far > 1e-4f) agent.position += step * (go / far); agent.position.y = std::max(roads.walkYAt(agent.position.x, agent.position.z), grid.sampleHeight(agent.position.x, agent.position.z));
-                agent.heading += shortestTurn(agent.heading, big.heading) * std::min(1.0f, dt * 8.0f); agent.bobPhase += go / (citizenmesh::kStride * 0.68f) * kTwoPi;
-                shows(agent, go > 0.02f * dt * 10.0f); continue;
+                const float pace = far > 1.5f || dt <= 0.0f ? 0.0f : go / dt; agent.going += (pace - agent.going) * std::min(1.0f, dt * 6.0f);
+                const float to2 = agent.going > 0.06f && far > 0.075f ? std::atan2(step.x, step.z) * kRad2Deg : big.heading, held = agent.going; carryOn(agent, to2, held, dt); agent.going = held;
+                shows(agent, agent.going > 0.04f); continue;
             }
-            if (agent.mind.chatting > 0.0f) { agent.mind.chatting -= dt; shows(agent, false); continue; }
+            if (agent.mind.chatting > 0.0f) { agent.mind.chatting -= dt; carryOn(agent, agent.face ? agent.faceTo : agent.heading, 0.0f, dt); shows(agent, false); continue; }
+            agent.face = false;
             if (runErrand(roads, agent, dt)) continue;
         }
         // Give up and look for a new route if there is nowhere to go.
@@ -541,7 +549,12 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
         const Agent::Step& step = agent.way[agent.next];
         const Vec3 flat{agent.position.x, 0.0f, agent.position.z}, toGo{step.at.x - flat.x, 0.0f, step.at.z - flat.z};
         const float distance = toGo.length();
-        const Vec3 forward = distance > 1e-4f ? toGo / distance : Vec3{0, 0, 1};
+        Vec3 forward = distance > 1e-4f ? toGo / distance : Vec3{0, 0, 1};
+        // Round the corner, not up to it and then off at an angle.
+        if (agent.next + 1 < agent.way.size() && agent.way[agent.next + 1].cross < 0 && step.cross < 0 && distance < 0.26f) {
+            const Vec3& after = agent.way[agent.next + 1].at; Vec3 on{after.x - step.at.x, 0.0f, after.z - step.at.z}; const float l = on.length();
+            if (l > 0.05f && dot(on / l, forward) > -0.3f) { const float u = 0.5f * (1.0f - smoothstepf(0.04f, 0.26f, distance)); forward = (forward * (1.0f - u) + on / l * u).normalised(); }
+        }
         bool walking = true;
         if (step.cross >= 0 && !agent.crossing) {
             if (mayCross(roads, agent, step)) { agent.crossing = true; agent.waited = 0.0f; }
@@ -556,13 +569,12 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
         const Coord here{int(std::floor(flat.x)), int(std::floor(flat.z))}, there = agent.path[std::min(size_t(step.tile), agent.path.size() - 1)];
         if (roads.isCrossingShut(there) && !roads.isCrossingShut(here)) walking = false;
         const float pace = walking ? agent.speed * agent.room * (agent.crossing ? 1.25f : 1.0f) * (alarm_ ? 2.4f : wet_ ? 1.35f : 1.0f) : 0.0f;
-        const Vec3 to = flat + forward * std::min(distance, pace * dt);
+        const float went = walking ? carryOn(agent, std::atan2(forward.x, forward.z) * kRad2Deg, pace, dt) : (carryOn(agent, distance > 0.05f ? std::atan2(forward.x, forward.z) * kRad2Deg : agent.heading, 0.0f, dt), 0.0f);
+        const Vec3 to = flat + forward * std::min(distance, went);
         const Coord on{int(std::floor(to.x)), int(std::floor(to.z))}; float ground = roads.walkYAt(to.x, to.z);
         // Bridges aside, nobody is ever under the ground.
         if (!roads.isBridge(on)) ground = std::max(ground, grid.sampleHeight(to.x, to.z));
         agent.position = {to.x, ground, to.z};
-        agent.heading += shortestTurn(agent.heading, std::atan2(forward.x, forward.z) * kRad2Deg) * std::min(1.0f, dt * 10.0f);
-        if (walking) agent.bobPhase += dt * pace / citizenmesh::kStride * kTwoPi;
         shows(agent, walking);
     }
     { std::vector<Vec3> over; for (const auto& [i, walking] : outdoors_) if (agents_[size_t(i)].crossing) over.push_back(agents_[size_t(i)].position); traffic_.setWalkers(std::move(over)); }
@@ -573,6 +585,21 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
     mesh_.upload(vertices_, indices_, true);
     beams_.upload(beamVertices_, beamIndices_, true);
     refreshTimer_ += dt;
+}
+
+float AgentManager::carryOn(Agent& a, float towards, float pace, float dt) const {
+    if (dt <= 0.0f) return 0.0f;
+    const float off = shortestTurn(a.heading, towards), step = std::min(dt, 0.05f);
+    // A turn builds up and dies away.
+    for (float left = std::min(dt, 0.3f); left > 1e-5f; left -= step) { const float t = std::min(step, left), o = shortestTurn(a.heading, towards); a.spin += (o * 55.0f - a.spin * 14.5f) * t; a.spin = clampf(a.spin, -330.0f, 330.0f); a.heading += a.spin * t; }
+    a.heading = std::remainder(a.heading, 360.0f);
+    // Nobody walks off sideways: face the way first, then go.
+    const float want = pace * smoothstepf(-0.35f, 0.75f, std::cos(off * kDeg2Rad)); a.going += clampf(want - a.going, -1.3f * dt, 0.75f * dt);
+    // Turning on the spot takes little steps.
+    const float shuffle = std::max(0.0f, std::fabs(a.spin) * kDeg2Rad * 0.028f - a.going * 0.5f) * (a.going < 0.05f ? 1.0f : 0.0f);
+    a.stir += (smoothstepf(0.01f, 0.13f, a.going + shuffle) - a.stir) * std::min(1.0f, dt * 7.0f);
+    a.bobPhase = std::fmod(a.bobPhase + dt * (a.going + shuffle) / (citizenmesh::kStride * a.size * a.tall) * kTwoPi, kTwoPi * 64.0f);
+    return a.going * dt;
 }
 
 void AgentManager::addBeam(const RoadNetwork& roads, const Vec3& position, float heading, float length) {
@@ -744,18 +771,41 @@ void AgentManager::drawPerson(int role, int variant, const citizenmesh::Look& lo
     appendPainted(person(role, detail ? variant : variant & 3, look, pose, detail), at, dye);
 }
 
+void AgentManager::drawPosed(int role, int variant, const citizenmesh::Look& look, const citizenmesh::Dye& dye, const std::pair<int, float>* poses, int count, const Mat4& at) {
+    const float far = (at.transformPoint({0.0f, 0.0f, 0.0f}) - viewer_).length();
+    if (far > 95.0f || !inView(at.transformPoint({0.0f, 0.15f, 0.0f}), 0.5f)) return;
+    int most = 0; for (int k = 1; k < count; ++k) if (poses[k].second > poses[most].second) most = k;
+    if (far > 14.0f || count == 1) { drawPerson(role, variant, look, dye, poses[most].first, at); return; }
+    const int detail = far < 4.5f ? 2 : 1; Mix mix[4]; int n = 0; float all = 0.0f;
+    for (int k = 0; k < count; ++k) if (poses[k].second > 0.02f) { const Template& t = person(role, variant, look, poses[k].first, detail); mix[n++] = {&t.vertices, &t.indices, poses[k].second}; all += poses[k].second; }
+    for (int k = 0; k < n; ++k) mix[k].share /= all;
+    uint32_t last = 1, turned = 1; const citizenmesh::Dyes dyes = citizenmesh::dyesOf(dye);
+    stampMix(vertices_, indices_, mix, n, at, [&](Vertex& v) {
+        if (v.surface.material >= 21) { if (v.surface.metalness < 16) v.surface.metalness = dyes.of[v.surface.metalness]; return; }
+        if (v.color != last) { last = v.color; turned = citizenmesh::paint(v.color, dye); } v.color = turned;
+    });
+}
+
 void AgentManager::drawWalker(const Agent& agent, bool walking) {
     using namespace citizenmesh;
-    const float turn = agent.bobPhase / kTwoPi;
-    int pose = walking ? int((turn - std::floor(turn)) * float(kWalkPoses)) % kWalkPoses : kStand;
-    if (!walking && agent.look.arms == Arms::Free && agent.look.stage >= Stage::Teen) pose = agent.mind.chatting > 0.0f ? (std::fmod(clock_ * 0.4f + agent.laneOffset * 1.3f + agent.speed * 9.0f, 1.0f) < 0.5f ? kTalk : kStand) : agent.templateIndex % 3 == 0 ? kPhone : kStand;
+    // Into a walk and out of it by degrees, and never from one frame to the next.
+    Agent& me = const_cast<Agent&>(agent); const float beat = std::min(0.1f, std::max(0.0f, clock_ - me.shownAt)); me.shownAt = clock_;
+    const bool talks = !walking && agent.mind.chatting > 0.0f && agent.look.stage >= Stage::Teen; int pose = kStand;
+    if (!walking && agent.look.arms == Arms::Free && agent.look.stage >= Stage::Teen) pose = talks ? (std::fmod(clock_ * 0.22f + agent.laneOffset * 1.3f + agent.speed * 9.0f, 1.0f) < 0.5f ? kTalk : kStand) : agent.templateIndex % 3 == 0 && agent.going < 0.02f ? kPhone : kStand;
+    if (me.pose == 0) me.pose = me.poseWas = kStand; if (pose != me.pose && me.shift >= 1.0f) { me.poseWas = me.pose; me.pose = pose; me.shift = 0.0f; } me.shift = std::min(1.0f, me.shift + beat * 2.2f); if (!walking && agent.going < 0.01f) me.stir = std::max(0.0f, me.stir - beat * 1.5f);
+    pose = me.pose;
     const Mat4 t = Mat4::translation(agent.position) * Mat4::rotationY(agent.heading * kDeg2Rad);
     const bool near = (agent.position - viewer_).length() < 60.0f && inView(agent.position, 0.6f);
     // Close to, people blink, and their lips move when they talk.
     citizenmesh::Look face = agent.look; if ((agent.position - viewer_).length() < 3.2f) { const float own = agent.laneOffset * 3.7f + agent.speed * 5.3f + float(agent.age) * 0.37f, b = clock_ * 0.27f + own; if (b - std::floor(b) < 0.035f) face.face = 1; else if ((pose == kTalk || pose == kPhone) && std::sin(clock_ * 17.0f + own) + 0.8f * std::sin(clock_ * 7.3f + own) > 0.25f) face.face = 2; }
-    drawPerson(agent.templateIndex / kLooks, agent.templateIndex % kLooks, face, agent.dye, pose, t * Mat4::scaling({agent.girth, agent.tall, agent.girth}));
+    const citizenmesh::Step gait = citizenmesh::step(agent.bobPhase / kTwoPi, alarm_ && agent.going > 0.4f); const float w = agent.stir, u = smoothstepf(0.0f, 1.0f, agent.shift); std::pair<int, float> poses[4]; int n = 0;
+    if (w > 0.02f) { poses[n++] = {gait.a, w * (1.0f - gait.mix)}; poses[n++] = {gait.b, w * gait.mix}; }
+    if (w < 0.98f) { if (u < 1.0f && agent.poseWas != agent.pose) poses[n++] = {agent.poseWas, (1.0f - w) * (1.0f - u)}; poses[n++] = {agent.pose, (1.0f - w) * (agent.poseWas == agent.pose ? 1.0f : u)}; }
+    // Nobody stands like a post: weight goes from foot to foot, and they lean into a bend.
+    const float idle = (1.0f - w) * 0.013f, own2 = agent.laneOffset * 5.0f + agent.speed * 90.0f; const Mat4 stance = t * Mat4::rotationZ(idle * std::sin(clock_ * 0.8f + own2) + clampf(agent.spin * agent.going * 0.0011f, -0.09f, 0.09f)) * Mat4::rotationX(idle * 0.6f * std::sin(clock_ * 0.53f + own2));
+    drawPosed(agent.templateIndex / kLooks, agent.templateIndex % kLooks, face, agent.dye, poses, n, stance * Mat4::scaling({agent.girth, agent.tall, agent.girth}));
     if (near && agent.pram) { const Mat4 at = t * Mat4::translation({0, 0, 0.19f}); appendPainted(pram_, at, agent.babyDye); appendPainted(baby_, at * Mat4::translation({0, 0.128f, 0.0f}) * Mat4::rotationY(90.0f * kDeg2Rad) * Mat4::scaling({0.86f, 0.86f, 0.86f}), agent.babyDye); }
-    else if (near && agent.look.arms == Arms::Carry) appendPainted(baby_, t * Mat4::translation({0.0f, 0.212f, 0.047f}) * Mat4::rotationZ(0.42f) * Mat4::rotationX(0.6f) * Mat4::scaling({0.74f, 0.74f, 0.74f}), agent.babyDye);
+    else if (near && agent.look.arms == Arms::Carry) appendPainted(baby_, t * citizenmesh::cradled(agent.look.woman, agent.tall), agent.babyDye);
     if (agent.bag > 0.0f && !agent.pram) appendTransformed(bagTemplate_, t);
 }
 

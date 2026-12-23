@@ -84,6 +84,7 @@ private:
     struct Template {
         std::vector<Vertex>   vertices;
         std::vector<uint32_t> indices;
+        std::vector<vehiclemesh::Wheel> wheels;
     };
 
     // People are modelled the first time each pose is needed.
@@ -93,7 +94,11 @@ private:
     struct Shape { Template tpl; uint32_t used = 0; };
     const Template& person(int role, int variant, const citizenmesh::Look& look, int pose, int detail);
     void drawPerson(int role, int variant, const citizenmesh::Look& look, const citizenmesh::Dye& dye, int pose, const Mat4& at);
+    void drawPosed(int role, int variant, const citizenmesh::Look& look, const citizenmesh::Dye& dye, const std::pair<int, float>* poses, int count, const Mat4& at);
     void drawWalker(const Agent& agent, bool walking);
+    // Turns them towards a heading as a body turns, not a dial, and settles into a
+    // pace. Returns how far they may step.
+    float carryOn(Agent& a, float towards, float pace, float dt) const;
     void appendPainted(const Template& tpl, const Mat4& transform, const citizenmesh::Dye& dye);
     std::unordered_map<uint64_t, Shape> people_;
     uint32_t frame_ = 0; Template pram_, baby_;
@@ -128,7 +133,8 @@ private:
         float  bag = 0.0f;       // seconds left carrying the shopping
         Mind   mind;
         std::string name, title, family, looks; int age = 0, flat = 0, slot = -1;
-        citizenmesh::Look look; citizenmesh::Dye dye, babyDye; bool pram = false; float tall = 1.0f, girth = 1.0f;
+        citizenmesh::Look look; citizenmesh::Dye dye, babyDye; bool pram = false; float tall = 1.0f, girth = 1.0f, size = 1.0f;     // size: height against a grown man's
+        float  shownAt = 0.0f, going = 0.0f, spin = 0.0f, stir = 0.0f, shift = 1.0f; int pose = 0, poseWas = 0; bool face = false; float faceTo = 0.0f;   // how fast, how fast turning, how far into a walk, and changing from one way of standing to another
         float  room = 1.0f, held = 0.0f;   // how freely they can walk, and how long they have been stuck
         int    with = -1;         // a child out with this person
     };

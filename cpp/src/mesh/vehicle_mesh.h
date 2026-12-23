@@ -25,6 +25,11 @@ namespace vehiclemesh {
 // `detail` 0 is for vehicles that are part of a building, parked for good.
 void build(MeshBuilder& mb, VehicleKind kind, int32_t seed, int detail = 1);
 
+// The wheels of the vehicle built last: which corners they are, whether they
+// steer, where the hub is and how big.
+struct Wheel { uint32_t from, to; bool steers; Vec3 hub; float radius; };
+const std::vector<Wheel>& turning();
+
 // Rough length in world units, for spacing agents along a road.
 float length(VehicleKind kind);
 // The modelled length, before the display scale is applied.

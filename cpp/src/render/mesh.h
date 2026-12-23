@@ -84,6 +84,21 @@ inline void stamp(std::vector<Vertex>& into, std::vector<uint32_t>& indices, con
     const size_t first = indices.size(); indices.resize(first + order.size()); uint32_t* q = indices.data() + first; for (uint32_t k : order) *q++ = base + k;
 }
 
+// The same, between several models of one thing in different poses. Where one has
+// something on the end the others lack, such as a phone in the hand, it keeps it.
+struct Mix { const std::vector<Vertex>* model; const std::vector<uint32_t>* order; float share; };
+template <typename Paint>
+inline void stampMix(std::vector<Vertex>& into, std::vector<uint32_t>& indices, const Mix* mix, int count, const Mat4& t, Paint&& paint) {
+    int full = 0, most = 0; for (int k = 1; k < count; ++k) { if (mix[k].model->size() > mix[full].model->size()) full = k; if (mix[k].share > mix[most].share) most = k; }
+    const std::vector<Vertex>& big = *mix[full].model; size_t same = big.size(); for (int k = 0; k < count; ++k) same = std::min(same, mix[k].model->size());
+    if (count == 1 || big.size() - same > 400) { stamp(into, indices, *mix[most].model, *mix[most].order, t, paint); return; }
+    const size_t base = into.size(); stamp(into, indices, big, *mix[full].order, t, paint);
+    for (size_t i = 0; i < same; ++i) {
+        Vec3 p{}, n{}; for (int k = 0; k < count; ++k) { const Vertex& v = (*mix[k].model)[i]; p += v.position * mix[k].share; n += v.normal * mix[k].share; }
+        into[base + i].position = t.transformPoint(p); into[base + i].normal = {t.m[0] * n.x + t.m[4] * n.y + t.m[8] * n.z, t.m[1] * n.x + t.m[5] * n.y + t.m[9] * n.z, t.m[2] * n.x + t.m[6] * n.y + t.m[10] * n.z};
+    }
+}
+
 static_assert(sizeof(Vertex) == 32, "vertex layout must stay tightly packed");
 
 // A mesh living on the GPU. Move-only: it owns GL object names.

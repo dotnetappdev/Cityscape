@@ -104,7 +104,7 @@ void Crowds::update(const WorldGrid& grid, const BuildingRegistry& buildings, co
         }
         const std::string& id = b.def->id;
         const int fine = away < 24.0f ? 1 : 0;
-        const auto stride = [&](float phase, float dist) { const float u = dist / kStride + phase; return int((u - std::floor(u)) * float(kWalkPoses)) % kWalkPoses; };
+        const auto stride = [&](int look, float phase, float dist, const Mat4& at) { const Step s = step(dist / kStride + phase, false); if (fine) { const int a = person(look, s.a, fine), c = person(look, s.b, fine); batch_.place(a, c, s.mix, at); } else batch_.place(person(look, s.a, fine), at); };
         // Passengers out to the parked plane and back, along the green path.
         if (id == "airport_apron" && away < 70.0f && hour > 5.0f && hour < 23.0f) {
             for (int side = 0; side < 2; ++side) {
@@ -118,7 +118,7 @@ void Crowds::update(const WorldGrid& grid, const BuildingRegistry& buildings, co
                     const float leg = z0 - z1; const bool turned = d > leg;
                     const Vec3 at = turned ? Vec3{x + (d - leg), 0.045f + (d - leg) * 0.5f, z1} : Vec3{x + (hash(i, 6) - 0.5f) * 0.12f, 0.045f, z0 - d};
                     const float face = turned ? (boarding ? 90.0f : -90.0f) : boarding ? 180.0f : 0.0f;
-                    batch_.place(person((i * 5 + side) % kCivilians, stride(hash(i, 1), walked), fine), place(b, at, face)); ++count_;
+                    stride((i * 5 + side) % kCivilians, hash(i, 1), walked, place(b, at, face)); ++count_;
                 }
             }
             continue;
@@ -133,7 +133,7 @@ void Crowds::update(const WorldGrid& grid, const BuildingRegistry& buildings, co
                 const float lap = reach * 4.0f + 4.0f, d = std::fmod(clock_ * 0.32f, lap); const bool back = d > lap * 0.5f; const float u = back ? d - lap * 0.5f : d, run = std::min(u, reach * 2.0f); const bool marking = u > reach * 2.0f;
                 const float x = (back ? 1.0f : -1.0f) * (reach - run), turn = marking ? (back ? -90.0f : 90.0f) + clampf((u - reach * 2.0f) / 1.6f, 0.0f, 1.0f) * 180.0f : back ? -90.0f : 90.0f;
                 for (int i = 0; i < ranks; ++i) for (int k = 0; k < files; ++k, ++count_)
-                    batch_.place(person(look + (i + k) % 2, marking && u > reach * 2.0f + 1.6f ? kStand : stride(0.0f, clock_ * 0.32f), fine), place(b, sq + Vec3{x + (float(i) - float(ranks - 1) * 0.5f) * 0.2f, 0, (float(k) - 1.5f) * 0.19f}, turn));
+                    { const Mat4 spot = place(b, sq + Vec3{x + (float(i) - float(ranks - 1) * 0.5f) * 0.2f, 0, (float(k) - 1.5f) * 0.19f}, turn); if (marking && u > reach * 2.0f + 1.6f) batch_.place(person(look + (i + k) % 2, kStand, fine), spot); else stride(look + (i + k) % 2, 0.0f, clock_ * 0.32f, spot); }
             }
             // Sentries at the gate, crews by their machines.
             const float gate = force == Service::Army ? -f.x * 0.1f : force == Service::AirForce ? f.x * 0.12f : f.x * 0.08f;

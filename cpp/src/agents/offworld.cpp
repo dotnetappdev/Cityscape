@@ -183,7 +183,7 @@ void OffWorld::place(const Ages& ages) {
     for (const Sample& s : samples_) if (!s.taken) batch_.place(sample_, Mat4::translation(s.at));
     for (const Vec3& s : steps_) { const float y = height(s.x, s.z); batch_.place(print_, lie({s.x, y, s.z}, s.y)); }
     for (int i = 0; i < std::min(ages.bases, kModules); ++i) { const Vec3 m = plot(i); batch_.place(module_[i % 4], Mat4::translation({m.x, height(m.x, m.z) - 0.06f, m.z}) * Mat4::rotationY((i % 3 - 1) * 0.35f)); }
-    if (phase_ == Phase::Walk && !first_) { const int walk = ((int(stride_ * float(citizenmesh::kWalkPoses)) % citizenmesh::kWalkPoses) + citizenmesh::kWalkPoses) % citizenmesh::kWalkPoses; batch_.place(body_[!stand_ ? 3 : pace_ > 0.15f ? walk : citizenmesh::kStand], Mat4::translation(at_) * Mat4::rotationY(face_ * kDeg2Rad) * Mat4::rotationX(clampf(pace_ * 0.06f, 0, 0.14f))); }
+    if (phase_ == Phase::Walk && !first_) { const citizenmesh::Step q = citizenmesh::step(stride_, false); const bool goes = stand_ && pace_ > 0.05f; batch_.place(body_[!stand_ ? 3 : goes ? q.a : citizenmesh::kStand], body_[!stand_ ? 3 : goes ? q.b : citizenmesh::kStand], goes ? q.mix : 0.0f, Mat4::translation(at_) * Mat4::rotationY(face_ * kDeg2Rad) * Mat4::rotationX(clampf(pace_ * 0.06f, 0, 0.14f))); }
     if (phase_ == Phase::Rover) batch_.place(body_[citizenmesh::kWork], lie(rove_, roverYaw_) * Mat4::translation({0.085f, 0.115f, -0.03f}));
     batch_.upload();
 }

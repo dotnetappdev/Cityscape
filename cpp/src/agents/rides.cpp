@@ -104,8 +104,8 @@ void Rides::update(const BuildingRegistry& buildings, const Funfair& fair, float
             const float dir = i % 2 ? 1.0f : -1.0f, pace = 0.2f + 0.02f * float(i % 4); float d = std::fmod(c * pace * dir + float(i) * 1.37f, round); if (d < 0) d += round;
             size_t j = 0; float len = 0; while (d > (len = (way[(j + 1) % way.size()] - way[j]).length())) { d -= len; j = (j + 1) % way.size(); }
             const Vec3 a = way[j], b2 = way[(j + 1) % way.size()], ahead = (b2 - a) * (dir / len); const Vec3 p = a + (b2 - a) * (d / len) + Vec3{ahead.z, 0, -ahead.x} * (0.09f + 0.09f * float(i % 3));
-            const int look = i % kLooks; const float stride = citizenmesh::kStride * (look == 3 ? 0.7f : 1.0f); const int pose = int(c * pace / stride * float(citizenmesh::kWalkPoses) + float(i * 5)) % citizenmesh::kWalkPoses;
-            put(walk_ + look * citizenmesh::kWalkPoses + pose, Mat4::translation(p) * Mat4::rotationY(std::atan2(ahead.x, ahead.z)));
+            const int look = i % kLooks; const float stride = citizenmesh::kStride * (look == 3 ? 0.7f : 1.0f); const citizenmesh::Step q = citizenmesh::step(c * pace / stride + float(i) * 0.31f, false);
+            batch_.place(walk_ + look * citizenmesh::kWalkPoses + q.a, walk_ + look * citizenmesh::kWalkPoses + q.b, q.mix, k.frame * Mat4::translation(p) * Mat4::rotationY(std::atan2(ahead.x, ahead.z)));
         }
     }
     batch_.upload();

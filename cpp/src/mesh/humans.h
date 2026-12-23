@@ -38,7 +38,11 @@ struct Outfit {
 };
 struct Stance {
     float swing[2] = {}, knee[2] = {}, arm[2] = {}, elbow[2] = {}, inward[2] = {}, splay[2] = {};
-    float turn = 0, stoop = 0, sway = 0, apart = 0, headTurn = 0; bool sitting = false, riding = false, still = false; float hips = 0, pedal = 0;      // hips: fixed height, if sitting or riding
+    float turn = 0, stoop = 0, sway = 0, apart = 0, headTurn = 0; bool sitting = false, riding = false, still = false; float hips = 0, pedal = 0;
+    bool gait = false; float foot[2] = {}, toe[2] = {}, list = 0, hop = 0, look = 0;    // in a stride: each foot's own angle; look: head down
+    // A hand that is on something: where, which way the elbow goes, the way the
+    // fingers point, the way the palm faces, and how far they close. Out of 1.
+    struct Reach { bool on = false; Vec3 to, elbow, fingers, palm; float close = 0.5f; } reach[2];      // hips: fixed height, if sitting or riding
 };
 // Where things ended up, for putting on hats and bags. Heights are out of 1.
 struct Placed { Vec3 head; float headW = 0.045f, headH = 0.065f, headD = 0.055f; float hips = 0.5f; bool ok = false; Vec3 hand[2]; };

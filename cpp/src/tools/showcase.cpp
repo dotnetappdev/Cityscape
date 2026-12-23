@@ -170,6 +170,18 @@ bool build(const std::string& name, MeshBuilder& mb, float& widthOut, float& dep
         widthOut = 2.3f; depthOut = 1.0f;
         return true;
     }
+    if (name == "moving") {
+        // Holding a baby from four sides, pushing a pram, then a stride and a run frame by frame.
+        for (int i = 0; i < 6; ++i) {
+            citizenmesh::Look l; l.woman = i % 2 == 1; l.arms = i < 4 ? citizenmesh::Arms::Carry : citizenmesh::Arms::Push; mb.pushMatrix(); mb.translate({0.15f + float(i) * 0.26f, 0, 0.75f}); mb.rotateY(i == 0 ? 0.0f : i == 1 ? 40.0f : i == 2 ? -50.0f : i == 3 ? 20.0f : i == 4 ? 75.0f : -60.0f);
+            citizenmesh::build(mb, CitizenRole::Resident, 700 + i * 37, i < 3 ? citizenmesh::kStand : 3 + i, 2, nullptr, &l); const citizenmesh::Dye d = citizenmesh::dress(5 + i, citizenmesh::skinColour(0.1f + 0.2f * float(i)), palette::hex("4A3526"), palette::hex("4A3526"), l.woman, citizenmesh::Stage::Toddler);
+            if (i < 4) { MeshBuilder b; citizenmesh::baby(b, d); std::vector<Vertex> v = b.vertices(); const Mat4 at = citizenmesh::cradled(l.woman, 1.0f); for (Vertex& p : v) { const Vec3 n = p.normal; p.position = at.transformPoint(p.position); p.normal = (at.transformPoint(n) - at.transformPoint({})).normalised(); } mb.addModel(v, b.indices()); }
+            else { mb.translate({0, 0, 0.19f}); citizenmesh::pram(mb, palette::hex("35566B")); mb.translate({0, 0.128f, 0}); mb.rotateY(90.0f); mb.scale(0.86f); citizenmesh::baby(mb, d); }
+            mb.popMatrix();
+        }
+        for (int i = 0; i < 16; ++i) { mb.pushMatrix(); mb.translate({float(i % 8) * 0.20f + 0.1f, 0, i < 8 ? 0.30f : -0.15f}); mb.rotateY(90.0f); citizenmesh::build(mb, CitizenRole::Resident, 700, (i < 8 ? 0 : citizenmesh::kRun) + (i % 8) * 2, 2); mb.popMatrix(); }
+        widthOut = 1.7f; depthOut = 1.0f; return true;
+    }
     if (name == "doing") {
         // Uniforms, kits, sitting and riding in front; the plainer shapes used far away behind.
         static const citizenmesh::Kit home{palette::hex("C02B33"), palette::hex("F0F0F0"), palette::hex("C02B33"), true};

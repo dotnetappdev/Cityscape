@@ -44,8 +44,10 @@ public:
     void follow(const WorldGrid& grid, const RoadNetwork& roads, const TrafficPlan& plan);
     void update(const RoadNetwork& roads, float dt);
 
+    // How the body and wheels sit just now: degrees of steer, distance rolled, lean outwards and nose up.
+    struct Motion { float steer = 0, rolled = 0, lean = 0, nose = 0; };
     // Everything to draw: which model, where, which way.
-    using Emit = std::function<void(VehicleKind, int variant, const Vec3& at, float heading, float pitch, float size, bool leads)>;
+    using Emit = std::function<void(VehicleKind, int variant, const Vec3& at, float heading, float pitch, float size, bool leads, const Motion& how)>;
     void each(const RoadNetwork& roads, const Emit& emit) const;
     // Lit lamps on the signals: position, facing in degrees, and which lamp (0 red, 1 amber, 2 green).
     void eachLamp(const RoadNetwork& roads, const std::function<void(const Vec3&, float, int)>& emit) const;
@@ -67,6 +69,8 @@ public:
     int   overlapping() const;
 
     // The point on the lane `s` tiles from the middle of a route's first tile.
+    // `lanePoint` is the bare line; `ride` is the smooth one that is driven.
+    static Vec3 ride(const RoadNetwork& roads, const std::vector<Coord>& path, float s);
     static Vec3 lanePoint(const RoadNetwork& roads, const std::vector<Coord>& path, float s, float lane = 0.17f);
 
     enum class Light { Red, RedAmber, Green, Amber };
@@ -90,7 +94,7 @@ private:
         bool  leaving = false, rerouted = false;
         std::vector<Coord> path;
         Vec3  at{};               // middle of the front vehicle
-        float heading = 0.0f;
+        float heading = 0.0f, steer = 0.0f, rolled = 0.0f, lean = 0.0f, nose = 0.0f, push = 0.0f;
         float retry = 0.0f;
         uint32_t id = 0;
         int   line = -1; size_t leg = 0;    // on one of the player's bus lines, heading for stop `leg`

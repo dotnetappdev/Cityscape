@@ -8,6 +8,7 @@
 // ---------------------------------------------------------------------------
 #pragma once
 
+#include <cmath>
 #include "render/mesh.h"
 
 #include <algorithm>
@@ -26,15 +27,19 @@ inline constexpr float kAdultHeight = 0.34f;
 inline constexpr float kChildHeight = 0.24f;
 
 // Poses 0 to kWalkPoses-1 are one full stride, left foot then right.
-inline constexpr int kWalkPoses = 12;
-inline constexpr int kStand = kWalkPoses, kWork = kWalkPoses + 1, kCheer = kWalkPoses + 2, kPoses = kWalkPoses + 3;
+inline constexpr int kWalkPoses = 16, kRun = kWalkPoses;       // and the next sixteen are a run
+inline constexpr int kStand = kWalkPoses * 2, kWork = kStand + 1, kCheer = kStand + 2, kPoses = kStand + 3;
 // On a bicycle (eight positions of the pedals), and sitting down with the hips
 // just above y=0. These are not part of kPoses.
 inline constexpr int kRide = 100, kSit = 120, kSitCheer = 121, kBench = 122, kBenchCheer = 123;      // a bench is low, with the row below to put your feet on
 // Two more ways of standing about: talking with the hands, and on the phone.
 inline constexpr int kTalk = 130, kPhone = 131;
 // Ground an adult covers in one full stride.
-inline constexpr float kStride = 0.30f;
+inline constexpr Vec3 kHandle{0.0f, 0.186f, -0.118f};       // of a pram
+inline constexpr float kStride = 0.222f, kRunStride = 0.47f;     // ground covered in one full stride, so that feet stay where they are put
+// Two neighbouring poses and how far it is from one to the next.
+struct Step { int a, b; float mix; };
+inline Step step(float strides, bool run) { const float u = (strides - std::floor(strides)) * float(kWalkPoses); const int i = int(u) % kWalkPoses; return {(run ? kRun : 0) + i, (run ? kRun : 0) + (i + 1) % kWalkPoses, u - std::floor(u)}; }
 
 // What people wear follows the age the city is in: skins, tunics, or what the
 // future has in store. Meshes already built do not change.
@@ -66,6 +71,8 @@ inline uint32_t paint(uint32_t packed, const Dye& dye) {
 }
 void baby(MeshBuilder& mb, const Dye& dye);                 // wrapped up, lying along X
 Dye marks();                                                // what a keyed body is painted with
+// Where a baby lies in the arms of somebody with `Arms::Carry`, for `tall` times the usual height.
+Mat4 cradled(bool woman, float tall);
 void pram(MeshBuilder& mb, const Color& hood);              // handle towards -Z
 
 // Team colours, worn over whatever they would have had on.

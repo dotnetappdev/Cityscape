@@ -62,6 +62,13 @@ void shellEnd(MeshBuilder& mb, const Section& s, float square, float facing, con
 }
 void bead(MeshBuilder& mb, const Vec3& at, const Vec3& r, const Color& c) { mb.addFacetedSphere(at, r, gDetail ? 5 : 3, gDetail ? 10 : 6, c); }
 
+// Which corners belong to a wheel, so that it can turn.
+std::vector<vehiclemesh::Wheel> gWheels;
+void turns(const MeshBuilder& mb, size_t from, bool front) {
+    Vec3 lo{1e9f, 1e9f, 1e9f}, hi = lo * -1.0f; const auto& v = mb.vertices(); for (size_t i = from; i < v.size(); ++i) { const Vec3& p = v[i].position; lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)}; hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)}; }
+    gWheels.push_back({uint32_t(from), uint32_t(v.size()), front, (lo + hi) * 0.5f, (hi.y - lo.y) * 0.5f});
+}
+
 // Four wheels at the corners: tyre, rim, spokes and a dark arch behind each.
 void wheels(MeshBuilder& mb, float halfWidth, float frontZ, float rearZ, float radius) {
     const int sides = gDetail ? 18 : 9;
@@ -71,13 +78,14 @@ void wheels(MeshBuilder& mb, float halfWidth, float frontZ, float rearZ, float r
         mb.translate({e * halfWidth, radius, z});
         mb.rotateZ(-e * 90.0f);                      // +y now points out of the car
         mb.addCylinder({0.0f, -0.05f, 0.0f}, radius * 1.17f, radius * 1.17f, 0.062f, sides, palette::hex("101114"), true, false);
+        const size_t from = mb.vertices().size();
         mb.addCylinder({0.0f, -0.03f, 0.0f}, radius, radius, 0.05f, sides, kTyre, false);
         mb.addCylinder({0.0f, 0.02f, 0.0f}, radius, radius * 0.86f, 0.012f, sides, kTyre, true);
         mb.pushSurface(surfaces::Metal);
         mb.addCylinder({0.0f, 0.028f, 0.0f}, radius * 0.64f, radius * 0.6f, 0.007f, sides, kHub, true, false, palette::hex("4A4D52"));
         if (gDetail) for (int k = 0; k < 5; ++k) { mb.pushMatrix(); mb.rotateY(float(k) * 72.0f); mb.addBox({radius * 0.3f, 0.036f, 0.0f}, {radius * 0.56f, 0.007f, radius * 0.17f}, palette::hex("C6C9CE")); mb.popMatrix(); }
         mb.popSurface();
-        mb.popMatrix();
+        mb.popMatrix(); turns(mb, from, z == frontZ && frontZ > 0.0f);
     }
 }
 
@@ -536,9 +544,9 @@ constexpr float kVehicleScale = 0.68f;
 
 namespace {
 void wheelAt(MeshBuilder& mb, float x, float z, float r, const Color& rim) {
-    mb.pushMatrix(); mb.translate({x, r, z}); mb.rotateZ(90.0f);
+    const size_t from = mb.vertices().size(); mb.pushMatrix(); mb.translate({x, r, z}); mb.rotateZ(90.0f);
     mb.addCylinder({0, -0.015f, 0}, r, r, 0.03f, 16, rim, true, true, palette::shade(rim, -0.12f)); mb.addCylinder({0, -0.03f, 0}, r * 0.24f, r * 0.24f, 0.06f, 8, palette::hex("3A2A1C"), true, true);
-    mb.popMatrix();
+    mb.popMatrix(); turns(mb, from, false);
 }
 void horse(MeshBuilder& mb, const Vec3& at, const Color& coat) {
     mb.pushMatrix(); mb.translate(at); const Color dark = palette::hex("2A1D14");
@@ -573,7 +581,7 @@ void hoverCar(MeshBuilder& mb, Rng& rng) {
 } // namespace
 
 void build(MeshBuilder& mb, VehicleKind kind, int32_t seed, int detail) {
-    gDetail = detail;
+    gDetail = detail; gWheels.clear();
     Rng rng(seed);
     // Vehicles are modelled at something close to a tile long because that is
     // the easy scale to draw them at, but a car that nearly fills its lane
@@ -615,6 +623,8 @@ void build(MeshBuilder& mb, VehicleKind kind, int32_t seed, int detail) {
     mb.popSurface();
     mb.popMatrix();
 }
+
+const std::vector<Wheel>& turning() { return gWheels; }
 
 float length(VehicleKind kind) {
     // Scaled with the mesh, because this is what spacing and queueing use.

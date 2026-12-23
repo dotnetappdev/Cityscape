@@ -60,7 +60,7 @@ void MatchDay::run(Live& g, float dt) {
         const float went = flatLength(step);
         if (went > 0.002f * dt * 60.0f * 0.5f && p.speed > 0.12f) { const float to = std::atan2(step.x, step.z) * kRad2Deg, off = std::fmod(to - p.heading + 540.0f, 360.0f) - 180.0f; p.heading += off * std::min(1.0f, dt * 9.0f); }
         else { p.speed = std::min(p.speed, 0.3f); const Vec3 look = g.ball - p.at; const float off = std::fmod(std::atan2(look.x, look.z) * kRad2Deg - p.heading + 540.0f + 720.0f, 360.0f) - 180.0f; p.heading += off * std::min(1.0f, dt * 4.0f); }
-        p.phase += went / (citizenmesh::kStride * (g.sport == Sport::Hockey ? 2.6f : 1.35f));
+        p.phase += went / (g.sport == Sport::Hockey ? 0.85f : p.speed > 0.42f ? citizenmesh::kRunStride : citizenmesh::kStride * (1.0f + p.speed));
     }
 }
 
@@ -207,9 +207,10 @@ void MatchDay::update(const BuildingRegistry& buildings, const Matches& matches,
             const int s = int(g->sport); const bool ice = g->sport == Sport::Hockey; const int detail = far < 24.0f ? 1 : 0;
             for (const Player& p : g->players) {
                 const bool joy = g->party > 0 && p.team == g->partySide && g->sport != Sport::Baseball && p.speed < 0.45f;
-                const int pose = joy ? citizenmesh::kCheer : p.speed > 0.1f ? ((int(p.phase * float(citizenmesh::kWalkPoses)) % citizenmesh::kWalkPoses) + citizenmesh::kWalkPoses) % citizenmesh::kWalkPoses : (g->sport == Sport::Baseball && (p.slot == 0) ? citizenmesh::kWork : citizenmesh::kStand);
-                const Mat4 t = frame * Mat4::translation(p.at + Vec3{0, 0.036f + (joy ? 0.03f * std::fabs(std::sin(g->clock * 8.0f + float(p.slot))) : 0.0f), 0}) * Mat4::rotationY(p.heading * kDeg2Rad) * Mat4::rotationX(ice ? 0.16f : clampf(p.speed * 0.1f, 0.0f, 0.14f));
-                batch_.place(person(s, p.team, p.slot % kLooks, pose, detail), t);
+                const int pose = joy ? citizenmesh::kCheer : p.speed > 0.1f ? 0 : (g->sport == Sport::Baseball && (p.slot == 0) ? citizenmesh::kWork : citizenmesh::kStand);
+                const Mat4 t = frame * Mat4::translation(p.at + Vec3{0, 0.036f + (joy ? 0.03f * std::fabs(std::sin(g->clock * 8.0f + float(p.slot))) : 0.0f), 0}) * Mat4::rotationY(p.heading * kDeg2Rad) * Mat4::rotationX(ice ? 0.16f : 0.0f);
+                if (pose == 0) { const citizenmesh::Step q = citizenmesh::step(p.phase, !ice && p.speed > 0.42f); const int from = person(s, p.team, p.slot % kLooks, q.a, detail), to = person(s, p.team, p.slot % kLooks, q.b, detail); batch_.place(from, to, q.mix, t); }
+                else batch_.place(person(s, p.team, p.slot % kLooks, pose, detail), t);
                 if (ice && stick_ >= 0) batch_.place(stick_, t); if (g->sport == Sport::Baseball && p.team == 1 && p.slot == 0 && g->phase < 2) batch_.place(bat_, t);
             }
             batch_.place(ball_[s], frame * Mat4::translation(g->ball + Vec3{0, 0.036f, 0}) * Mat4::rotationX(g->clock * (ice ? 0.0f : 9.0f)));
@@ -218,7 +219,7 @@ void MatchDay::update(const BuildingRegistry& buildings, const Matches& matches,
         } else if (b.def->id == "ice_rink" && hour > 9.0f && hour < 17.0f && far < 70.0f) {
             // Nobody playing: anyone can have a go on the ice.
             const float L = (float(b.def->sizeX) - 0.14f) * 0.62f, W = L * 0.46f;
-            for (int i = 0; i < 16; ++i) { const float pace = 0.55f + 0.11f * float(i % 5), r = 0.62f + 0.06f * float(i % 6), a = clock_ * pace / (L * 0.38f) + float(i) * 2.4f; const Vec3 p{std::cos(a) * L * 0.42f * r / 0.8f, 0.036f, std::sin(a) * W * 0.40f * r / 0.8f}; const float h = std::atan2(-std::sin(a) * L * 0.42f, std::cos(a) * W * 0.40f); batch_.place(skater_[i % 4][int(clock_ * pace * 3.0f + float(i) * 5) % citizenmesh::kWalkPoses], frame * Mat4::translation(p) * Mat4::rotationY(h) * Mat4::rotationX(0.08f)); }
+            for (int i = 0; i < 16; ++i) { const float pace = 0.55f + 0.11f * float(i % 5), r = 0.62f + 0.06f * float(i % 6), a = clock_ * pace / (L * 0.38f) + float(i) * 2.4f; const Vec3 p{std::cos(a) * L * 0.42f * r / 0.8f, 0.036f, std::sin(a) * W * 0.40f * r / 0.8f}; const float h = std::atan2(-std::sin(a) * L * 0.42f, std::cos(a) * W * 0.40f); batch_.place(skater_[i % 4][citizenmesh::step(clock_ * pace * 0.9f + float(i) * 0.31f, false).a], skater_[i % 4][citizenmesh::step(clock_ * pace * 0.9f + float(i) * 0.31f, false).b], citizenmesh::step(clock_ * pace * 0.9f + float(i) * 0.31f, false).mix, frame * Mat4::translation(p) * Mat4::rotationY(h) * Mat4::rotationX(0.08f)); }
         }
         // The crowd.
         if (far > 95.0f) continue;

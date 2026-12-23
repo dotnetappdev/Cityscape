@@ -219,7 +219,7 @@ void Player::walk(World& w, const Controls& c, float dt) {
     if (blocked(w, at_, at_.y, 0.0f)) at_ += step;                   // somehow inside: let them out
     else if (may(at_ + step)) at_ += step; else if (may(at_ + Vec3{step.x, 0, 0})) at_.x += step.x; else if (may(at_ + Vec3{0, 0, step.z})) at_.z += step.z; else pace_ *= 0.4f;
     if (const Vec3 room = w.agents.makeRoom(at_, 0.06f); may(room)) at_ = room;             // round people, not through them
-    stride_ += flat(at_ - was) / (citizenmesh::kStride * (run ? 1.5f : 1.0f));
+    stride_ += flat(at_ - was) / (pace_ > 0.75f ? citizenmesh::kRunStride * (0.8f + pace_ * 0.2f) : citizenmesh::kStride * (0.8f + pace_ * 0.5f));
     static_cast<void>(c.up);
     if (swimming_) { at_.y = glide(at_.y, level - 0.17f, 6, dt); vy_ = 0; standing_ = true; me.energy = std::max(0.0f, me.energy - (n > 0.1f ? 0.6f : 0) * dt); }
     else {
@@ -265,8 +265,11 @@ void Player::motor(World& w, const Controls& c, float dt) {
     const bool heavy = vehiclemesh::length(r.kind) > 0.7f; const float top = (r.kind == VehicleKind::Sports || r.kind == VehicleKind::Motorbike ? 7.0f : heavy ? 4.2f : kTops[0]) * (onRoad ? 1.0f : 0.5f);
     const float want = c.ahead > 0 ? top * c.ahead : c.ahead < 0 ? (r.speed > 0.3f ? 0.0f : -1.6f) : 0.0f;
     r.speed = glide(r.speed, want, c.ahead < 0 && r.speed > 0 ? 4.5f : c.ahead == 0 ? 1.1f : 1.0f, dt); if (c.up || c.held) r.speed = glide(r.speed, 0, 5, dt);
-    r.yaw -= c.side * 120.0f * dt * clampf(r.speed / 1.4f, -1, 1) / (1.0f + std::fabs(r.speed) * 0.09f);
-    r.roll = glide(r.roll, c.side * -r.speed * (r.kind == VehicleKind::Motorbike ? -4.5f : 0.8f), 7, dt);
+    // The front wheels swing round and the car follows them, less sharply the faster it goes.
+    const float base = vehiclemesh::length(r.kind) * 0.62f, most = std::min(36.0f, std::atan(5.0f * base / std::max(0.3f, r.speed * r.speed)) * kRad2Deg); r.steer = glide(r.steer, c.side * most, std::fabs(c.side) > 0.05f ? 4.5f : 7.0f, dt);
+    const float swing = r.speed * std::tan(r.steer * kDeg2Rad) / base; r.yaw -= swing * kRad2Deg * dt;
+    r.roll = glide(r.roll, -swing * r.speed * (r.kind == VehicleKind::Motorbike ? -7.0f : heavy ? 1.5f : 1.1f), 5, dt); r.nose = glide(r.nose, clampf((want - r.speed) * 0.7f, -3.5f, 2.2f) * clampf(std::fabs(r.speed) + std::fabs(want), 0, 1), 4, dt);
+    r.rolled += r.speed * dt;
     const Vec3 f = facing(r.yaw); const float half = vehiclemesh::length(r.kind) * 0.5f; Vec3 next = r.at + f * (r.speed * dt); const float ahead = r.speed >= 0 ? half : -half; const Vec3 nose = next + f * ahead;
     float level = 0; bool stop = false;
     if (nose.x < 1 || nose.z < 1 || nose.x > float(w.grid.width()) - 1 || nose.z > float(w.grid.depth()) - 1 || (wet(w, nose, level) && level > w.grid.sampleHeight(nose.x, nose.z) + 0.02f)) stop = true;
@@ -562,12 +565,13 @@ int Player::body(int pose, bool keeper) {
 int Player::machine(const Ride& r) {
     const int64_t key = -1 - (int64_t(r.craft) * 4096 + int64_t(r.kind) * 16 + r.variant);
     if (const auto it = models_.find(key); it != models_.end()) return it->second;
-    return models_[key] = batch_.add([&](MeshBuilder& mb) { switch (r.craft) {
+    const int made = models_[key] = batch_.add([&](MeshBuilder& mb) { switch (r.craft) {
         case Craft::Car: vehiclemesh::build(mb, r.kind, 3000 + int(r.kind) * 131 + r.variant * 17); break;
         case Craft::Helicopter: aircraftmesh::helicopter(mb, palette::hex("1F6E8C"), palette::hex("F2F2EC")); break;
         case Craft::Light: aircraftmesh::lightAircraft(mb); break;
         case Craft::Airliner: aircraftmesh::airliner(mb, palette::hex("C8372D")); break;
         case Craft::Jet: militarymesh::jet(mb, true); break; } });
+    if (r.craft == Craft::Car) wheels_[made] = vehiclemesh::turning(); return made;
 }
 
 void Player::place(const World& w, float dt) {
@@ -575,15 +579,18 @@ void Player::place(const World& w, float dt) {
     enum { kRotor = -100000, kBall, kPuck, kOval, kBat, kArrow, kSmall, kTennis, kRacket, kStick };
     const auto model = [&](int64_t key, auto&& build) { const auto it = models_.find(key); return it != models_.end() ? it->second : models_[key] = batch_.add(build); };
     const auto craft = [&](const Ride& r) {
-        const Mat4 t = Mat4::translation(r.at) * Mat4::rotationY(r.yaw * kDeg2Rad) * Mat4::rotationX(-r.pitch * kDeg2Rad) * Mat4::rotationZ(r.roll * kDeg2Rad); batch_.place(machine(r), t);
+        const Mat4 t = Mat4::translation(r.at) * Mat4::rotationY(r.yaw * kDeg2Rad) * Mat4::rotationX(-r.pitch * kDeg2Rad) * Mat4::rotationX(-r.nose * kDeg2Rad) * Mat4::rotationZ(r.roll * kDeg2Rad); const int m = machine(r); batch_.place(m, t);
+        if (r.craft == Craft::Car) for (const vehiclemesh::Wheel& k : wheels_[m]) batch_.move(m, k.from, k.to, Mat4::translation(r.at) * Mat4::rotationY(r.yaw * kDeg2Rad) * Mat4::rotationX(-r.pitch * kDeg2Rad) * Mat4::translation(k.hub) * Mat4::rotationY(k.steers ? -r.steer * kDeg2Rad : 0.0f) * Mat4::rotationX(std::fmod(r.rolled / std::max(0.01f, k.radius), kTwoPi)) * Mat4::translation(k.hub * -1.0f));
         if (r.craft == Craft::Helicopter) { const int rotor = model(kRotor, [](MeshBuilder& mb) { for (int i = 0; i < 4; ++i) { mb.pushMatrix(); mb.rotateY(float(i) * 90.0f); mb.addBox({0.42f, 0, 0}, {0.8f, 0.008f, 0.045f}, palette::hex("34373C")); mb.popMatrix(); } mb.addCylinder({0, -0.02f, 0}, 0.04f, 0.03f, 0.04f, 10, palette::hex("55595E"), true); }); batch_.place(rotor, t * Mat4::translation({0, 0.54f, -0.02f}) * Mat4::rotationY(std::fmod(r.spin, 360.0f) * kDeg2Rad)); }
     };
     for (const Ride& r : parked_) craft(r);
     if ((mode_ == Mode::Drive || mode_ == Mode::Fly) && !first_) craft(ride_);
-    const auto gait = [&] { return pace_ > 0.12f ? ((int(stride_ * float(citizenmesh::kWalkPoses)) % citizenmesh::kWalkPoses) + citizenmesh::kWalkPoses) % citizenmesh::kWalkPoses : citizenmesh::kStand; };
     if ((mode_ == Mode::Walk || mode_ == Mode::Inside || mode_ == Mode::Shift) && !first_) {
-        const Mat4 t = Mat4::translation(at_ + Vec3{0, swimming_ ? 0.06f : 0, 0}) * Mat4::rotationY(face_ * kDeg2Rad) * Mat4::rotationX(swimming_ ? 1.15f : clampf(pace_ * 0.07f, 0, 0.16f));
-        batch_.place(body(mode_ == Mode::Shift ? (std::fmod(clock_, 1.0f) < 0.5f ? citizenmesh::kWork : citizenmesh::kStand) : !standing_ ? 3 : gait()), t);
+        const Mat4 t = Mat4::translation(at_ + Vec3{0, swimming_ ? 0.06f : 0, 0}) * Mat4::rotationY(face_ * kDeg2Rad) * Mat4::rotationX(swimming_ ? 1.15f : 0.0f);
+        if (mode_ == Mode::Shift) { const int a = body(citizenmesh::kStand), k = body(citizenmesh::kWork); batch_.place(a, k, 0.5f - 0.5f * std::cos(clock_ * kTwoPi), t); }
+        else if (!standing_) batch_.place(body(citizenmesh::kRun + 5), t);
+        else if (pace_ > 0.75f || pace_ < 0.02f) { const citizenmesh::Step q = citizenmesh::step(stride_, true); const int a = body(pace_ < 0.02f ? citizenmesh::kStand : q.a), k = body(pace_ < 0.02f ? citizenmesh::kStand : q.b); batch_.place(a, k, q.mix, t); }
+        else { const citizenmesh::Step q = citizenmesh::step(stride_, false); const float into = smoothstepf(0.02f, 0.14f, pace_); const int still = body(citizenmesh::kStand), a = body(q.a), k = body(q.b); batch_.place(into < 1.0f ? still : a, into < 1.0f ? (q.mix < 0.5f ? a : k) : k, into < 1.0f ? into : q.mix, t); }
     }
     if (mode_ != Mode::Sport) { batch_.upload(); return; }
     const BuildingInstance* b = venue(w); if (!b) { batch_.upload(); return; }
