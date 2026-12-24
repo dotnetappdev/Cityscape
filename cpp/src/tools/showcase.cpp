@@ -144,6 +144,18 @@ bool build(const std::string& name, MeshBuilder& mb, float& widthOut, float& dep
         return true;
     }
 
+    if (name.rfind("vehicle:", 0) == 0) {
+        // The kinds asked for by number, each from in front and from behind.
+        float x = 0.0f, deepest = 0.0f; size_t at = 8;
+        while (at < name.size()) {
+            const int k = std::atoi(name.c_str() + at); at = name.find(',', at); at = at == std::string::npos ? name.size() : at + 1;
+            const float l = vehiclemesh::rawLength(VehicleKind(k)) * 0.408f;
+            for (int v = 0; v < 2; ++v) { x += l * 0.46f + 0.05f; mb.pushMatrix(); mb.translate({x, 0.0f, 0.5f}); mb.rotateY(v ? 145.0f : 35.0f); vehiclemesh::build(mb, VehicleKind(k), 3000 + k * 131 + v * 17); mb.popMatrix(); x += l * 0.46f + 0.05f; }
+            deepest = std::max(deepest, l);
+        }
+        widthOut = x; depthOut = 1.0f;
+        return true;
+    }
     if (name == "vehicles") {
         // Every kind, two of each, nose to the camera.
         const int n = int(VehicleKind::Count);

@@ -8,6 +8,7 @@
 // ---------------------------------------------------------------------------
 #pragma once
 
+#include <functional>
 #include <cmath>
 
 #include "math/noise.h"
@@ -18,6 +19,8 @@
 #include <vector>
 
 namespace cityscape {
+
+class RoadNetwork;
 
 class TerrainRenderer {
 public:
@@ -30,6 +33,9 @@ public:
     void setSceneryDensity(float d) { sceneryDensity_ = clampf(d, 0.0f, 1.0f); }
     // The sea beyond the edge of the map, out to the horizon.
     void buildOpenSea(const WorldGrid& grid);
+    // The streets, for the trees along their pavements.
+    // None where `keepOpen` says vehicles come and go.
+    void setStreets(const RoadNetwork* roads, std::function<bool(Coord)> keepOpen) { roads_ = roads; keepOpen_ = std::move(keepOpen); }
     void setSeason(float season01)  { season_ = saturate(season01); }
     void setHeightScale(float s)    { heightScale_ = s; }
 
@@ -89,6 +95,7 @@ private:
     MeshBuilder sceneryBuilder_;
     MeshBuilder waterBuilder_;
 
+    const RoadNetwork* roads_ = nullptr; std::function<bool(Coord)> keepOpen_;
     float sceneryDensity_ = 1.0f;
     float season_         = 0.35f;
     float heightScale_    = 26.0f;

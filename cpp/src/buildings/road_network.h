@@ -100,6 +100,13 @@ public:
     // Where a street lamp stands on this tile, if it has one, and which way
     // its arm reaches. Every third tile of a straight street, sides alternating.
     bool  lampAt(Coord c, Vec3& base, float& facing) const;
+    // A tree at the back of the pavement; `side` is 0 or 1.
+    bool  treeAt(Coord c, int side, Vec3& base) const;
+    // Which side cars are left on, down a quiet street: 1 or -1, or 0 where nobody may.
+    int   parkSide(Coord c) const;
+    // A space at the kerb. A car in it faces the way that side drives.
+    static constexpr int kBays = 2;
+    bool  bayAt(Coord c, int bay, Vec3& at, float& heading) const;
     float halfWidthAt(Coord c) const;                    // of the carriageway, kerb to centre
     // The signal that faces traffic arriving along arm `d` of a junction: on
     // the driver's left, just past the stop line.

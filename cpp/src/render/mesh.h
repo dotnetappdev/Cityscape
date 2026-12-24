@@ -43,6 +43,9 @@ inline constexpr Surface Tile     {205,   0,  52, TileTex};   // roof tiles, sla
 inline constexpr Surface Glass    { 28,   0, 150, GlassTex};
 inline constexpr Surface Metal    { 95, 235,  60, 0};
 inline constexpr Surface Paint    {150,  20,  70, 0};   // vehicle bodywork
+inline constexpr Surface Lacquer  { 56,   8,  90, 0};   // the clear coat on a car
+inline constexpr Surface Chrome   { 40, 240, 120, 0};
+inline constexpr Surface Rubber   {225,   0,  26, 0};
 inline constexpr Surface Foliage  {235,   0,  30, 0};
 inline constexpr Surface Asphalt  {215,   0,  34, AsphaltTex};
 inline constexpr Surface Water    { 18,   0, 160, 0};

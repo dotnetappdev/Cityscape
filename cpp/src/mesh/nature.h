@@ -25,12 +25,16 @@ namespace nature {
 // summer, orange in autumn, bare towards winter.
 void buildTree(MeshBuilder& mb, TreeKind kind, int32_t seed, float season01 = 0.35f);
 
+// A young plane or lime for a pavement: a clear trunk to walk under, in a square of
+// earth, its crown leaning `away` from the wall behind. Full size already.
+void buildStreetTree(MeshBuilder& mb, int32_t seed, bool narrow, const Vec3& away, float season01 = 0.35f);
+
 // Canopy colour for the time of year.
 Color seasonalLeaf(float season01, Rng& rng);
 
 // A mass of leaves: a dark heart with sprays of foliage all over it. `twoSided`
 // where the mesh is drawn with back faces culled, as buildings are.
-void foliage(MeshBuilder& mb, const Vec3& centre, const Vec3& radii, const Color& leaf, Rng& rng, int sprays, bool twoSided = false);
+void foliage(MeshBuilder& mb, const Vec3& centre, const Vec3& radii, const Color& leaf, Rng& rng, int sprays, bool twoSided = false, float grain = 1.0f);
 
 void buildBush(MeshBuilder& mb, int32_t seed);
 void buildRock(MeshBuilder& mb, int32_t seed, float scale = 1.0f);

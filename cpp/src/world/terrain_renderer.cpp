@@ -1,5 +1,6 @@
 #include "world/terrain_renderer.h"
 #include "mesh/nature.h"
+#include "buildings/road_network.h"
 
 #include <algorithm>
 #include <cmath>
@@ -288,6 +289,14 @@ void TerrainRenderer::buildChunk(const WorldGrid& grid, int cx, int cz, Chunk& c
 }
 
 void TerrainRenderer::scatterScenery(const WorldGrid& grid, int x, int z, const Tile& tile) {
+    if (roads_ && tile.hasRoad() && sceneryDensity_ > 0.0f) for (int side = 0; side < 2; ++side) {
+        Vec3 at; if (!roads_->treeAt({x, z}, side, at)) continue;
+        // Kept narrow in front of a building, let go beside open ground.
+        const Vec3 out{at.x - (float(x) + 0.5f), 0, at.z - (float(z) + 0.5f)}; const bool alongX = std::fabs(out.z) > 0.45f; const float e = (alongX ? out.z : out.x) > 0 ? 1.0f : -1.0f;
+        const Coord by{x + (alongX ? 0 : int(e)), z + (alongX ? int(e) : 0)}; const bool built = grid.inBounds(by) && grid.at(by).isOccupied(); if (built && keepOpen_ && keepOpen_(by)) continue;
+        Rng own(int32_t(uint32_t(x) * 83492791u ^ uint32_t(z) * 73856093u ^ uint32_t(side) * 977u)); if (built && own.chance(0.35f)) continue;
+        sceneryBuilder_.pushMatrix(); sceneryBuilder_.translate(at.x, at.y, at.z); nature::buildStreetTree(sceneryBuilder_, own.nextUInt() & 0x7FFFFFFF, built, alongX ? Vec3{0, 0, -e} : Vec3{-e, 0, 0}, season_); sceneryBuilder_.popMatrix();
+    }
     if (tile.isWater() || tile.isOccupied() || tile.hasRoad()) return;
     // Zoned land is managed land: a tree standing in the middle of a sown
     // field is wrong, and it hides the crop underneath it.

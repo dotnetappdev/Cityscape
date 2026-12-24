@@ -636,6 +636,11 @@ void main() {
         vec3 back = reflect(-v, n); float sky = smoothstep(-0.15, 0.55, back.y), edge = 0.03 + 0.97 * pow(1.0 - ndv, 5.0);
         lit = lit * mix(0.62, 1.0, smoothstep(0.55, -0.15, n.y)) + skyCol * sky * (0.10 + edge * 0.6) + sunCol * visible * pow(max(dot(back, l), 0.0), 260.0) * 6.0;
     }
+    if (material == 0 && vSurface.x < 0.30) {
+        // Lacquer and chrome: a clear coat with the sky in it, and the road below.
+        vec3 d = reflect(-v, n); vec3 env = mix(uGroundColor * 0.35 + vec3(0.012), skyAt(normalize(vec3(d.x, max(d.y, 0.02), d.z))), smoothstep(-0.10, 0.16, d.y));
+        lit += mix(env * (0.045 + 0.50 * pow(1.0 - ndv, 5.0)), env * albedo * 0.95, metalness) * (0.35 + 0.65 * open);
+    }
     vec3 mirrorAdd = vec3(0.0);
 
     if (material == 4) {

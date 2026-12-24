@@ -388,7 +388,7 @@ int main(int argc, char** argv) {
     }
     groundShader.bind(); groundShader.set("uPeople", 7); groundShader.set("uDyes", 8); groundShader.set("uSharp", 9);
 
-    if (showcaseName == "counts") { for (int d = 0; d < 3; ++d) { MeshBuilder mb; citizenmesh::build(mb, CitizenRole::Resident, 700, 3, d); std::printf("person, detail %d: %zu corners\n", d, mb.vertices().size()); } for (int k = 0; k < 6; ++k) { MeshBuilder mb; vehiclemesh::build(mb, VehicleKind(k), 3000); std::printf("vehicle %d: %zu\n", k, mb.vertices().size()); } return 0; }
+    if (showcaseName == "counts") { for (int d = 0; d < 3; ++d) { MeshBuilder mb; citizenmesh::build(mb, CitizenRole::Resident, 700, 3, d); std::printf("person, detail %d: %zu corners\n", d, mb.vertices().size()); } for (int k = 0; k < int(VehicleKind::Count); ++k) { std::printf("vehicle %d:", k); for (int d : {1, 0}) { MeshBuilder mb; vehiclemesh::build(mb, VehicleKind(k), 3000, d); std::printf(" %zu", mb.vertices().size()); } std::printf("\n"); } return 0; }
     if (!showcaseName.empty()) {
         MeshBuilder builder;
         float sceneWidth = 0.0f, sceneDepth = 0.0f;
@@ -405,7 +405,7 @@ int main(int argc, char** argv) {
         showcaseCamera.setDistanceLimits(0.2f, 900.0f);
         // Frame the whole scene, including its depth, rather than assuming a
         // single row along X.
-        showcaseCamera.setFocus({sceneWidth * 0.5f, showcaseName == "portraits" ? 0.275f : showcaseName == "people" || showcaseName == "doing" || showcaseName == "moving" || showcaseName == "stages" || showcaseName == "variety" ? 0.17f : 1.0f, sceneDepth * 0.5f});
+        showcaseCamera.setFocus({sceneWidth * 0.5f, showcaseName == "portraits" ? 0.275f : showcaseName.rfind("vehicle:", 0) == 0 ? 0.08f : showcaseName == "people" || showcaseName == "doing" || showcaseName == "moving" || showcaseName == "stages" || showcaseName == "variety" ? 0.17f : 1.0f, sceneDepth * 0.5f});
         showcaseCamera.setDistance(camDistance > 0.0f
                                    ? camDistance
                                    : std::max(sceneWidth, sceneDepth) * 0.9f + 4.0f);
@@ -581,7 +581,7 @@ int main(int argc, char** argv) {
 
     TerrainRenderer terrainView;
     terrainView.setHeightScale(terrainSettings.heightScale);
-    terrainView.setSeason(0.35f);
+    terrainView.setSeason(0.35f); terrainView.setStreets(&roads, [&](Coord c) { const BuildingInstance* b = registry.at(c); return b && b->def && (b->def->service == ServiceKind::Police || b->def->service == ServiceKind::Fire || b->def->archetype == BuildingArchetype::BusDepot || b->def->archetype == BuildingArchetype::Warehouse); });
     terrainView.setSceneryDensity(sceneryDensity);
     // A scripted sculpt, so the terrain tools can be checked without a mouse:
     // a hill on the spot given and a hollow a little to the east of it.
@@ -815,6 +815,7 @@ int main(int argc, char** argv) {
             if (!b.def) continue;
             schools  += b.def->service == ServiceKind::Education;
             p.police |= b.def->service == ServiceKind::Police;
+            if (b.def->service == ServiceKind::Police || b.def->service == ServiceKind::Fire || b.def->service == ServiceKind::Health || b.def->archetype == BuildingArchetype::BusDepot) for (int z = -1; z <= b.sizeZ(); ++z) for (int x = -1; x <= b.sizeX(); ++x) p.keepClear.push_back({int(std::floor(b.worldCentre.x - float(b.sizeX()) * 0.5f + 0.01f)) + x, int(std::floor(b.worldCentre.z - float(b.sizeZ()) * 0.5f + 0.01f)) + z});
         }
         p.farms = sim.zoneTiles(ZoneType::Farmland) > 0;
         p.cityBuses = city.population > 60 ? city.budget.cityBuses : 0;
@@ -1627,8 +1628,8 @@ int main(int argc, char** argv) {
                 // Blue lights, one side then the other.
                 const bool left = std::fmod(t * 2.6f + float(r.incident), 1.0f) < 0.5f;
                 const float h = r.heading * kDeg2Rad;
-                const Vec3 side = Vec3{std::cos(h), 0.0f, -std::sin(h)} * (left ? -0.1f : 0.1f) * scale::kStreet;
-                const float roof = (r.kind == Trouble::Crime ? 0.42f : 0.62f) * scale::kStreet;
+                const Vec3 side = Vec3{std::cos(h), 0.0f, -std::sin(h)} * (left ? -0.06f : 0.06f);
+                const float roof = r.kind == Trouble::Crime ? 0.183f : r.kind == Trouble::Fire ? 0.352f : 0.324f;
                 particles.sprite(r.position + side + Vec3{0.0f, roof, 0.0f}, 0.10f, Color{0.35f, 0.55f, 1.0f, 1.0f}, 1.0f, -1.0f);
                 particles.sprite(r.position + side + Vec3{0.0f, roof, 0.0f}, 0.50f, Color{0.15f, 0.32f, 1.0f, 0.35f + 0.3f * (1.0f - lit.sky.day)}, 1.0f, -1.0f);
                 if (r.kind != Trouble::Fire || r.state != Responder::State::Working) continue;

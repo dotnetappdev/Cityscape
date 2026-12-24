@@ -1,5 +1,7 @@
 #include "math/scale.h"
 #include "mesh/vehicle_mesh.h"
+#include "mesh/bodywork.h"
+#include "mesh/citizen_mesh.h"
 
 #include <algorithm>
 #include <cmath>
@@ -25,44 +27,6 @@ const Color& pick(Rng& rng, const Color (&options)[N]) {
 // How finely curves are cut: 1 for traffic seen close to, 0 for parked cars.
 int gDetail = 1;
 
-// A smooth skin over cross-sections from tail to nose. Each is a rounded box
-// from its sill to its top; `square` is how boxy, 2 being an ellipse.
-struct Section { float z, half, lo, hi; };
-Section between(const std::vector<Section>& p, float t) {
-    const int n = int(p.size()), i = std::clamp(int(t), 0, n - 2); const float u = t - float(i);
-    const Section &a = p[size_t(std::max(0, i - 1))], &b = p[size_t(i)], &c = p[size_t(i + 1)], &d = p[size_t(std::min(n - 1, i + 2))];
-    const auto spline = [&](float w, float x, float y, float z) { const float m0 = (y - w) * 0.36f, m1 = (z - x) * 0.36f, u2 = u * u, u3 = u2 * u; return x * (2 * u3 - 3 * u2 + 1) + m0 * (u3 - 2 * u2 + u) + y * (3 * u2 - 2 * u3) + m1 * (u3 - u2); };
-    return {lerpf(b.z, c.z, u), spline(a.half, b.half, c.half, d.half), spline(a.lo, b.lo, c.lo, d.lo), spline(a.hi, b.hi, c.hi, d.hi)};
-}
-Vec3 onShell(const Section& s, float a, float square, float grow) {
-    const float c = std::cos(a), k = std::sin(a), e = 2.0f / square;
-    return {-std::copysign(std::pow(std::fabs(c), e), c) * (s.half + grow), s.lo + std::pow(std::max(0.0f, k), e) * (s.hi - s.lo + grow), s.z};
-}
-// The part of a shell between two places along it (in sections) and two angles
-// round it: 0 the left sill, half a turn the right.
-void shell(MeshBuilder& mb, const std::vector<Section>& p, float square, const Color& c, float t0 = 0.0f, float t1 = -1.0f, float a0 = 0.0f, float a1 = kPi, float grow = 0.0f) {
-    if (t1 < 0.0f) t1 = float(p.size() - 1);
-    const int rows = std::max(1, int((t1 - t0) * (gDetail ? 3.0f : 1.5f) + 0.5f)), cols = std::max(2, int((a1 - a0) / kPi * (gDetail ? 18.0f : 10.0f) + 0.5f));
-    std::vector<Vec3> at, n; std::vector<Color> col;
-    for (int i = 0; i <= rows; ++i)
-        for (int k = 0; k <= cols; ++k) {
-            const float t = lerpf(t0, t1, float(i) / float(rows)), a = lerpf(a0, a1, float(k) / float(cols)), dt = 0.03f, da = 0.05f;
-            const float tl = std::max(0.0f, t - dt), th = std::min(float(p.size() - 1), t + dt), al = std::max(0.0f, a - da), ah = std::min(kPi, a + da);
-            const Vec3 along = onShell(between(p, th), a, square, grow) - onShell(between(p, tl), a, square, grow), round = onShell(between(p, t), ah, square, grow) - onShell(between(p, t), al, square, grow);
-            const Vec3 out = cross(along, round);
-            at.push_back(onShell(between(p, t), a, square, grow));
-            n.push_back(out.length() > 1e-9f ? out.normalised() : Vec3{0, 1, 0});
-            col.push_back(c);
-        }
-    mb.addGrid(at, n, col, cols + 1);
-}
-void shellEnd(MeshBuilder& mb, const Section& s, float square, float facing, const Color& c) {
-    const int cols = gDetail ? 14 : 8; const Vec3 mid{0, (s.lo + s.hi) * 0.5f, s.z};
-    for (int k = 0; k < cols; ++k) { const Vec3 a = onShell(s, kPi * float(k) / float(cols), square, 0), b = onShell(s, kPi * float(k + 1) / float(cols), square, 0); if (facing > 0) mb.addTriangle(mid, b, a, c); else mb.addTriangle(mid, a, b, c); }
-    const Vec3 l{-s.half, s.lo, s.z}, r{s.half, s.lo, s.z}; if (facing > 0) mb.addTriangle(mid, l, r, c); else mb.addTriangle(mid, r, l, c);
-}
-void bead(MeshBuilder& mb, const Vec3& at, const Vec3& r, const Color& c) { mb.addFacetedSphere(at, r, gDetail ? 5 : 3, gDetail ? 10 : 6, c); }
-
 // Which corners belong to a wheel, so that it can turn.
 std::vector<vehiclemesh::Wheel> gWheels;
 void turns(const MeshBuilder& mb, size_t from, bool front) {
@@ -70,474 +34,455 @@ void turns(const MeshBuilder& mb, size_t from, bool front) {
     gWheels.push_back({uint32_t(from), uint32_t(v.size()), front, (lo + hi) * 0.5f, (hi.y - lo.y) * 0.5f});
 }
 
-// Four wheels at the corners: tyre, rim, spokes and a dark arch behind each.
-void wheels(MeshBuilder& mb, float halfWidth, float frontZ, float rearZ, float radius) {
-    const int sides = gDetail ? 18 : 9;
-    for (int i = 0; i < 4; ++i) {
-        const float e = i < 2 ? -1.0f : 1.0f, z = i % 2 == 0 ? rearZ : frontZ;
-        mb.pushMatrix();
-        mb.translate({e * halfWidth, radius, z});
-        mb.rotateZ(-e * 90.0f);                      // +y now points out of the car
-        mb.addCylinder({0.0f, -0.05f, 0.0f}, radius * 1.17f, radius * 1.17f, 0.062f, sides, palette::hex("101114"), true, false);
-        const size_t from = mb.vertices().size();
-        mb.addCylinder({0.0f, -0.03f, 0.0f}, radius, radius, 0.05f, sides, kTyre, false);
-        mb.addCylinder({0.0f, 0.02f, 0.0f}, radius, radius * 0.86f, 0.012f, sides, kTyre, true);
-        mb.pushSurface(surfaces::Metal);
-        mb.addCylinder({0.0f, 0.028f, 0.0f}, radius * 0.64f, radius * 0.6f, 0.007f, sides, kHub, true, false, palette::hex("4A4D52"));
-        if (gDetail) for (int k = 0; k < 5; ++k) { mb.pushMatrix(); mb.rotateY(float(k) * 72.0f); mb.addBox({radius * 0.3f, 0.036f, 0.0f}, {radius * 0.56f, 0.007f, radius * 0.17f}, palette::hex("C6C9CE")); mb.popMatrix(); }
-        mb.popSurface();
-        mb.popMatrix(); turns(mb, from, z == frontZ && frontZ > 0.0f);
+// --- on the road today, in metres -------------------------------------------
+
+using bodywork::Body; using bodywork::Line; using bodywork::Shape; using At = Body::At;
+constexpr float kRawMetre = 1.0f / (8.6f * 0.68f * scale::kStreet);
+
+// Bumper to bumper.
+float metres(VehicleKind k) {
+    switch (k) {
+        case VehicleKind::Hatchback: return 4.15f;
+        case VehicleKind::Estate: case VehicleKind::PoliceCar: return 4.75f;
+        case VehicleKind::Suv: return 4.65f;
+        case VehicleKind::Sports: return 4.45f;
+        case VehicleKind::Pickup: return 5.35f;
+        case VehicleKind::Van: return 5.5f;
+        case VehicleKind::Ambulance: return 6.4f;
+        case VehicleKind::Motorbike: return 2.15f;
+        case VehicleKind::Bus: return 11.0f;
+        case VehicleKind::SchoolBus: return 10.4f;
+        case VehicleKind::FireEngine: return 8.2f;
+        case VehicleKind::BoxTruck: return 7.8f;
+        case VehicleKind::Truck: case VehicleKind::Tipper: case VehicleKind::Tanker: case VehicleKind::Refuse: return 8.8f;
+        case VehicleKind::TractorUnit: return 6.0f;
+        case VehicleKind::TrailerContainer: case VehicleKind::TrailerTanker: case VehicleKind::TrailerCurtain: case VehicleKind::TrailerTimber: return 11.6f;
+        case VehicleKind::Tractor: return 4.7f;
+        case VehicleKind::Harvester: return 8.4f;
+        default: return 4.7f;
     }
 }
 
-void beacon(MeshBuilder& mb, const Vec3& at, const Color& color) {
-    mb.addBox(at, {0.26f, 0.055f, 0.1f}, lamp(color));
-}
+const Color kPaints[] = {palette::hex("E9EBEC"), palette::hex("E4E6E8"), palette::hex("15171A"), palette::hex("1B1D21"), palette::hex("5B6168"), palette::hex("8D9298"), palette::hex("A9ADB1"), palette::hex("A9ADB1"),
+                         palette::hex("1D3A66"), palette::hex("2A5C99"), palette::hex("8E1C20"), palette::hex("B3272A"), palette::hex("243D31"), palette::hex("5A4A3C"), palette::hex("C7BFAE"), palette::hex("2F6E78")};
+const Color kBlack = palette::hex("0E0F11"), kTrim = palette::hex("1A1C1F"), kSteel = palette::hex("B9BDC2"), kRim = palette::hex("A6AAB0"), kPane = palette::hex("1B242C");
+Color white(float a = 1) { return a < 1 ? palette::hex("F7F5EC").withAlpha(0.0f) : palette::hex("F2F3F2"); }
 
-// A shape swept from a side view: each point is how far along, how high and
-// how wide. Everything with a bonnet, a windscreen or a sloping tail is one.
-struct Station { float z, y, half; };
-void sweep(MeshBuilder& mb, const std::vector<Station>& p, float floor, float floorHalf, const Color& c) {
-    for (size_t i = 0; i + 1 < p.size(); ++i) {       // from the nose back
-        const Station &a = p[i], &b = p[i + 1];
-        const Vec3 aL{-a.half, a.y, a.z}, aR{a.half, a.y, a.z}, bL{-b.half, b.y, b.z}, bR{b.half, b.y, b.z};
-        const Vec3 fL{-floorHalf, floor, a.z}, fR{floorHalf, floor, a.z}, gL{-floorHalf, floor, b.z}, gR{floorHalf, floor, b.z};
-        if (std::fabs(a.z - b.z) + std::fabs(a.y - b.y) > 1e-4f) mb.addQuad(aL, aR, bR, bL, c);
-        if (std::fabs(a.z - b.z) > 1e-4f) {
-            mb.addQuad(fR, gR, bR, aR, c);
-            mb.addQuad(gL, fL, aL, bL, c);
+void box(MeshBuilder& mb, const Vec3& at, const Vec3& size, const Color& c) { mb.addBox(at, size, c); }
+void both(MeshBuilder& mb, const Vec3& at, const Vec3& size, const Color& c) { for (float e : {-1.0f, 1.0f}) mb.addBox({e * at.x, at.y, at.z}, size, c); }
+void ball(MeshBuilder& mb, const Vec3& at, const Vec3& r, const Color& c) { mb.addFacetedSphere(at, r, gDetail ? 7 : 4, gDetail ? 12 : 7, c); }
+
+enum class Rim { Alloy, Steel, Lorry, Farm };
+// One wheel, its outer face at x. A tyre with rounded shoulders, a dish, and spokes or holes.
+void wheel(MeshBuilder& mb, float x, float z, float r, float wide, bool front, Rim rim, bool turnsRound = true, const Color& paint = kRim) {
+    const bool left = x < 0.0f; const float e = left ? -1.0f : 1.0f; const int sides = gDetail ? (r > 0.6f ? 28 : 22) : 11; const Vec3 hub{x - e * wide * 0.5f, r, z}; const size_t from = mb.vertices().size(); const float h = wide * 0.5f, dish = r * (rim == Rim::Alloy ? 0.70f : rim == Rim::Farm ? 0.56f : 0.60f);
+    mb.pushSurface(surfaces::Rubber);
+    if (!gDetail) bodywork::spin(mb, hub, {{h * 0.90f, dish}, {h, r * 0.86f}, {h * 0.72f, r}, {-h * 0.72f, r}, {-h, r * 0.80f}}, sides, kTyre, left);
+    else bodywork::spin(mb, hub, {{h * 0.90f, dish}, {h, r * 0.80f}, {h * 0.97f, r * 0.93f}, {h * 0.80f, r * 0.99f}, {h * 0.4f, r}, {-h * 0.4f, r}, {-h * 0.80f, r * 0.99f}, {-h, r * 0.90f}, {-h * 0.9f, dish}, {-h * 0.8f, 0.0f}}, sides, kTyre, left);
+    mb.popSurface(); mb.pushSurface(rim == Rim::Farm ? surfaces::Paint : surfaces::Chrome);
+    const Color metal = paint, deep = palette::hex("2B2D31");
+    if (gDetail) bodywork::spin(mb, hub, {{h * 0.80f, dish * 0.86f}, {h * 0.94f, dish * 0.93f}, {h * 0.90f, dish * 1.01f}}, sides, metal, left); else bodywork::spin(mb, hub, {{h * 0.86f, dish * 0.86f}, {h * 0.92f, dish * 1.01f}}, sides, metal, left);
+    if (rim == Rim::Alloy && !gDetail) {
+        // From across the street: a dark dish and five spokes.
+        mb.pushSurface(surfaces::Metal); bodywork::spin(mb, hub, {{h * 0.45f, 0.0f}, {h * 0.70f, dish * 0.92f}}, sides, deep, left); mb.popSurface();
+        for (int i = 0; i < 5; ++i) { const float a = float(i) * kTwoPi / 5.0f; const Vec3 in{hub.x + e * h * 0.86f, hub.y, hub.z}, out = in + Vec3{0, std::sin(a), std::cos(a)} * (dish * 0.92f), side = Vec3{0, std::cos(a), -std::sin(a)} * (r * 0.075f); if (left) mb.addQuad(in + side, out + side, out - side, in - side, metal); else mb.addQuad(in - side, out - side, out + side, in + side, metal); }
+    } else if (rim == Rim::Alloy) {
+        mb.pushSurface(surfaces::Metal); bodywork::spin(mb, hub, {{h * 0.28f, 0.0f}, {h * 0.28f, dish * 0.60f}, {h * 0.20f, dish * 0.9f}, {h * 0.86f, dish * 0.90f}}, sides, deep, left);
+        bodywork::spin(mb, hub, {{h * 0.42f, 0.0f}, {h * 0.42f, dish * 0.66f}, {h * 0.30f, dish * 0.68f}}, sides, palette::hex("6E7277"), left); mb.popSurface();
+        const int n = 5; for (int i = 0; i < n; ++i) for (float w : {-0.13f, 0.13f}) {
+            const float a = float(i) * kTwoPi / float(n) + w, b = float(i) * kTwoPi / float(n) + w * 1.6f, half = r * 0.042f; const Vec3 in{hub.x + e * h * 0.78f, hub.y + std::sin(a) * dish * 0.16f, hub.z + std::cos(a) * dish * 0.16f}, out{hub.x + e * h * 0.88f, hub.y + std::sin(b) * dish * 0.90f, hub.z + std::cos(b) * dish * 0.90f}, side = Vec3{0, std::cos(a), -std::sin(a)} * half;
+            const Vec3 back{-e * h * 0.22f, 0, 0}; const auto face = [&](const Vec3& p, const Vec3& q, const Vec3& s, const Vec3& t) { if (left) mb.addQuad(t, s, q, p, metal); else mb.addQuad(p, q, s, t, metal); };
+            face(in - side, out - side, out + side, in + side); face(in + side, out + side, out + side + back, in + side + back); face(out - side, in - side, in - side + back, out - side + back);
         }
+        bodywork::spin(mb, hub, {{h * 0.86f, 0.0f}, {h * 0.84f, dish * 0.15f}, {h * 0.70f, dish * 0.20f}}, gDetail ? 12 : 7, metal, left);
+    } else {
+        // A pressed wheel: a cone, holes round it, and a hub sticking out.
+        const float in = front && rim == Rim::Lorry ? h * 0.95f : rim == Rim::Lorry ? -h * 0.1f : h * 0.45f;
+        bodywork::spin(mb, hub, {{in, 0.0f}, {in, dish * 0.48f}, {in - h * 0.12f, dish * 0.62f}, {h * 0.36f, dish * 0.88f}, {h * 0.82f, dish * 0.89f}}, sides, metal, left);
+        if (gDetail) { mb.pushSurface(surfaces::Matt); for (int i = 0; i < 8; ++i) { const float a = float(i) * kTwoPi / 8.0f; mb.addBox({hub.x + e * (in - h * 0.02f), hub.y + std::sin(a) * dish * 0.66f, hub.z + std::cos(a) * dish * 0.66f}, {0.02f, dish * 0.15f, dish * 0.15f}, kBlack); } mb.popSurface(); }
+        bodywork::spin(mb, hub, {{in + h * 0.34f, 0.0f}, {in + h * 0.34f, dish * 0.20f}, {in, dish * 0.24f}}, gDetail ? 14 : 8, rim == Rim::Farm ? metal : kSteel, left);
     }
-    const Station &n = p.front(), &t = p.back();
-    if (n.y > floor + 1e-3f) mb.addQuad({-floorHalf, floor, n.z}, {floorHalf, floor, n.z}, {n.half, n.y, n.z}, {-n.half, n.y, n.z}, c);
-    if (t.y > floor + 1e-3f) mb.addQuad({floorHalf, floor, t.z}, {-floorHalf, floor, t.z}, {-t.half, t.y, t.z}, {t.half, t.y, t.z}, c);
+    mb.popSurface(); if (turnsRound) turns(mb, from, front);
+}
+// The dark inside of a wheel opening.
+void well(MeshBuilder& mb, const Body& b, const bodywork::Arch& w, float inner) {
+    mb.pushSurface(surfaces::Matt); const int n = gDetail ? 14 : 8;
+    for (float e : {-1.0f, 1.0f}) for (int i = 0; i < n; ++i) {
+        const float a0 = kPi * float(i) / float(n), a1 = kPi * float(i + 1) / float(n), r = w.r * 1.0f; const Vec3 p{0, w.y + std::sin(a0) * r, w.z + std::cos(a0) * r}, q{0, w.y + std::sin(a1) * r, w.z + std::cos(a1) * r};
+        const float o0 = std::fabs(b.on(clampf(p.z, w.z - w.r * 0.99f, w.z + w.r * 0.99f), 1.0f).x) - 0.012f, o1 = std::fabs(b.on(clampf(q.z, w.z - w.r * 0.99f, w.z + w.r * 0.99f), 1.0f).x) - 0.012f;
+        const Vec3 A{e * o0, p.y, p.z}, B{e * o1, q.y, q.z}, C{e * inner, q.y, q.z}, D{e * inner, p.y, p.z}; mb.addQuad(A, B, C, D, kBlack); mb.addQuad(D, C, B, A, kBlack);
+        mb.addTriangle({e * inner, w.y - 0.2f, w.z}, e > 0 ? D : C, e > 0 ? C : D, kBlack);
+    }
+    mb.popSurface();
+}
+void plate(MeshBuilder& mb, float y, float z, bool front) { mb.addBox({0, y, z}, {0.52f, 0.115f, 0.014f}, front ? palette::hex("EDEEE8") : palette::hex("E2C23A")); if (gDetail) for (int i = 0; i < 7; ++i) if (i != 4) mb.addBox({-0.20f + 0.066f * float(i), y, z + (front ? 0.008f : -0.008f)}, {0.038f, 0.066f, 0.004f}, kBlack); }
+void mirror(MeshBuilder& mb, const Body& b, float z, float y, const Color& c, float size = 1.0f) {
+    for (float e : {-1.0f, 1.0f}) { const float x = std::fabs(b.on(z, b.up(z, y)).x); mb.addBox({e * (x + 0.05f), y - 0.01f, z}, {0.14f, 0.03f, 0.05f}, kBlack); ball(mb, {e * (x + 0.13f * size), y + 0.03f, z}, {0.095f * size, 0.070f * size, 0.055f * size}, c); mb.pushSurface(surfaces::Glass); mb.addBox({e * (x + 0.13f * size), y + 0.035f, z - 0.05f * size}, {0.13f * size, 0.09f * size, 0.01f}, kPane); mb.popSurface(); }
 }
 
-// Lamps, number plates and bumpers at both ends.
-void ends(MeshBuilder& mb, float half, float nose, float tail, float y) {
-    for (float e : {-1.0f, 1.0f}) {
-        mb.addBox({e * half * 0.72f, y, nose}, {half * 0.42f, 0.05f, 0.02f}, lamp(palette::hex("F2EDD0")));
-        mb.addBox({e * half * 0.76f, y + 0.02f, tail}, {half * 0.34f, 0.055f, 0.02f}, lamp(palette::hex("B32A2A")));
-    }
-    mb.addBox({0.0f, y - 0.05f, nose + 0.004f}, {half * 1.9f, 0.035f, 0.02f}, palette::hex("2A2C30"));
-    mb.addBox({0.0f, y - 0.05f, tail - 0.004f}, {half * 1.9f, 0.035f, 0.02f}, palette::hex("2A2C30"));
-    mb.addBox({0.0f, y - 0.02f, nose + 0.012f}, {0.11f, 0.026f, 0.01f}, palette::hex("E9E9E2"));
-    mb.addBox({0.0f, y - 0.01f, tail - 0.012f}, {0.11f, 0.026f, 0.01f}, palette::hex("E3C648"));
-}
+enum class Style { Saloon, Hatch, Estate, Suv, Sports };
 
-enum class Body { Saloon, Hatch, Estate, Suv, Sports };
+struct Trim { bool police = false, taxi = false; };
 
-void car(MeshBuilder& mb, Rng& rng, const Color& body, bool withBeacon, const Color& beaconColor,
-         bool taxiSign = false, Body shape = Body::Saloon) {
-    const bool suv = shape == Body::Suv, low = shape == Body::Sports;
-    const float w = suv ? 0.215f : 0.2f, L = shape == Body::Hatch ? 0.41f : low ? 0.46f : suv ? 0.47f : 0.48f;
-    const float sill = suv ? 0.095f : 0.066f, belt = suv ? 0.30f : low ? 0.212f : 0.246f, hood = belt - (suv ? 0.012f : low ? 0.03f : 0.022f), boot = shape == Body::Saloon ? belt - 0.006f : low ? belt + 0.006f : belt;
-    const float roof = suv ? 0.455f : low ? 0.335f : 0.40f, r = suv ? 0.094f : 0.082f, axle = L * 0.62f;
-    const Color dark = palette::hex("17191C"), trim = palette::hex("2A2D31");
-    mb.pushSurface(surfaces::Paint);
-    // Bodywork: rounded at both ends, widest over the wheels.
-    const std::vector<Section> hull{{-L, w * 0.70f, sill + 0.045f, boot - 0.075f}, {-L + 0.018f, w * 0.86f, sill + 0.012f, boot - 0.022f}, {-L + 0.075f, w * 0.95f, sill, boot}, {-axle, w * 1.02f, sill, belt + 0.004f},
-                                    {-L * 0.25f, w * 0.985f, sill, belt}, {L * 0.18f, w * 0.985f, sill, belt}, {L * 0.42f, w * 1.0f, sill, belt - 0.006f}, {axle, w * 1.02f, sill, hood}, {L - 0.085f, w * 0.95f, sill, hood - 0.022f},
-                                    {L - 0.022f, w * 0.84f, sill + 0.01f, hood - 0.058f}, {L, w * 0.64f, sill + 0.045f, hood - 0.095f}};
-    const float round = low ? 3.2f : suv ? 5.0f : 4.0f;
-    shell(mb, hull, round, body);
-    shellEnd(mb, hull.back(), round, 1.0f, body); shellEnd(mb, hull.front(), round, -1.0f, body);
-    mb.addFlatQuad({0, sill + 0.004f, 0}, w * 1.7f, L * 1.7f, dark);
-    // The cabin, one curve from bonnet to boot.
-    float f0 = L * 0.46f, f1 = L * 0.10f, b1 = -L * 0.40f, b0 = -L * 0.76f;
-    if (shape == Body::Hatch)  { f0 = L * 0.52f; f1 = L * 0.14f; b1 = -L * 0.62f; b0 = -L * 0.97f; }
-    if (shape == Body::Estate) { b1 = -L * 0.82f; b0 = -L * 0.975f; }
-    if (suv)                   { f0 = L * 0.50f; f1 = L * 0.18f; b1 = -L * 0.80f; b0 = -L * 0.965f; }
-    if (low)                   { f0 = L * 0.36f; f1 = -L * 0.04f; b1 = -L * 0.32f; b0 = -L * 0.86f; }
-    const float in = w * 0.93f, base = belt - 0.03f;
-    const std::vector<Section> top{{b0, in * 0.90f, base, belt + 0.004f}, {lerpf(b0, b1, 0.5f), in * 0.95f, base, lerpf(belt, roof, shape == Body::Saloon || low ? 0.60f : 0.72f)}, {b1, in * 0.97f, base, roof - 0.008f}, {lerpf(b1, f1, 0.5f), in, base, roof}, {f1, in * 0.98f, base, roof - 0.012f}, {lerpf(f1, f0, 0.5f), in * 0.97f, base, lerpf(belt, roof, 0.52f)}, {f0, in * 0.93f, base, belt - 0.004f}};
-    const float boxy = 2.9f;
+void motorcar(MeshBuilder& mb, Rng& rng, Style kind, const Color& paint, Trim extra = {}) {
+    const bool suv = kind == Style::Suv, low = kind == Style::Sports, hatch = kind == Style::Hatch, estate = kind == Style::Estate;
+    const float L = hatch ? 4.15f : estate ? 4.75f : suv ? 4.65f : low ? 4.45f : 4.7f, F = L * 0.5f, H = hatch ? 1.47f : estate ? 1.46f : suv ? 1.69f : low ? 1.25f : 1.44f, W = hatch ? 0.89f : suv ? 0.945f : low ? 0.94f : 0.91f;
+    const float r = suv ? 0.365f : low ? 0.345f : 0.325f, S = suv ? 0.27f : low ? 0.15f : 0.20f, front = F - (hatch ? 0.80f : low ? 0.92f : 0.88f), rear = -F + (hatch ? 0.72f : low ? 0.95f : estate || suv ? 0.95f : 1.02f);
+    const float hood = suv ? 1.03f : low ? 0.80f : hatch ? 0.95f : 0.92f, belt = suv ? 1.10f : low ? 0.86f : hatch ? 0.97f : 0.95f, tail = suv ? 1.10f : low ? 0.93f : hatch ? 1.0f : estate ? 0.98f : 1.05f;
+    // Where the screens meet the roof and the bodywork.
+    const float w0 = F - (hatch ? 1.02f : low ? 1.55f : suv ? 1.22f : 1.30f), w1 = w0 - (suv ? 0.72f : low ? 0.82f : 0.84f), b0 = hatch ? -F + 0.10f : estate ? -F + 0.12f : suv ? -F + 0.10f : low ? -F + 0.42f : -F + 0.70f, b1 = hatch ? b0 + 0.42f : estate ? b0 + 0.44f : suv ? b0 + 0.34f : low ? b0 + 1.25f : b0 + 0.95f, mid = (w1 + b1) * 0.5f;
+    const bool notch = kind == Style::Saloon || low;
+    Shape s; s.drop = suv ? 0.10f : 0.09f;
+    if (notch) s.top = Line{{-F, tail - 0.17f}, {-F + 0.05f, tail - 0.05f}, {-F + 0.18f, tail - 0.005f}, {b0, tail + 0.005f}, {b0 + 0.16f, tail + 0.085f}, {b1, H - 0.05f}, {lerpf(b1, mid, 0.6f), H - 0.005f}, {mid, H}, {w1, H - 0.045f}, {w0 - 0.16f, hood + 0.115f}, {w0 + 0.03f, hood + 0.03f}, {F - 0.65f, hood - 0.055f}, {F - 0.28f, hood - 0.15f}, {F - 0.10f, hood - 0.24f}, {F - 0.03f, hood - 0.31f}, {F, hood - 0.38f}};
+    else s.top = Line{{-F, tail - 0.18f}, {-F + 0.045f, tail - 0.02f}, {b0 + 0.02f, tail + 0.06f}, {b1, H - 0.055f}, {lerpf(b1, mid, 0.5f), H - 0.012f}, {mid, H}, {w1, H - 0.045f}, {w0 - 0.16f, hood + 0.125f}, {w0 + 0.03f, hood + 0.03f}, {F - 0.60f, hood - 0.055f}, {F - 0.28f, hood - 0.145f}, {F - 0.10f, hood - 0.235f}, {F - 0.03f, hood - 0.31f}, {F, hood - 0.38f}};
+    s.belt = Line{{-F, tail - 0.27f}, {-F + 0.06f, tail - 0.13f}, {-F + 0.30f, tail - 0.055f}, {rear, belt + 0.02f}, {mid, belt}, {w0, belt - 0.045f}, {F - 0.62f, hood - 0.10f}, {F - 0.25f, hood - 0.185f}, {F - 0.08f, hood - 0.275f}, {F, hood - 0.40f}};
+    s.half = Line{{-F, W * 0.76f}, {-F + 0.04f, W * 0.85f}, {-F + 0.20f, W * 0.94f}, {rear, W * (low ? 1.02f : 1.0f)}, {mid, W * 0.985f}, {front, W}, {F - 0.42f, W * 0.965f}, {F - 0.16f, W * 0.87f}, {F - 0.05f, W * 0.74f}, {F, W * 0.60f}};
+    s.sill = Line{{-F, S + 0.19f}, {-F + 0.10f, S + 0.09f}, {-F + 0.45f, S}, {F - 0.45f, S}, {F - 0.10f, S + 0.01f}, {F, S + 0.06f}};
+    s.rail = Line{{-F, 0.80f}, {b0, notch ? 0.84f : 0.82f}, {b1, 0.715f}, {mid, 0.70f}, {w1, 0.72f}, {w0, 0.86f}, {F - 0.5f, 0.80f}, {F, 0.70f}};
+    s.arches = {{front, r + 0.01f, r + 0.055f}, {rear, r + 0.01f, r + 0.055f}};
+    Body b(mb, s, gDetail); mb.pushSurface(surfaces::Lacquer); b.skin(paint); mb.popSurface();
+    for (const auto& w : s.arches) well(mb, b, w, W * 0.48f);
+    mb.pushSurface(surfaces::Matt); mb.addFlatQuad({0, S + 0.05f, 0}, W * 1.3f, L * 0.86f, kBlack); mb.addQuad({-W * 0.8f, S + 0.045f, -F * 0.86f}, {W * 0.8f, S + 0.045f, -F * 0.86f}, {W * 0.8f, S + 0.045f, F * 0.86f}, {-W * 0.8f, S + 0.045f, F * 0.86f}, kBlack); mb.popSurface();
+    // Glass: a dark surround, then the panes.
+    const auto glassTop = [&](float z) { return s.top.at(z) - s.drop * 1.04f; }; const float low0 = 0.045f;
+    const float frontLow = w0 - 0.30f, frontTop = w1 - 0.045f, rearLow = notch ? b0 + 0.36f : b0 + 0.26f, rearTop = notch ? b1 - 0.12f : b1 + 0.03f, pillar = lerpf(rearTop, frontTop, hatch ? 0.50f : estate || suv ? 0.56f : 0.47f);
+    const auto sideGlass = [&](float zb0, float zt0, float zb1, float zt1, float grow, const Color& c, float out) { b.side({zb0 - grow, s.belt.at(zb0) + low0 - grow}, {zb1 + grow, s.belt.at(zb1) + low0 - grow}, {zt1 + grow, glassTop(zt1) + grow}, {zt0 - grow, glassTop(zt0) + grow}, c, out, 8); };
+    mb.pushSurface(surfaces::Paint); sideGlass(rearLow, rearTop, frontLow, frontTop, 0.018f, kBlack, 0.009f); mb.popSurface();
     mb.pushSurface(surfaces::Glass);
-    shell(mb, top, boxy, kGlass);
+    sideGlass(pillar + 0.035f, pillar + 0.045f, frontLow, frontTop, 0.0f, kPane, 0.018f);
+    if (estate || suv) { const float q = lerpf(rearTop, pillar, 0.42f); sideGlass(q + 0.03f, q + 0.03f, pillar - 0.035f, pillar - 0.025f, 0.0f, kPane, 0.018f); sideGlass(rearLow, rearTop, q - 0.03f, q - 0.03f, 0.0f, kPane, 0.018f); }
+    else if (!low) sideGlass(rearLow, rearTop, pillar - 0.035f, pillar - 0.025f, 0.0f, kPane, 0.018f);
+    else sideGlass(rearLow, rearTop, pillar - 0.035f, pillar - 0.025f, 0.0f, kPane, 0.018f);
+    b.over(w1 + 0.03f, w0 - 0.05f, 0.200f, 0.235f, kPane, 0.012f, 8);
+    b.over(notch ? b0 + 0.13f : b0 + 0.05f, notch ? b1 - 0.06f : b1 - 0.02f, 0.215f, 0.185f, kPane, 0.012f, 8);
+    if (suv || rng.chance(0.25f)) b.over(b1 + 0.30f, w1 - 0.14f, 0.15f, 0.15f, kPane, 0.010f, 4);           // a glass roof
     mb.popSurface();
-    // Roof, the rails that run down into the screen pillars, and door pillars.
-    const float a = kPi * 0.27f;
-    shell(mb, top, boxy, body, 1.72f, 4.2f, a, kPi - a, 0.004f);
-    for (int side = 0; side < 2; ++side) {
-        const float lo = side ? kPi - a : a - 0.17f, hi = side ? kPi - a + 0.17f : a;
-        shell(mb, top, boxy, body, 0.0f, 6.0f, lo, hi, 0.004f);
-        const float s0 = side ? kPi - a : 0.0f, s1 = side ? kPi : a;
-        shell(mb, top, boxy, dark, 2.93f, 3.12f, s0, s1, 0.003f);
-        if (shape != Body::Saloon && !low) shell(mb, top, boxy, body, 0.0f, 1.0f, s0, s1, 0.0035f);
-        else shell(mb, top, boxy, body, 0.0f, 0.75f, s0, s1, 0.0035f);
+    // Shut lines, handles, a bright line under the glass on some, and the black along the bottom.
+    mb.pushSurface(surfaces::Paint); const Color gap = palette::shade(paint, -0.55f);
+    if (gDetail) {
+        const float d0 = frontLow + 0.24f, y0 = S + 0.10f, y1 = s.belt.at(mid) - 0.01f; b.seam(d0 - 0.02f, y0, d0, s.belt.at(d0) + 0.01f, gap); b.seam(pillar, y0, pillar, y1, gap); if (!low && !(hatch && rng.chance(0.4f))) b.seam(rear + r + 0.10f, S + 0.42f, rearLow + (notch ? 0.12f : estate || suv ? 0.95f : 0.30f), s.belt.at(rearLow + 0.2f) - 0.01f, gap);
+        b.over(w0 + 0.05f, w0 + 0.062f, 0.40f, 0.40f, gap, 0.003f, 1); b.over(-F + 0.16f, -F + 0.17f, 0.36f, 0.36f, gap, 0.003f, 1);
+        for (float z : {pillar + 0.17f, low ? 99.0f : rearLow + (estate || suv ? 0.95f : 0.34f)}) if (z < 9) { const float y = s.belt.at(z) - 0.105f, x = std::fabs(b.on(z, b.up(z, y)).x); both(mb, {x + 0.012f, y, z}, {0.028f, 0.030f, 0.19f}, rng.chance(0.3f) ? kSteel : palette::shade(paint, -0.08f)); }
+        for (float e : {-0.24f, 0.18f}) { const Vec3 p = b.on(w0 - 0.02f, -0.02f - e * 0.2f, 0.02f); mb.pushMatrix(); mb.translate({e, p.y, w0 - 0.07f}); mb.rotateZ(e < 0 ? 4.0f : -2.0f); mb.addBox({-0.20f, 0.012f, 0}, {0.50f, 0.012f, 0.02f}, kBlack); mb.popMatrix(); }
     }
-    const float front = L, tail = -L;
-    for (float e : {-1.0f, 1.0f}) {
-        bead(mb, {e * w * 0.66f, hood - 0.064f, front - 0.028f}, {w * 0.20f, 0.021f, 0.026f}, lamp(palette::hex("F4F0DA")));
-        bead(mb, {e * w * 0.72f, boot - 0.055f, tail + 0.02f}, {w * 0.17f, 0.024f, 0.018f}, lamp(palette::hex("C0261F")));
-        bead(mb, {e * (w + 0.022f), belt + 0.018f, f0 - 0.075f}, {0.022f, 0.015f, 0.013f}, body);
-        // Sill, door shuts and handles.
-        mb.addBox({e * w * 0.955f, sill + 0.012f, 0.0f}, {0.014f, 0.026f, axle * 1.3f}, trim);
-        if (gDetail) {
-            for (float z : {f0 - 0.10f, (f1 + b1) * 0.5f - 0.004f, shape == Body::Saloon || shape == Body::Estate || suv ? b1 - 0.02f : 9.0f}) if (z < 5.0f) mb.addBox({e * w * 0.978f, (sill + belt) * 0.5f + 0.01f, z}, {0.006f, (belt - sill) * 0.62f, 0.0045f}, palette::shade(body, 0.35f));
-            for (float z : {(f1 + b1) * 0.5f + 0.035f, b1 + 0.015f}) mb.addBox({e * w * 0.99f, belt - 0.036f, z}, {0.008f, 0.009f, 0.034f}, palette::shade(body, 0.2f));
-        }
-    }
-    // Grille, plates, bumper undersides, exhaust.
-    mb.addBox({0, hood - 0.088f, front - 0.005f}, {w * 0.86f, 0.03f, 0.022f}, dark);
-    mb.addBox({0, sill + 0.036f, front - 0.008f}, {w * 1.2f, 0.028f, 0.03f}, trim);
-    mb.addBox({0, sill + 0.036f, tail + 0.008f}, {w * 1.25f, 0.03f, 0.03f}, trim);
-    mb.addBox({0, sill + 0.062f, front + 0.006f}, {0.10f, 0.022f, 0.008f}, palette::hex("E9E9E2"));
-    mb.addBox({0, boot - 0.085f, tail - 0.003f}, {0.10f, 0.022f, 0.008f}, palette::hex("E3C648"));
-    mb.popSurface();
-    wheels(mb, w * 0.98f, axle, -axle, r);
-    const float mid = (f1 + b1) * 0.5f;
-    if (withBeacon) { mb.addBox({0.0f, roof + 0.012f, mid}, {0.28f, 0.012f, 0.06f}, trim); for (float e : {-1.0f, 1.0f}) bead(mb, {e * 0.085f, roof + 0.03f, mid}, {0.055f, 0.021f, 0.03f}, lamp(beaconColor)); }
-    if (taxiSign) { bead(mb, {0.0f, roof + 0.025f, mid}, {0.075f, 0.027f, 0.032f}, lamp(palette::hex("F4D35A"))); }
-    if ((shape == Body::Estate || suv) && rng.chance(0.4f))
-        for (float e : {-1.0f, 1.0f}) mb.addBox({e * in * 0.72f, roof + 0.012f, mid}, {0.012f, 0.012f, (f1 - b1) * 0.95f}, palette::hex("9A9EA3"));
-    if (low && rng.chance(0.5f)) { mb.addBox({0, boot + 0.05f, tail + 0.06f}, {w * 1.7f, 0.01f, 0.05f}, body); for (float e : {-1.0f, 1.0f}) mb.addBox({e * w * 0.55f, boot + 0.024f, tail + 0.06f}, {0.012f, 0.05f, 0.03f}, body); }
-}
-
-void motorbike(MeshBuilder& mb, Rng& rng) {
-    const Color paint = pick(rng, palette::CarBodies);
-    for (float z : {-0.2f, 0.2f}) {
-        mb.pushMatrix(); mb.translate({0.0f, 0.085f, z}); mb.rotateZ(90.0f);
-        mb.addCylinder({0.0f, -0.02f, 0.0f}, 0.085f, 0.085f, 0.04f, 12, kTyre, true, true, kHub);
-        mb.popMatrix();
-    }
-    mb.addBox({0.0f, 0.15f, 0.0f}, {0.06f, 0.09f, 0.24f}, palette::hex("3A3D42"));
-    mb.addBox({0.0f, 0.215f, 0.05f}, {0.08f, 0.07f, 0.15f}, paint);
-    mb.addBox({0.0f, 0.215f, -0.1f}, {0.07f, 0.035f, 0.18f}, palette::hex("1E1E22"));
-    mb.addBox({0.0f, 0.27f, 0.16f}, {0.2f, 0.018f, 0.02f}, palette::hex("8A8E94"));
-    mb.addBox({0.0f, 0.23f, 0.22f}, {0.05f, 0.05f, 0.02f}, lamp(palette::hex("F2EDD0")));
-    mb.addBox({0.0f, 0.2f, -0.21f}, {0.05f, 0.025f, 0.02f}, lamp(palette::hex("B32A2A")));
-    // Rider: jacket, arms forward, helmet.
-    const Color jacket = rng.chance(0.5f) ? palette::hex("23262B") : palette::hex("7A2323");
-    mb.addBox({0.0f, 0.34f, -0.06f}, {0.13f, 0.2f, 0.09f}, jacket);
-    for (float e : {-1.0f, 1.0f}) {
-        mb.addBox({e * 0.075f, 0.33f, 0.05f}, {0.035f, 0.035f, 0.2f}, jacket);
-        mb.addBox({e * 0.06f, 0.2f, 0.0f}, {0.04f, 0.05f, 0.17f}, palette::hex("2C3442"));
-    }
-    mb.addFacetedSphere({0.0f, 0.485f, -0.04f}, {0.055f, 0.06f, 0.06f}, 4, 10, paint);
-}
-
-void van(MeshBuilder& mb, Rng& rng, const Color& body, bool ambulance = false) {
-    const float L = rng.range(0.50f, 0.56f), w = 0.215f, sill = 0.08f, roof = ambulance ? 0.56f : 0.50f;
-    const Color dark = palette::hex("17191C"), trim = palette::hex("2A2D31");
-    mb.pushSurface(surfaces::Paint);
-    const std::vector<Section> hull{{-L, w * 0.92f, sill + 0.03f, roof - 0.03f}, {-L + 0.03f, w * 0.98f, sill, roof - 0.006f}, {-L * 0.4f, w, sill, roof}, {L * 0.22f, w, sill, roof - 0.002f}, {L * 0.42f, w * 0.99f, sill, roof - 0.05f},
-                                    {L * 0.62f, w * 0.985f, sill, 0.345f}, {L * 0.72f, w * 0.98f, sill, 0.296f}, {L - 0.05f, w * 0.93f, sill, 0.25f}, {L, w * 0.72f, sill + 0.04f, 0.2f}};
-    shell(mb, hull, 5.5f, body);
-    shellEnd(mb, hull.front(), 5.5f, -1.0f, body); shellEnd(mb, hull.back(), 5.5f, 1.0f, body);
-    mb.addFlatQuad({0, sill + 0.004f, 0}, w * 1.8f, L * 1.8f, dark);
-    // The windscreen lies in the slope of the nose; the cab windows beside it.
+    b.side({rear + r + 0.10f, S - 0.01f}, {front - r - 0.10f, S - 0.01f}, {front - r - 0.09f, S + (suv ? 0.14f : 0.075f)}, {rear + r + 0.09f, S + (suv ? 0.14f : 0.075f)}, kTrim, 0.008f, 6);
+    // The face: bumper, grille, intakes.
+    const float y0 = hood - 0.355f, y1 = hood - 0.215f; const float nose = b.on(F, 1.0f).z; 
+    box(mb, {0, hood - 0.44f, nose - 0.012f}, {W * 1.00f, 0.115f, 0.05f}, kBlack); if (gDetail) for (int i = 0; i < 4; ++i) box(mb, {0, hood - 0.485f + 0.030f * float(i), nose + 0.013f}, {W * 0.96f, 0.007f, 0.006f}, kSteel);
+    box(mb, {0, S + 0.135f, nose - 0.01f}, {W * 1.12f, 0.10f, 0.05f}, kBlack); both(mb, {W * 0.70f, S + 0.16f, nose - 0.075f}, {0.17f, 0.085f, 0.06f}, kBlack);
+    box(mb, {0, S + 0.075f, nose - 0.04f}, {W * 1.08f, 0.045f, 0.10f}, kTrim); plate(mb, S + 0.235f, nose + 0.022f, true);
+    // And the back: lower valance, plate, badge, exhausts.
+    box(mb, {0, S + 0.19f, -F + 0.05f}, {W * 1.34f, 0.15f, 0.12f}, kTrim); if (gDetail) { box(mb, {0, S + 0.40f, -F - 0.001f}, {W * 1.46f, 0.012f, 0.008f}, gap); both(mb, {W * 0.50f, (S + 0.40f + tail - 0.2f) * 0.5f, -F - 0.001f}, {0.010f, tail - 0.6f - S, 0.008f}, gap); b.side({-F, S + 0.40f}, {rear - r - 0.03f, S + 0.40f}, {rear - r - 0.03f, S + 0.412f}, {-F, S + 0.412f}, gap, 0.006f, 1); b.seam(F - 0.34f, S + 0.42f, F - 0.42f, y0 + 0.09f, gap); }; plate(mb, notch ? tail - 0.36f : tail - 0.40f, -F - 0.012f, false);
+    mb.pushSurface(surfaces::Chrome); for (float e : {-1.0f, 1.0f}) if (e > 0 || low || suv) { mb.pushMatrix(); mb.translate({e * W * 0.56f, S + 0.10f, -F - 0.03f}); mb.rotateX(90.0f); mb.addCylinder({}, 0.038f, 0.038f, 0.10f, 9, kSteel, true, true, kBlack); mb.popMatrix(); }
+    box(mb, {0, hood - 0.37f, nose + 0.012f}, {0.13f, 0.075f, 0.02f}, kSteel); box(mb, {0, tail - 0.20f, -F - 0.006f}, {0.11f, 0.055f, 0.014f}, kSteel); mb.popSurface();
+    // Lamps, let into the wings.
     mb.pushSurface(surfaces::Glass);
-    shell(mb, hull, 5.5f, kGlass, 3.75f, 5.35f, kPi * 0.27f, kPi * 0.73f, 0.004f);
-    for (float e : {-1.0f, 1.0f}) mb.addBox({e * w * 0.994f, 0.365f, L * 0.34f}, {0.01f, 0.115f, 0.17f}, kGlass);
-    for (float e : {-1.0f, 1.0f}) mb.addBox({e * w * 0.42f, 0.39f, -L - 0.002f}, {w * 0.62f, 0.11f, 0.01f}, kGlass);
+    const auto lampAt = [&](float z, float down) { return At{F - z, s.belt.at(F - z) - down}; };
+    b.side(lampAt(0.52f, 0.085f), lampAt(0.012f, 0.105f), lampAt(0.012f, 0.004f), lampAt(0.60f, 0.012f), palette::hex("30363C"), 0.010f); mb.popSurface();
+    b.side(lampAt(0.30f, 0.075f), lampAt(0.14f, 0.088f), lampAt(0.14f, 0.022f), lampAt(0.32f, 0.024f), white(0), 0.020f);
+    b.side(lampAt(0.11f, 0.085f), lampAt(0.03f, 0.090f), lampAt(0.03f, 0.022f), lampAt(0.11f, 0.024f), white(0), 0.020f);
+    b.side(lampAt(0.50f, 0.030f), lampAt(0.34f, 0.040f), lampAt(0.34f, 0.022f), lampAt(0.52f, 0.018f), palette::hex("E08A1E"), 0.020f);
+    const Color red = lamp(palette::hex("C01A17")), deepRed = palette::hex("5E0E10"); const float t0 = tail - (notch ? 0.27f : 0.30f), t1 = tail - 0.115f;
+    if (notch) { b.side({-F + 0.03f, t0}, {-F + 0.34f, t0 + 0.05f}, {-F + 0.38f, t1 + 0.01f}, {-F + 0.05f, t1 - 0.01f}, deepRed, 0.010f, 5); b.side({-F + 0.04f, t0 + 0.045f}, {-F + 0.30f, t0 + 0.075f}, {-F + 0.30f, t0 + 0.105f}, {-F + 0.05f, t0 + 0.080f}, red, 0.020f, 5); both(mb, {W * 0.62f, tail - 0.205f, -F - 0.002f}, {W * 0.36f, 0.105f, 0.02f}, deepRed); both(mb, {W * 0.62f, tail - 0.205f, -F - 0.012f}, {W * 0.32f, 0.032f, 0.012f}, red); }
+    else { b.side({-F + 0.03f, t0}, {-F + 0.30f, t0 + 0.06f}, {-F + 0.24f, t1 + 0.14f}, {-F + 0.045f, t1 + 0.055f}, deepRed, 0.010f, 5); b.side({-F + 0.035f, t0 + 0.035f}, {-F + 0.21f, t0 + 0.075f}, {-F + 0.19f, t0 + 0.13f}, {-F + 0.045f, t0 + 0.10f}, red, 0.020f, 4); both(mb, {W * 0.66f, tail - 0.235f, -F - 0.002f}, {W * 0.24f, 0.13f, 0.02f}, deepRed); both(mb, {W * 0.66f, tail - 0.245f, -F - 0.012f}, {W * 0.20f, 0.045f, 0.012f}, red); }
+    b.over(notch ? b1 - 0.16f : b1 + 0.005f, notch ? b1 - 0.12f : b1 + 0.03f, 0.05f, 0.05f, red, 0.010f, 1);
+    mb.popSurface(); mb.pushSurface(surfaces::Lacquer); mirror(mb, b, frontLow - 0.02f, s.belt.at(frontLow) + 0.055f, rng.chance(0.3f) ? kBlack : paint);
+    if (low && rng.chance(0.3f)) { const float y = s.top.at(-F + 0.22f); box(mb, {0, y + 0.13f, -F + 0.20f}, {W * 1.6f, 0.025f, 0.22f}, paint); both(mb, {W * 0.52f, y + 0.06f, -F + 0.22f}, {0.03f, 0.13f, 0.12f}, kBlack); }
+    if (!notch) { const float y = s.top.at(b1); box(mb, {0, y + 0.012f, b1 - 0.02f}, {W * 1.24f, 0.03f, 0.18f}, paint); }
     mb.popSurface();
-    for (float e : {-1.0f, 1.0f}) {
-        bead(mb, {e * w * 0.72f, 0.205f, L - 0.03f}, {0.042f, 0.026f, 0.028f}, lamp(palette::hex("F4F0DA")));
-        mb.addBox({e * w * 0.9f, 0.28f, -L + 0.004f}, {0.028f, 0.09f, 0.02f}, lamp(palette::hex("C0261F")));
-        bead(mb, {e * (w + 0.028f), 0.34f, L * 0.5f}, {0.018f, 0.032f, 0.014f}, dark);
-        mb.addBox({e * w * 0.998f, 0.3f, -L * 0.28f}, {0.006f, 0.012f, L * 0.9f}, trim);        // sliding door rail
-        mb.addBox({e * w * 1.0f, 0.13f, -L * 0.02f}, {0.012f, 0.028f, L * 1.1f}, trim);
-        if (gDetail) for (float z : {L * 0.2f, L * 0.52f}) mb.addBox({e * w * 0.999f, 0.27f, z}, {0.006f, 0.3f, 0.005f}, palette::shade(body, 0.3f));
+    if ((estate || suv) && !extra.police) { mb.pushSurface(surfaces::Chrome); for (float e : {-1.0f, 1.0f}) { const float x = e * W * 0.62f; box(mb, {x, H + 0.02f, mid}, {0.035f, 0.03f, (w1 - b1) * 0.86f}, kSteel); for (float z : {mid - (w1 - b1) * 0.41f, mid, mid + (w1 - b1) * 0.41f}) box(mb, {x, H - 0.012f, z}, {0.035f, 0.05f, 0.08f}, kSteel); } mb.popSurface(); }
+    const Color rims = rng.chance(0.25f) ? palette::hex("33363B") : kRim; const float x = W * 0.985f - 0.02f;
+    for (float e : {-1.0f, 1.0f}) { wheel(mb, e * x, front, r, 0.215f, true, Rim::Alloy, true, rims); wheel(mb, e * (x + (low ? 0.02f : 0.0f)), rear, r, low ? 0.27f : 0.215f, false, Rim::Alloy, true, rims); }
+    if (extra.taxi) { mb.addBox({0, H + 0.075f, mid + 0.1f}, {0.62f, 0.13f, 0.20f}, kTrim); mb.addBox({0, H + 0.08f, mid + 0.1f}, {0.56f, 0.10f, 0.215f}, lamp(palette::hex("F6C445"))); }
+    if (extra.police) {
+        // Squares of blue and yellow along the side, and lights across the roof.
+        const Color blue = palette::hex("1546A8"), yellow = palette::hex("E8EE3A"); const float a = rear + r + 0.10f, z1 = front - r - 0.10f; const int n = 7;
+        for (int i = 0; i < n; ++i) for (int k = 0; k < 2; ++k) { const float p = lerpf(a, z1, float(i) / n), q = lerpf(a, z1, float(i + 1) / n), y = 0.47f + 0.17f * float(k); b.side({p, y}, {q, y}, {q, y + 0.17f}, {p, y + 0.17f}, (i + k) % 2 ? blue : yellow, 0.006f, 2); }
+        b.side({front + r + 0.09f, 0.52f}, {F - 0.12f, 0.50f}, {F - 0.60f, 0.60f}, {front + r - 0.12f, 0.66f}, blue, 0.005f, 3);
+        mb.addBox({0, H + 0.035f, mid + 0.12f}, {1.20f, 0.05f, 0.24f}, kTrim); both(mb, {0.40f, H + 0.095f, mid + 0.12f}, {0.38f, 0.085f, 0.24f}, lamp(palette::hex("2F6BEB"))); mb.addBox({0, H + 0.09f, mid + 0.12f}, {0.36f, 0.075f, 0.22f}, palette::hex("E6E9EC"));
     }
-    mb.addBox({0, 0.27f, -L - 0.001f}, {0.006f, 0.34f, 0.008f}, palette::shade(body, 0.3f));
-    mb.addBox({0, 0.165f, L - 0.002f}, {w * 0.9f, 0.035f, 0.02f}, dark);
-    mb.addBox({0, 0.11f, L - 0.012f}, {w * 1.5f, 0.045f, 0.04f}, trim); mb.addBox({0, 0.11f, -L + 0.004f}, {w * 1.8f, 0.045f, 0.03f}, trim);
-    mb.addBox({0, 0.125f, L + 0.01f}, {0.1f, 0.022f, 0.008f}, palette::hex("E9E9E2"));
-    if (ambulance) {
-        for (float z : {L * 0.12f, -L * 0.88f}) for (float e : {-1.0f, 1.0f}) bead(mb, {e * 0.09f, roof + 0.012f, z}, {0.06f, 0.022f, 0.03f}, lamp(palette::hex("3A6FD4")));
-        for (float e : {-1.0f, 1.0f}) {
-            for (int i = 0; i < 11; ++i) for (int k = 0; k < 2; ++k) mb.addBox({e * (w + 0.002f), 0.2f + 0.042f * float(k), -L * 0.9f + 0.085f * float(i)}, {0.006f, 0.042f, 0.085f}, (i + k) % 2 ? palette::hex("2E7D4F") : palette::hex("E6D83A"));
-            mb.addBox({e * (w + 0.002f), 0.41f, -L * 0.3f}, {0.006f, 0.032f, 0.1f}, palette::hex("D43A33")); mb.addBox({e * (w + 0.002f), 0.41f, -L * 0.3f}, {0.007f, 0.1f, 0.032f}, palette::hex("D43A33"));
-        }
-    }
-    mb.popSurface();
-    wheels(mb, w * 0.99f, L * 0.64f, -L * 0.62f, 0.09f);
+}
+
+void van(MeshBuilder& mb, Rng& rng, const Color& paint) {
+    const bool tall = rng.chance(0.6f); const float L = 5.5f, F = L * 0.5f, W = 1.0f, H = tall ? 2.48f : 2.10f, r = 0.345f, front = F - 0.98f, rear = -F + 1.12f;
+    Shape s; s.box = true; s.drop = 0.10f;
+    s.top = Line{{-F, H - 0.06f}, {-F + 0.06f, H - 0.015f}, {-0.6f, H}, {F - 2.15f, H - 0.03f}, {F - 1.85f, H - 0.16f}, {F - 0.98f, 1.38f}, {F - 0.86f, 1.30f}, {F - 0.38f, 1.16f}, {F - 0.14f, 1.02f}, {F - 0.04f, 0.88f}, {F, 0.76f}};
+    s.belt = Line{{-F, 1.22f}, {F - 1.6f, 1.22f}, {F - 0.95f, 1.16f}, {F - 0.4f, 1.06f}, {F - 0.12f, 0.93f}, {F - 0.02f, 0.80f}, {F, 0.66f}};
+    s.half = Line{{-F, W * 0.95f}, {-F + 0.06f, W * 0.99f}, {0.0f, W}, {F - 0.9f, W}, {F - 0.42f, W * 0.965f}, {F - 0.14f, W * 0.87f}, {F, W * 0.66f}};
+    s.sill = Line{{-F, 0.42f}, {-F + 0.2f, 0.34f}, {F - 0.4f, 0.30f}, {F, 0.34f}}; s.rail = Line{{-F, 0.90f}, {F - 2.2f, 0.88f}, {F - 1.0f, 0.90f}, {F, 0.76f}};
+    s.arches = {{front, r + 0.02f, r + 0.07f}, {rear, r + 0.02f, r + 0.07f}};
+    Body b(mb, s, gDetail); mb.pushSurface(surfaces::Lacquer); b.skin(paint); mirror(mb, b, F - 1.42f, 1.42f, kTrim, 1.5f); mb.popSurface(); for (const auto& w : s.arches) well(mb, b, w, 0.5f);
+    mb.pushSurface(surfaces::Paint); mb.addFlatQuad({0, 0.40f, 0}, 1.6f, L * 0.9f, kBlack);
+    b.over(F - 1.88f, F - 0.94f, 0.235f, 0.262f, kBlack, 0.004f, 8); mb.pushSurface(surfaces::Glass); b.over(F - 1.83f, F - 0.98f, 0.212f, 0.242f, kPane, 0.008f, 8);
+    b.side({F - 2.30f, 1.28f}, {F - 1.30f, 1.26f}, {F - 1.70f, H < 2.2f ? 1.86f : 1.92f}, {F - 2.30f, H < 2.2f ? 1.86f : 1.92f}, kPane, 0.008f, 6); mb.popSurface();
+    const Color gap = palette::shade(paint, -0.5f); for (float z : {F - 1.22f, F - 2.40f, F - 3.72f}) b.seam(z, 0.50f, z == F - 1.22f ? z + 0.04f : z, z == F - 1.22f ? 1.22f : H - 0.22f, gap, 0.014f); b.side({-F + 0.4f, 1.13f}, {F - 2.45f, 1.13f}, {F - 2.45f, 1.16f}, {-F + 0.4f, 1.16f}, gap, 0.006f, 3);
+    b.side({rear + 0.45f, 0.44f}, {front - 0.45f, 0.44f}, {front - 0.45f, 0.58f}, {rear + 0.45f, 0.58f}, kTrim, 0.014f, 4); for (float z : {F - 2.30f, F - 2.62f}) both(mb, {W + 0.012f, 1.04f, z}, {0.03f, 0.04f, 0.17f}, kBlack);
+    const float back = -F; box(mb, {0, 1.32f, back - 0.004f}, {0.014f, H - 1.0f, 0.012f}, gap); both(mb, {0.90f, 1.20f, back + 0.002f}, {0.11f, 0.52f, 0.03f}, palette::hex("7A1012")); both(mb, {0.90f, 1.30f, back - 0.008f}, {0.09f, 0.18f, 0.03f}, lamp(palette::hex("C01A17"))); both(mb, {0.90f, 1.04f, back - 0.008f}, {0.09f, 0.10f, 0.03f}, palette::hex("E08A1E"));
+    if (rng.chance(0.4f)) { mb.pushSurface(surfaces::Glass); both(mb, {0.44f, H - 0.62f, back - 0.006f}, {0.66f, 0.52f, 0.016f}, kPane); mb.popSurface(); } box(mb, {0, 0.50f, back - 0.02f}, {W * 1.9f, 0.16f, 0.12f}, kTrim); plate(mb, 0.78f, back - 0.012f, false);
+    const float nose = F; box(mb, {0, 0.70f, nose - 0.02f}, {1.25f, 0.20f, 0.06f}, kBlack); for (int i = 0; i < 3; ++i) box(mb, {0, 0.64f + 0.06f * float(i), nose + 0.012f}, {1.2f, 0.012f, 0.01f}, kSteel); box(mb, {0, 0.44f, nose - 0.05f}, {1.62f, 0.20f, 0.16f}, kTrim); plate(mb, 0.52f, nose + 0.034f, true);
+    mb.pushSurface(surfaces::Glass); b.side({F - 0.48f, 0.85f}, {F - 0.02f, 0.67f}, {F - 0.02f, 0.785f}, {F - 0.40f, 1.045f}, palette::hex("363C42"), 0.008f, 4); mb.popSurface(); b.side({F - 0.36f, 0.84f}, {F - 0.07f, 0.72f}, {F - 0.07f, 0.81f}, {F - 0.33f, 0.98f}, white(0), 0.018f, 3);
+    if (rng.chance(0.45f)) { const Color sign = pick(rng, kPaints); b.side({-F + 0.5f, 1.40f}, {F - 3.0f, 1.40f}, {F - 3.0f, 1.78f}, {-F + 0.5f, 1.78f}, sign, 0.006f, 2); }
+    if (rng.chance(0.25f)) for (float z : {-1.6f, -0.5f, 0.5f}) box(mb, {0, H + 0.06f, z}, {1.66f, 0.04f, 0.05f}, kSteel);
+    mb.popSurface(); for (float e : {-1.0f, 1.0f}) { wheel(mb, e * 0.965f, front, r, 0.23f, true, Rim::Steel, true, palette::hex("9A9EA4")); wheel(mb, e * 0.965f, rear, r, 0.23f, false, Rim::Steel, true, palette::hex("9A9EA4")); }
 }
 
 void pickup(MeshBuilder& mb, Rng& rng) {
-    const Color body = pick(rng, palette::CarBodies), dark = palette::hex("17191C"), trim = palette::hex("2A2D31");
-    constexpr float L = 0.53f, w = 0.215f, sill = 0.105f, belt = 0.305f, roof = 0.455f;
-    mb.pushSurface(surfaces::Paint);
-    const std::vector<Section> hull{{-L * 0.02f, w * 0.99f, sill, belt}, {L * 0.3f, w, sill, belt}, {L * 0.62f, w * 1.02f, sill, belt - 0.012f}, {L - 0.07f, w * 0.96f, sill, belt - 0.035f}, {L - 0.02f, w * 0.88f, sill + 0.01f, belt - 0.07f}, {L, w * 0.72f, sill + 0.04f, belt - 0.1f}};
-    shell(mb, hull, 5.0f, body); shellEnd(mb, hull.back(), 5.0f, 1.0f, body); shellEnd(mb, hull.front(), 5.0f, -1.0f, body);
-    // The bed: floor, sides, tailgate, and sometimes a load.
-    mb.addBox({0, sill + 0.05f, -L * 0.52f}, {w * 1.96f, 0.09f, L * 0.96f}, body);
-    for (float e : {-1.0f, 1.0f}) { mb.addBox({e * w * 0.95f, 0.245f, -L * 0.52f}, {0.034f, 0.125f, L * 0.96f}, body); mb.addBox({e * w * 0.95f, 0.312f, -L * 0.52f}, {0.04f, 0.012f, L * 0.96f}, trim); }
-    mb.addBox({0, 0.245f, -L + 0.012f}, {w * 1.9f, 0.13f, 0.026f}, body);
-    if (rng.chance(0.5f)) for (int i = 0; i < 3; ++i) mb.addBox({rng.range(-0.08f, 0.08f), 0.25f, -L * 0.25f - 0.13f * float(i)}, {0.14f, 0.1f, 0.1f}, palette::jitter(palette::hex("9A7244"), rng, 0.08f));
-    const std::vector<Section> top{{-L * 0.02f, w * 0.9f, belt - 0.02f, belt + 0.06f}, {L * 0.03f, w * 0.91f, belt - 0.02f, roof - 0.01f}, {L * 0.16f, w * 0.92f, belt - 0.02f, roof}, {L * 0.28f, w * 0.91f, belt - 0.02f, roof - 0.012f}, {L * 0.56f, w * 0.88f, belt - 0.02f, belt - 0.006f}};
-    mb.pushSurface(surfaces::Glass); shell(mb, top, 3.4f, kGlass); mb.popSurface();
-    const float a = kPi * 0.26f; shell(mb, top, 3.4f, body, 0.7f, 3.2f, a, kPi - a, 0.004f);
-    for (int s2 = 0; s2 < 2; ++s2) { shell(mb, top, 3.4f, body, 0.0f, 4.0f, s2 ? kPi - a : a - 0.17f, s2 ? kPi - a + 0.17f : a, 0.004f); shell(mb, top, 3.4f, body, 0.0f, 0.9f, s2 ? kPi - a : 0.0f, s2 ? kPi : a, 0.0035f); }
-    for (float e : {-1.0f, 1.0f}) {
-        bead(mb, {e * w * 0.72f, belt - 0.075f, L - 0.025f}, {0.04f, 0.026f, 0.026f}, lamp(palette::hex("F4F0DA")));
-        mb.addBox({e * w * 0.95f, 0.24f, -L + 0.002f}, {0.03f, 0.07f, 0.02f}, lamp(palette::hex("C0261F")));
-        bead(mb, {e * (w + 0.026f), belt + 0.03f, L * 0.42f}, {0.024f, 0.02f, 0.014f}, body);
-        mb.addBox({e * w * 0.99f, sill + 0.004f, L * 0.05f}, {0.03f, 0.018f, L * 0.56f}, trim);
+    const Color paint = palette::jitter(pick(rng, kPaints), rng, 0.02f); const float L = 5.35f, F = L * 0.5f, W = 0.96f, H = 1.82f, r = 0.39f, front = F - 0.95f, rear = -F + 1.20f, cab = -F + 1.62f;
+    Shape s; s.drop = 0.11f; s.top = Line{{cab, H - 0.12f}, {cab + 0.10f, H - 0.03f}, {0.2f, H}, {F - 2.12f, H - 0.05f}, {F - 1.50f, 1.32f}, {F - 1.34f, 1.24f}, {F - 0.5f, 1.17f}, {F - 0.14f, 1.10f}, {F - 0.03f, 1.00f}, {F, 0.90f}};
+    s.belt = Line{{cab, 1.12f}, {F - 1.4f, 1.12f}, {F - 0.4f, 1.06f}, {F - 0.08f, 0.95f}, {F, 0.80f}}; s.half = Line{{cab, W * 0.98f}, {0, W}, {front, W * 1.02f}, {F - 0.38f, W * 0.99f}, {F - 0.12f, W * 0.92f}, {F, W * 0.80f}};
+    s.sill = Line{{cab, 0.44f}, {F - 0.4f, 0.44f}, {F, 0.50f}}; s.rail = Line{{cab, 0.76f}, {F - 2.1f, 0.74f}, {F - 1.35f, 0.88f}, {F, 0.84f}}; s.arches = {{front, r + 0.05f, r + 0.10f}};
+    Shape t; t.box = true; t.drop = 0.03f; t.top = Line{{-F, 1.13f}, {-F + 0.05f, 1.15f}, {cab - 0.03f, 1.15f}}; t.belt = Line{{-F, 1.0f}, {cab, 1.0f}}; t.half = Line{{-F, W * 0.96f}, {-F + 0.06f, W * 0.99f}, {rear, W * 1.02f}, {cab - 0.03f, W * 0.99f}}; t.sill = Line{{-F, 0.52f}, {cab, 0.46f}}; t.rail = Line{{-F, 0.95f}, {cab, 0.95f}}; t.arches = {{rear, r + 0.05f, r + 0.10f}};
+    Body b(mb, s, gDetail), bed(mb, t, gDetail); mb.pushSurface(surfaces::Lacquer); b.skin(paint); bed.skin(paint); mirror(mb, b, F - 1.72f, 1.24f, rng.chance(0.5f) ? paint : kBlack, 1.3f); mb.popSurface(); well(mb, b, s.arches[0], 0.5f); well(mb, bed, t.arches[0], 0.5f);
+    mb.pushSurface(surfaces::Matt); mb.addFlatQuad({0, 1.160f, (-F + cab) * 0.5f}, W * 1.72f, cab + F - 0.16f, kBlack); mb.popSurface(); mb.pushSurface(surfaces::Paint);
+    if (rng.chance(0.55f)) for (int i = 0; i < 4; ++i) mb.addGroundedBox({rng.range(-0.4f, 0.4f), 1.16f, -F + 0.35f + 0.36f * float(i)}, {rng.range(0.4f, 0.7f), rng.range(0.16f, 0.38f), 0.30f}, palette::jitter(palette::hex(i % 2 ? "9A7244" : "6B7076"), rng, 0.05f));
+    mb.addFlatQuad({0, 0.52f, 0}, 1.5f, L * 0.86f, kBlack); mb.pushSurface(surfaces::Glass); b.over(F - 2.08f, F - 1.54f, 0.20f, 0.232f, kPane, 0.007f, 6);
+    const float mid = -0.02f; b.side({mid + 0.04f, 1.17f}, {F - 1.86f, 1.17f}, {F - 2.16f, 1.68f}, {mid + 0.05f, 1.69f}, kPane, 0.007f, 6); b.side({cab + 0.16f, 1.17f}, {mid - 0.04f, 1.17f}, {mid - 0.03f, 1.69f}, {cab + 0.18f, 1.66f}, kPane, 0.007f, 6); mb.addBox({0, 1.42f, cab - 0.004f}, {1.18f, 0.40f, 0.014f}, kPane); mb.popSurface();
+    const Color gap = palette::shade(paint, -0.5f); b.seam(F - 1.70f, 0.55f, F - 1.68f, 1.12f, gap); b.seam(mid, 0.55f, mid, 1.13f, gap); for (float z : {mid + 0.18f, cab + 0.34f}) both(mb, {W + 0.012f, 1.03f, z}, {0.03f, 0.04f, 0.18f}, kSteel); both(mb, {W * 0.95f, 0.42f, 0.18f}, {0.18f, 0.06f, 1.7f}, kTrim);
+    const float nose = F; box(mb, {0, 0.88f, nose - 0.02f}, {1.16f, 0.30f, 0.09f}, kBlack); mb.pushSurface(surfaces::Chrome); for (int i = 0; i < 3; ++i) box(mb, {0, 0.79f + 0.09f * float(i), nose + 0.03f}, {1.14f, 0.026f, 0.014f}, kSteel); box(mb, {0, 0.58f, nose - 0.03f}, {1.60f, 0.17f, 0.18f}, kSteel); box(mb, {0, 0.62f, -F - 0.04f}, {1.82f, 0.15f, 0.16f}, kSteel); mb.popSurface(); plate(mb, 0.58f, nose + 0.08f, true); plate(mb, 0.82f, -F - 0.012f, false);
+    mb.pushSurface(surfaces::Glass); b.side({F - 0.36f, 0.84f}, {F - 0.03f, 0.80f}, {F - 0.03f, 0.98f}, {F - 0.32f, 1.03f}, palette::hex("363C42"), 0.008f, 4); mb.popSurface(); b.side({F - 0.26f, 0.87f}, {F - 0.06f, 0.84f}, {F - 0.06f, 0.94f}, {F - 0.24f, 0.97f}, white(0), 0.012f, 3);
+    both(mb, {W * 0.88f, 0.98f, -F + 0.004f}, {0.15f, 0.26f, 0.04f}, palette::hex("7A1012")); both(mb, {W * 0.88f, 1.02f, -F - 0.010f}, {0.12f, 0.10f, 0.03f}, lamp(palette::hex("C01A17"))); mb.popSurface();
+    for (float e : {-1.0f, 1.0f}) { wheel(mb, e * 0.945f, front, r, 0.26f, true, Rim::Alloy); wheel(mb, e * 0.945f, rear, r, 0.26f, false, Rim::Alloy); }
+}
+
+void ambulance(MeshBuilder& mb, Rng& rng) {
+    (void)rng; const Color paint = palette::hex("EDF07A"), white0 = white(); const float L = 6.4f, F = L * 0.5f, r = 0.36f, front = F - 1.0f, rear = -F + 1.45f, cab = F - 2.35f;
+    Shape s; s.box = true; s.drop = 0.10f; s.top = Line{{cab, 2.30f}, {F - 2.0f, 2.30f}, {F - 1.82f, 2.16f}, {F - 0.98f, 1.38f}, {F - 0.86f, 1.30f}, {F - 0.38f, 1.16f}, {F - 0.14f, 1.02f}, {F - 0.04f, 0.88f}, {F, 0.76f}}; s.belt = Line{{cab, 1.22f}, {F - 0.95f, 1.16f}, {F - 0.4f, 1.06f}, {F - 0.12f, 0.93f}, {F - 0.02f, 0.80f}, {F, 0.66f}};
+    s.half = Line{{cab, 1.0f}, {F - 0.9f, 1.0f}, {F - 0.42f, 0.965f}, {F - 0.14f, 0.87f}, {F, 0.66f}}; s.sill = Line{{cab, 0.36f}, {F, 0.36f}}; s.rail = Line{{cab, 0.88f}, {F - 1.0f, 0.90f}, {F, 0.76f}}; s.arches = {{front, r + 0.02f, r + 0.07f}};
+    Shape t; t.box = true; t.drop = 0.06f; t.top = Line{{-F, 2.62f}, {-F + 0.05f, 2.66f}, {cab - 0.05f, 2.66f}, {cab + 0.02f, 2.60f}}; t.belt = Line{{-F, 1.3f}, {cab, 1.3f}}; t.half = Line{{-F, 1.09f}, {-F + 0.05f, 1.12f}, {cab, 1.12f}, {cab + 0.02f, 1.08f}}; t.sill = Line{{-F, 0.40f}, {cab, 0.40f}}; t.rail = Line{{-F, 0.95f}, {cab, 0.95f}}; t.arches = {{rear, r + 0.02f, r + 0.08f}};
+    Body b(mb, s, gDetail), room(mb, t, gDetail); mb.pushSurface(surfaces::Lacquer); b.skin(paint); room.skin(paint); mirror(mb, b, F - 1.42f, 1.42f, kTrim, 1.5f); mb.popSurface(); well(mb, b, s.arches[0], 0.5f); well(mb, room, t.arches[0], 0.55f);
+    mb.pushSurface(surfaces::Glass); b.over(F - 1.80f, F - 0.98f, 0.212f, 0.242f, kPane, 0.008f, 8); b.side({F - 2.22f, 1.28f}, {F - 1.30f, 1.26f}, {F - 1.70f, 1.92f}, {F - 2.22f, 1.92f}, kPane, 0.008f, 6); room.side({-0.9f, 1.72f}, {-0.1f, 1.72f}, {-0.1f, 2.2f}, {-0.9f, 2.2f}, kPane, 0.008f, 3); both(mb, {0.48f, 1.95f, -F - 0.006f}, {0.6f, 0.55f, 0.016f}, kPane); mb.popSurface();
+    mb.pushSurface(surfaces::Paint); const Color green = palette::hex("1C7A45"), yellow = palette::hex("E8EE3A"); const int n = 9;
+    for (int i = 0; i < n; ++i) for (int k = 0; k < 2; ++k) { const float a = lerpf(-F + 0.06f, cab - 0.06f, float(i) / n), z = lerpf(-F + 0.06f, cab - 0.06f, float(i + 1) / n), y = 1.02f + 0.28f * float(k); room.side({a, y}, {z, y}, {z, y + 0.28f}, {a, y + 0.28f}, (i + k) % 2 ? green : yellow, 0.006f, 1); }
+    for (int i = 0; i < 6; ++i) both(mb, {0.18f + 0.18f * float(i), 0.95f, -F - 0.008f}, {0.09f, 0.75f, 0.012f}, i % 2 ? palette::hex("C8261F") : yellow); room.side({-F + 0.4f, 1.76f}, {-F + 1.7f, 1.76f}, {-F + 1.7f, 2.10f}, {-F + 0.4f, 2.10f}, white0, 0.007f, 2); room.side({-F + 0.96f, 1.80f}, {-F + 1.10f, 1.80f}, {-F + 1.10f, 2.06f}, {-F + 0.96f, 2.06f}, palette::hex("2A5CC0"), 0.010f, 1); room.side({-F + 0.90f, 1.865f}, {-F + 1.16f, 1.865f}, {-F + 1.16f, 1.995f}, {-F + 0.90f, 1.995f}, palette::hex("2A5CC0"), 0.010f, 1);
+    for (float z : {cab - 0.25f, -F + 0.25f}) { mb.addBox({0, 2.70f, z}, {1.7f, 0.06f, 0.30f}, kTrim); both(mb, {0.60f, 2.77f, z}, {0.52f, 0.12f, 0.28f}, lamp(palette::hex("2F6BEB"))); } both(mb, {0.98f, 0.75f, -F - 0.004f}, {0.13f, 0.30f, 0.03f}, lamp(palette::hex("C01A17")));
+    box(mb, {0, 0.70f, F - 0.02f}, {1.25f, 0.20f, 0.06f}, kBlack); box(mb, {0, 0.44f, F - 0.05f}, {1.62f, 0.20f, 0.16f}, kTrim); box(mb, {0, 0.44f, -F - 0.05f}, {2.1f, 0.16f, 0.20f}, kTrim); plate(mb, 0.52f, F + 0.034f, true); plate(mb, 0.62f, -F - 0.02f, false); mb.addFlatQuad({0, 0.46f, 0}, 1.8f, L * 0.9f, kBlack);
+    mb.pushSurface(surfaces::Glass); b.side({F - 0.48f, 0.85f}, {F - 0.02f, 0.67f}, {F - 0.02f, 0.785f}, {F - 0.40f, 1.045f}, palette::hex("363C42"), 0.008f, 4); mb.popSurface(); b.side({F - 0.36f, 0.84f}, {F - 0.07f, 0.72f}, {F - 0.07f, 0.81f}, {F - 0.33f, 0.98f}, white(0), 0.018f, 3); mb.popSurface();
+    for (float e : {-1.0f, 1.0f}) { wheel(mb, e * 0.965f, front, r, 0.24f, true, Rim::Steel, true, palette::hex("9A9EA4")); wheel(mb, e * 1.08f, rear, r, 0.42f, false, Rim::Steel, true, palette::hex("9A9EA4")); }
+}
+
+void motorbike(MeshBuilder& mb, Rng& rng) {
+    const Color paint = pick(rng, kPaints), frame = palette::hex("24262A"); const float r = 0.315f, f = 0.72f, k = -0.70f;
+    const auto tube = [&](const Vec3& a, const Vec3& b, float w, const Color& c) { const Vec3 d = b - a; const float l = d.length(); mb.pushMatrix(); mb.translate(a); mb.rotateY(std::atan2(d.x, d.z) * kRad2Deg); mb.rotateX(std::acos(clampf(d.y / l, -1, 1)) * kRad2Deg); mb.addCylinder({}, w, w, l, 7, c, true); mb.popMatrix(); };
+    wheel(mb, 0.06f, f, r, 0.12f, true, Rim::Alloy); wheel(mb, 0.09f, k, r, 0.18f, false, Rim::Alloy);
+    mb.pushSurface(surfaces::Metal); for (float e : {-0.10f, 0.10f}) { tube({e, r, f}, {e, 0.92f, f - 0.24f}, 0.026f, kSteel); tube({e, r, k}, {e * 0.9f, 0.42f, -0.12f}, 0.030f, frame); } mb.addBox({0, 0.44f, 0.06f}, {0.34f, 0.32f, 0.42f}, palette::hex("3B3E43")); for (int i = 0; i < 5; ++i) mb.addBox({0, 0.52f + 0.035f * float(i), 0.18f}, {0.38f, 0.012f, 0.20f}, palette::hex("5A5D62")); tube({0.17f, 0.32f, 0.10f}, {0.19f, 0.48f, -0.78f}, 0.055f, kSteel); mb.popSurface();
+    mb.pushSurface(surfaces::Lacquer); ball(mb, {0, 0.82f, 0.10f}, {0.155f, 0.14f, 0.32f}, paint); ball(mb, {0, 0.84f, 0.56f}, {0.17f, 0.17f, 0.19f}, paint); ball(mb, {0, 0.86f, -0.66f}, {0.11f, 0.07f, 0.26f}, paint); mb.addBox({0, r * 2.02f, f}, {0.13f, 0.02f, 0.34f}, paint); mb.popSurface();
+    mb.pushSurface(surfaces::Matt); ball(mb, {0, 0.80f, -0.30f}, {0.15f, 0.07f, 0.34f}, kBlack); mb.popSurface(); mb.pushSurface(surfaces::Glass); mb.pushMatrix(); mb.translate({0, 1.05f, 0.55f}); mb.rotateX(-42.0f); mb.addBox({}, {0.26f, 0.24f, 0.012f}, kPane); mb.popMatrix(); mb.popSurface();
+    tube({-0.33f, 0.98f, 0.40f}, {0.33f, 0.98f, 0.40f}, 0.016f, frame); for (float e : {-1.0f, 1.0f}) { tube({e * 0.31f, 0.98f, 0.40f}, {e * 0.36f, 1.12f, 0.44f}, 0.009f, frame); ball(mb, {e * 0.37f, 1.14f, 0.44f}, {0.06f, 0.035f, 0.018f}, frame); }
+    ball(mb, {0, 0.84f, 0.73f}, {0.09f, 0.07f, 0.04f}, white(0)); mb.addBox({0, 0.86f, -0.92f}, {0.14f, 0.045f, 0.03f}, lamp(palette::hex("C01A17"))); mb.addBox({0, 0.66f, -0.96f}, {0.20f, 0.14f, 0.01f}, palette::hex("E2C23A"));
+    // Whoever is riding it: leathers, gloves and boots, bent to the bars, in a helmet.
+    const Color suit = pick(rng, kPaints); const Color leather = rng.chance(0.75f) ? palette::hex("1A1C20") : palette::shade(suit, -0.3f), denim = palette::hex("232A38");
+    mb.pushSurface(surfaces::Cloth);
+    const auto limb = [&](const Vec3& a, const Vec3& b, float ra, float rb, const Color& c) { const Vec3 d = b - a; const float l = d.length(); mb.pushMatrix(); mb.translate(a); mb.rotateY(std::atan2(d.x, d.z) * kRad2Deg); mb.rotateX(std::acos(clampf(d.y / l, -1, 1)) * kRad2Deg); mb.addCylinder({}, ra, rb, l, gDetail ? 12 : 7, c, false); mb.popMatrix(); ball(mb, b, {rb, rb, rb}, c); ball(mb, a, {ra, ra, ra}, c); };
+    limb({0, 0.92f, -0.36f}, {0, 1.36f, -0.06f}, 0.155f, 0.175f, leather); ball(mb, {0, 0.93f, -0.38f}, {0.19f, 0.14f, 0.18f}, denim);
+    for (float e : {-1.0f, 1.0f}) { limb({e * 0.19f, 1.35f, -0.06f}, {e * 0.31f, 1.12f, 0.14f}, 0.075f, 0.052f, leather); limb({e * 0.31f, 1.12f, 0.14f}, {e * 0.29f, 1.00f, 0.39f}, 0.052f, 0.040f, leather); limb({e * 0.11f, 0.92f, -0.32f}, {e * 0.22f, 0.74f, 0.10f}, 0.095f, 0.068f, denim); limb({e * 0.22f, 0.74f, 0.10f}, {e * 0.19f, 0.36f, -0.12f}, 0.066f, 0.048f, denim); ball(mb, {e * 0.19f, 0.31f, -0.05f}, {0.05f, 0.05f, 0.13f}, kBlack); ball(mb, {e * 0.29f, 0.995f, 0.40f}, {0.045f, 0.045f, 0.06f}, kBlack); }
+    mb.popSurface(); mb.pushSurface(surfaces::Lacquer); ball(mb, {0, 1.60f, 0.02f}, {0.135f, 0.150f, 0.165f}, rng.chance(0.4f) ? kBlack : paint); mb.popSurface(); mb.pushSurface(surfaces::Glass); ball(mb, {0, 1.615f, 0.075f}, {0.115f, 0.058f, 0.125f}, kPane); mb.popSurface();
+}
+
+// The side of something long and flat with a wheel opening in it, for buses.
+void bus(MeshBuilder& mb, Rng& rng, const Color& paint, bool twoDecks) {
+    const float L = 11.0f, F = L * 0.5f, W = 1.27f, H = twoDecks ? 4.25f : 3.02f, r = 0.48f, front = F - 2.65f, rear = -F + 2.95f; const Color dark = palette::shade(paint, -0.18f), light = palette::hex("E9EBEC");
+    Shape s; s.box = true; s.drop = 0.14f; s.lean = twoDecks ? 0.045f : 0.05f; s.top = Line{{-F, H - 0.16f}, {-F + 0.10f, H - 0.03f}, {-F + 0.5f, H}, {F - 0.6f, H}, {F - 0.16f, H - 0.06f}, {F, H - 0.22f}}; s.belt = Line{{-F, 1.25f}, {F, 1.25f}};
+    s.half = Line{{-F, W * 0.93f}, {-F + 0.10f, W * 0.985f}, {-F + 0.4f, W}, {F - 0.5f, W}, {F - 0.20f, W * 0.965f}, {F - 0.05f, W * 0.89f}, {F, W * 0.82f}}; s.sill = Line{{-F, 0.40f}, {-F + 1.0f, 0.32f}, {F - 0.4f, 0.30f}, {F, 0.34f}}; s.rail = Line{{-F, 0.94f}, {F, 0.94f}}; s.arches = {{front, r + 0.01f, r + 0.10f}, {rear, r + 0.01f, r + 0.10f}};
+    Body b(mb, s, gDetail); mb.pushSurface(surfaces::Lacquer); b.skin(paint); mb.popSurface(); for (const auto& w : s.arches) well(mb, b, w, 0.62f); mb.pushSurface(surfaces::Paint); mb.addFlatQuad({0, 0.42f, 0}, 2.1f, L * 0.94f, kBlack);
+    // A band of glass each side, with pillars; the doors by the driver, on the left.
+    const float g0 = 1.32f, g1 = twoDecks ? 2.18f : 2.50f; const auto windows = [&](float y0, float y1, float z0, float z1, int n) {
+        b.side({z0 - 0.05f, y0 - 0.05f}, {z1 + 0.05f, y0 - 0.05f}, {z1 + 0.05f, y1 + 0.05f}, {z0 - 0.05f, y1 + 0.05f}, kBlack, 0.004f, 10); mb.pushSurface(surfaces::Glass);
+        for (int i = 0; i < n; ++i) { const float a = lerpf(z0, z1, float(i) / float(n)) + 0.035f, z = lerpf(z0, z1, float(i + 1) / float(n)) - 0.035f; b.side({a, y0}, {z, y0}, {z, y1}, {a, y1}, kPane.withAlpha(0.7f), 0.012f, 2); } mb.popSurface(); };
+    windows(g0, g1, -F + 0.55f, F - 1.62f, 6); if (twoDecks) windows(2.78f, 3.66f, -F + 0.45f, F - 0.55f, 7);
+    b.side({-F + 0.3f, 0.36f}, {rear - r - 0.14f, 0.36f}, {rear - r - 0.14f, 0.62f}, {-F + 0.3f, 0.62f}, dark, 0.006f, 2); b.side({rear + r + 0.14f, 0.34f}, {front - r - 0.14f, 0.34f}, {front - r - 0.14f, 0.62f}, {rear + r + 0.14f, 0.62f}, dark, 0.006f, 4);
+    if (gDetail) for (float z = rear + 0.9f; z < front - 0.7f; z += 0.95f) b.seam(z, 0.36f, z, 1.22f, palette::shade(paint, -0.35f), 0.012f);
+    mb.pushSurface(surfaces::Glass); for (float e : {0.0f, 0.62f}) { const float z = F - 0.86f - e * 0.0f; (void)z; mb.addBox({-W - 0.004f, 1.40f, F - 0.62f - e}, {0.02f, 2.0f, 0.56f}, kPane); mb.addBox({W * 0.995f, 1.85f, F - 0.95f}, {0.016f, 0.95f, 1.05f}, kPane); } mb.popSurface(); for (float e : {-0.30f, 0.32f, 0.94f}) mb.addBox({-W - 0.012f, 1.40f, F - 0.62f - e}, {0.02f, 2.06f, 0.05f}, kBlack);
+    // The front: one deep screen, where it is going, lamps. The back: a window, lamps, the engine's grille.
+    const float nose = F; mb.pushMatrix(); mb.translate({0, 1.22f, nose + 0.006f}); mb.rotateX(-s.lean * kRad2Deg); const float glass = twoDecks ? 1.16f : 1.30f; mb.addBox({0, glass * 0.5f, 0}, {2.06f, glass + 0.08f, 0.02f}, kBlack); mb.pushSurface(surfaces::Glass); mb.addBox({0, glass * 0.5f, 0.008f}, {1.98f, glass, 0.02f}, kPane); mb.popSurface();
+    mb.addBox({0, glass + 0.17f, 0.002f}, {1.80f, 0.27f, 0.03f}, kBlack); mb.addBox({-0.55f, glass + 0.17f, 0.014f}, {0.34f, 0.18f, 0.02f}, lamp(palette::hex("FFB23A"))); for (int i = 0; i < 7; ++i) mb.addBox({-0.18f + 0.145f * float(i), glass + 0.17f, 0.014f}, {i % 3 == 2 ? 0.05f : 0.10f, 0.12f, 0.02f}, lamp(palette::hex("FFB23A"))); for (float e : {-0.45f, 0.45f}) { mb.pushMatrix(); mb.translate({e, 0.10f, 0.03f}); mb.rotateZ(62.0f); mb.addBox({0.38f, 0, 0}, {0.76f, 0.02f, 0.012f}, kBlack); mb.popMatrix(); } mb.popMatrix();
+    if (twoDecks) { mb.pushMatrix(); mb.translate({0, 3.22f, nose + 0.006f - s.lean * 2.0f}); mb.rotateX(-s.lean * kRad2Deg); mb.addBox({0, 0, 0}, {2.06f, 0.96f, 0.02f}, kBlack); mb.pushSurface(surfaces::Glass); mb.addBox({0, 0, 0.008f}, {1.98f, 0.88f, 0.02f}, kPane); mb.popSurface(); mb.popMatrix(); }
+    both(mb, {0.76f, 0.80f, nose + 0.004f}, {0.42f, 0.17f, 0.03f}, palette::hex("2B3036")); both(mb, {0.82f, 0.80f, nose + 0.018f}, {0.17f, 0.11f, 0.02f}, white(0)); both(mb, {0.62f, 0.80f, nose + 0.018f}, {0.10f, 0.09f, 0.02f}, palette::hex("E08A1E")); mb.addBox({0, 0.46f, nose + 0.0f}, {2.05f, 0.22f, 0.05f}, dark); plate(mb, 0.52f, nose + 0.034f, true); mb.addBox({0, 0.98f, nose + 0.004f}, {0.30f, 0.09f, 0.02f}, kSteel);
+    mb.addBox({0, 1.02f, -F - 0.004f}, {1.5f, 0.62f, 0.02f}, kTrim); for (int i = 0; i < 7; ++i) mb.addBox({0, 0.78f + 0.08f * float(i), -F - 0.016f}, {1.44f, 0.02f, 0.012f}, palette::hex("34373B")); mb.pushSurface(surfaces::Glass); mb.addBox({0, twoDecks ? 3.25f : 2.05f, -F - 0.004f + (twoDecks ? 0.0f : 0.0f)}, {1.75f, 0.72f, 0.02f}, kPane); mb.popSurface();
+    both(mb, {1.02f, 1.15f, -F - 0.004f}, {0.16f, 0.70f, 0.03f}, palette::hex("7A1012")); both(mb, {1.02f, 1.32f, -F - 0.016f}, {0.13f, 0.20f, 0.02f}, lamp(palette::hex("C01A17"))); both(mb, {1.02f, 1.04f, -F - 0.016f}, {0.13f, 0.14f, 0.02f}, palette::hex("E08A1E")); mb.addBox({0, 0.52f, -F - 0.02f}, {2.2f, 0.20f, 0.08f}, dark); plate(mb, 0.70f, -F - 0.03f, false);
+    for (float e : {-1.0f, 1.0f}) { mb.addBox({e * (W + 0.12f), H > 4 ? 2.34f : 2.62f, F - 0.10f}, {0.26f, 0.04f, 0.04f}, kBlack); mb.addBox({e * (W + 0.20f), H > 4 ? 2.10f : 2.36f, F - 0.04f}, {0.20f, 0.44f, 0.09f}, kBlack); }
+    if (!twoDecks) { mb.addBox({0, H + 0.10f, -1.6f}, {1.8f, 0.22f, 2.2f}, light); mb.addBox({0, H + 0.06f, 2.4f}, {1.3f, 0.12f, 1.0f}, light); }
+    if (rng.chance(0.8f)) b.side({rear + 0.75f, 0.78f}, {front - 0.85f, 0.78f}, {front - 0.85f, 1.20f}, {rear + 0.75f, 1.20f}, pick(rng, kPaints), 0.010f, 4);
+    mb.popSurface(); for (float e : {-1.0f, 1.0f}) { wheel(mb, e * 1.23f, front, r, 0.28f, true, Rim::Lorry, true, kSteel); wheel(mb, e * 1.23f, rear, r, 0.56f, false, Rim::Lorry, true, kSteel); }
+}
+
+void schoolBus(MeshBuilder& mb, Rng& rng) {
+    (void)rng; const Color paint = palette::hex("E9A21B"), black = kBlack; const float L = 10.4f, F = L * 0.5f, W = 1.22f, H = 3.05f, r = 0.48f, front = F - 1.0f, rear = -F + 2.9f, face = F - 1.75f;
+    Shape s; s.box = true; s.drop = 0.22f; s.top = Line{{-F, H - 0.14f}, {-F + 0.12f, H - 0.03f}, {0, H}, {face - 0.15f, H - 0.02f}, {face, H - 0.16f}}; s.belt = Line{{-F, 1.4f}, {face, 1.4f}}; s.half = Line{{-F, W * 0.95f}, {-F + 0.10f, W}, {face - 0.15f, W}, {face, W * 0.94f}}; s.sill = Line{{-F, 0.55f}, {face, 0.55f}}; s.rail = Line{{-F, 0.90f}, {face, 0.90f}}; s.arches = {{rear, r + 0.06f, r + 0.12f}};
+    Shape t; t.drop = 0.14f; t.top = Line{{face - 0.1f, 1.72f}, {face + 0.3f, 1.68f}, {F - 0.35f, 1.56f}, {F - 0.08f, 1.42f}, {F, 1.26f}}; t.belt = Line{{face - 0.1f, 1.38f}, {F - 0.3f, 1.30f}, {F, 1.10f}}; t.half = Line{{face - 0.1f, 1.08f}, {front, 1.10f}, {F - 0.3f, 1.02f}, {F - 0.05f, 0.90f}, {F, 0.80f}}; t.sill = Line{{face - 0.1f, 0.55f}, {F, 0.55f}}; t.rail = Line{{face - 0.1f, 0.80f}, {F, 0.78f}}; t.arches = {{front, r + 0.04f, r + 0.10f}};
+    Body b(mb, s, gDetail), bonnet(mb, t, gDetail); mb.pushSurface(surfaces::Lacquer); b.skin(paint); bonnet.skin(paint); mb.popSurface(); well(mb, b, s.arches[0], 0.6f); well(mb, bonnet, t.arches[0], 0.55f); mb.pushSurface(surfaces::Paint);
+    for (float y : {0.72f, 1.14f, 1.46f}) b.side({-F + 0.1f, y}, {face - 0.1f, y}, {face - 0.1f, y + 0.055f}, {-F + 0.1f, y + 0.055f}, black, 0.012f, 8); b.side({-F + 0.5f, 1.58f}, {face - 1.15f, 1.58f}, {face - 1.15f, 2.40f}, {-F + 0.5f, 2.40f}, black, 0.005f, 8); mb.pushSurface(surfaces::Glass);
+    const int n = 10; const float z0 = -F + 0.55f, z1 = face - 1.2f; for (int i = 0; i < n; ++i) { const float a = lerpf(z0, z1, float(i) / n) + 0.045f, z = lerpf(z0, z1, float(i + 1) / n) - 0.045f; b.side({a, 1.62f}, {z, 1.62f}, {z, 1.96f}, {a, 1.96f}, kPane.withAlpha(0.7f), 0.012f, 1); b.side({a, 2.00f}, {z, 2.00f}, {z, 2.36f}, {a, 2.36f}, kPane.withAlpha(0.7f), 0.012f, 1); }
+    mb.addBox({W + 0.002f, 1.66f, face - 0.62f}, {0.02f, 1.75f, 0.72f}, kPane); mb.addBox({-W - 0.002f, 1.98f, face - 0.62f}, {0.02f, 0.82f, 0.80f}, kPane); mb.addBox({0, 2.18f, face + 0.012f}, {1.98f, 0.86f, 0.02f}, kPane); mb.addBox({0, 1.96f, -F - 0.006f}, {0.8f, 0.8f, 0.02f}, kPane); both(mb, {0.80f, 1.96f, -F - 0.004f}, {0.5f, 0.6f, 0.02f}, kPane); mb.popSurface();
+    for (float z : {face + 0.02f, -F - 0.012f}) { mb.addBox({0, 2.77f, z}, {1.2f, 0.15f, 0.02f}, paint); for (int i = 0; i < 9; ++i) mb.addBox({-0.42f + 0.105f * float(i), 2.77f, z + (z > 0 ? 0.012f : -0.012f)}, {i == 6 ? 0.02f : 0.07f, 0.09f, 0.01f}, black); both(mb, {0.92f, 2.76f, z}, {0.17f, 0.17f, 0.04f}, lamp(palette::hex("D9302A"))); both(mb, {0.72f, 2.76f, z}, {0.14f, 0.14f, 0.04f}, lamp(palette::hex("F2A32C"))); }
+    mb.addBox({-W - 0.05f, 1.32f, face - 1.5f}, {0.03f, 0.44f, 0.44f}, palette::hex("C8241E")); mb.addBox({-W - 0.07f, 1.32f, face - 1.5f}, {0.01f, 0.10f, 0.34f}, white());
+    box(mb, {0, 1.02f, F + 0.0f}, {1.1f, 0.56f, 0.03f}, black); for (int i = 0; i < 6; ++i) box(mb, {0, 0.80f + 0.09f * float(i), F + 0.02f}, {1.04f, 0.03f, 0.02f}, kSteel); both(mb, {0.74f, 1.02f, F - 0.02f}, {0.24f, 0.24f, 0.07f}, kSteel); both(mb, {0.74f, 1.02f, F + 0.02f}, {0.18f, 0.18f, 0.02f}, white(0)); box(mb, {0, 0.60f, F + 0.06f}, {2.3f, 0.26f, 0.12f}, black); box(mb, {0, 0.60f, -F - 0.06f}, {2.4f, 0.26f, 0.12f}, black);
+    both(mb, {1.02f, 1.20f, -F - 0.006f}, {0.18f, 0.18f, 0.03f}, lamp(palette::hex("C01A17"))); for (float e : {-1.0f, 1.0f}) { mb.addBox({e * 1.36f, 2.05f, face + 0.25f}, {0.20f, 0.40f, 0.06f}, black); mb.addBox({e * 1.22f, 2.24f, face + 0.14f}, {0.30f, 0.03f, 0.03f}, black); } mb.addFlatQuad({0, 0.60f, 0}, 2.0f, L * 0.9f, black); mb.popSurface();
+    for (float e : {-1.0f, 1.0f}) { wheel(mb, e * 1.10f, front, r, 0.28f, true, Rim::Lorry, true, palette::hex("2A2C30")); wheel(mb, e * 1.17f, rear, r, 0.54f, false, Rim::Lorry, true, palette::hex("2A2C30")); }
+}
+
+// --- lorries ------------------------------------------------------------------
+
+constexpr float kLorryWheel = 0.50f;
+const Color kCabs[] = {palette::hex("EEF0F1"), palette::hex("EEF0F1"), palette::hex("1F4E8C"), palette::hex("B02420"), palette::hex("D9781E"), palette::hex("2C5B3C"), palette::hex("8A9097"), palette::hex("E3B11F")};
+
+// A cab over its engine, the nose at `nose`. Returns nothing; the axle is 1.45 behind the nose.
+void lorryCab(MeshBuilder& mb, const Color& paint, float nose, float height, float deep, bool sleeper, bool grey = true) {
+    const float back = nose - deep, W = 1.24f, axle = nose - 1.45f; Shape s; s.box = true; s.drop = 0.13f; s.lean = 0.075f;
+    s.top = Line{{back, height - 0.05f}, {back + 0.08f, height}, {nose - 0.7f, height}, {nose - 0.22f, height - 0.07f}, {nose, height - 0.26f}}; s.belt = Line{{back, 1.72f}, {nose, 1.72f}}; s.half = Line{{back, W * 0.97f}, {back + 0.06f, W}, {nose - 0.45f, W}, {nose - 0.18f, W * 0.965f}, {nose - 0.04f, W * 0.90f}, {nose, W * 0.84f}};
+    s.sill = Line{{back, 0.92f}, {axle - 0.7f, 0.92f}, {axle + 0.62f, 0.50f}, {nose, 0.46f}}; s.rail = Line{{back, 0.93f}, {nose, 0.92f}}; s.arches = {{axle, kLorryWheel + 0.03f, kLorryWheel + 0.13f}};
+    Body b(mb, s, gDetail); mb.pushSurface(surfaces::Lacquer); b.skin(paint); mb.popSurface(); well(mb, b, s.arches[0], 0.66f); mb.pushSurface(surfaces::Paint); const Color low = grey ? palette::hex("2A2D31") : palette::shade(paint, -0.25f);
+    const float g0 = 1.78f, g1 = std::min(height - 0.36f, 2.62f), tilt = -s.lean * kRad2Deg;
+    // The screen, the visor over it, and the wipers.
+    mb.pushMatrix(); mb.translate({0, g0, nose + 0.008f - s.lean * (g0 - 1.0f)}); mb.rotateX(tilt); const float h = g1 - g0 + 0.06f; mb.addBox({0, h * 0.5f, 0}, {2.12f, h + 0.10f, 0.02f}, kBlack); mb.pushSurface(surfaces::Glass); mb.addBox({0, h * 0.5f, 0.010f}, {2.02f, h, 0.02f}, kPane); mb.popSurface(); mb.pushMatrix(); mb.translate({0, h + 0.10f, 0.06f}); mb.rotateX(24.0f); mb.addBox({}, {2.10f, 0.22f, 0.02f}, palette::hex("23282D")); mb.popMatrix(); for (float e : {-0.75f, 0.05f}) { mb.pushMatrix(); mb.translate({e, 0.02f, 0.035f}); mb.rotateZ(12.0f); mb.addBox({0.34f, 0, 0}, {0.68f, 0.025f, 0.014f}, kBlack); mb.popMatrix(); } mb.popMatrix();
+    mb.pushSurface(surfaces::Glass); const float d0 = nose - 1.22f, d1 = nose - 0.20f; b.side({d0, 1.74f}, {d1 - 0.02f, 1.64f}, {d1 - 0.10f, g1}, {d0, g1}, kPane, 0.010f, 4); mb.popSurface(); if (gDetail) { const Color gap = palette::shade(paint, -0.5f); b.seam(d0 - 0.06f, 0.95f, d0 - 0.06f, height - 0.26f, gap, 0.014f); b.seam(d1 + 0.05f, 0.72f, d1 - 0.02f, g1 + 0.05f, gap, 0.014f); } both(mb, {W + 0.012f, 1.52f, d0 + 0.12f}, {0.03f, 0.05f, 0.20f}, kBlack);
+    // Grille, bumper, steps and lamps.
+    mb.addBox({0, 1.28f, nose + 0.004f}, {1.66f, 0.66f, 0.03f}, low); for (int i = 0; i < 6; ++i) mb.addBox({0, 1.02f + 0.105f * float(i), nose + 0.024f}, {1.56f, 0.045f, 0.02f}, i == 5 ? kSteel : palette::hex("121315")); mb.addBox({0, 1.70f, nose - 0.03f}, {0.5f, 0.09f, 0.03f}, kSteel);
+    mb.addBox({0, 0.62f, nose - 0.04f}, {2.36f, 0.42f, 0.22f}, low); mb.addBox({0, 0.70f, nose + 0.074f}, {1.0f, 0.15f, 0.01f}, kBlack); plate(mb, 0.54f, nose + 0.080f, true); both(mb, {0.90f, 0.68f, nose + 0.072f}, {0.46f, 0.20f, 0.02f}, palette::hex("30363C")); both(mb, {0.98f, 0.70f, nose + 0.084f}, {0.20f, 0.12f, 0.02f}, white(0)); both(mb, {0.78f, 0.70f, nose + 0.084f}, {0.13f, 0.11f, 0.02f}, white(0)); both(mb, {1.17f, 0.70f, nose - 0.10f}, {0.05f, 0.12f, 0.18f}, palette::hex("E08A1E"));
+    for (float y : {0.60f, 0.98f}) both(mb, {W - 0.02f, y, nose - 0.62f}, {0.10f, 0.05f, 0.52f}, kBlack);
+    for (float e : {-1.0f, 1.0f}) { const float z = nose - 0.16f; mb.addBox({e * (W + 0.14f), g1 - 0.02f, z}, {0.30f, 0.04f, 0.05f}, kBlack); mb.addBox({e * (W + 0.14f), g0 + 0.02f, z}, {0.30f, 0.04f, 0.05f}, kBlack); mb.addBox({e * (W + 0.21f), (g0 + g1) * 0.5f, z}, {0.24f, g1 - g0 - 0.04f, 0.13f}, grey ? palette::hex("26292D") : paint); }
+    if (sleeper) { mb.pushSurface(surfaces::Lacquer); Shape t; t.box = true; t.drop = 0.10f; t.top = Line{{back + 0.05f, height + 0.62f}, {back + 0.5f, height + 0.60f}, {nose - 0.75f, height + 0.20f}, {nose - 0.45f, height - 0.02f}}; t.belt = Line{{back, height}, {nose, height - 0.1f}}; t.half = Line{{back, 1.20f}, {nose - 0.45f, 1.02f}}; t.sill = Line{{back, height - 0.12f}, {nose, height - 0.12f}}; t.rail = Line{{back, 0.90f}, {nose, 0.80f}}; Body top(mb, t, gDetail); top.skin(paint); mb.popSurface(); both(mb, {0.55f, height + 0.30f, nose - 0.86f}, {0.24f, 0.08f, 0.10f}, white(0)); }
+    mb.popSurface(); for (float e : {-1.0f, 1.0f}) wheel(mb, e * 1.21f, axle, kLorryWheel, 0.31f, true, Rim::Lorry, true, kSteel);
+}
+
+// The frame between, with tanks and guards along it, and the back axles.
+void lorryFrame(MeshBuilder& mb, float front, float back, std::initializer_list<float> axles, bool guards = true) {
+    mb.pushSurface(surfaces::Paint); const Color iron = palette::hex("26282C"); both(mb, {0.40f, 0.86f, (front + back) * 0.5f}, {0.09f, 0.26f, front - back}, iron); for (float z = back + 0.4f; z < front; z += 1.1f) mb.addBox({0, 0.86f, z}, {0.8f, 0.14f, 0.10f}, iron);
+    float first = -99; for (float a : axles) first = std::max(first, a); const float g0 = first + 0.75f, g1 = front - 0.55f;
+    if (guards && g1 - g0 > 0.7f) { for (float y : {0.62f, 0.90f}) both(mb, {1.20f, y, (g0 + g1) * 0.5f}, {0.04f, 0.13f, g1 - g0}, palette::hex("B6BABF")); mb.pushSurface(surfaces::Chrome); mb.pushMatrix(); mb.translate({0.92f, 0.76f, g1 - 0.95f}); mb.rotateX(90.0f); mb.addCylinder({}, 0.29f, 0.29f, 0.9f, 16, kSteel, true, true); mb.popMatrix(); mb.popSurface(); mb.addBox({-0.94f, 0.76f, g1 - 0.45f}, {0.42f, 0.46f, 0.6f}, iron); }
+    for (float a : axles) { mb.pushMatrix(); mb.translate({-1.1f, kLorryWheel, a}); mb.rotateZ(-90.0f); mb.addCylinder({}, 0.07f, 0.07f, 2.2f, 8, iron, false); mb.popMatrix(); both(mb, {0.98f, 1.06f, a}, {0.52f, 0.035f, 0.92f}, kBlack); } mb.popSurface();
+    float last = 99; for (float a : axles) last = std::min(last, a); mb.pushSurface(surfaces::Matt); both(mb, {0.96f, 0.62f, last - 0.60f}, {0.50f, 0.62f, 0.02f}, kBlack); mb.popSurface();
+    for (float a : axles) for (float e : {-1.0f, 1.0f}) wheel(mb, e * 1.22f, a, kLorryWheel, 0.60f, false, Rim::Lorry, true, kSteel);
+}
+void lorryTail(MeshBuilder& mb, float back) { mb.pushSurface(surfaces::Paint); mb.addBox({0, 0.66f, back + 0.04f}, {2.4f, 0.16f, 0.08f}, palette::hex("2A2C30")); for (int i = 0; i < 8; ++i) mb.addBox({-0.98f + 0.28f * float(i), 0.66f, back - 0.004f}, {0.14f, 0.14f, 0.01f}, i % 2 ? palette::hex("D8271F") : palette::hex("F0D23A")); both(mb, {0.98f, 0.86f, back - 0.002f}, {0.40f, 0.13f, 0.05f}, palette::hex("6A0F11")); both(mb, {1.06f, 0.86f, back - 0.03f}, {0.18f, 0.10f, 0.02f}, lamp(palette::hex("C01A17"))); both(mb, {0.86f, 0.86f, back - 0.03f}, {0.12f, 0.10f, 0.02f}, palette::hex("E08A1E")); plate(mb, 0.86f, back - 0.01f, false); mb.popSurface(); }
+
+const Color kContainers[] = {palette::hex("2A5E97"), palette::hex("973029"), palette::hex("47703A"), palette::hex("A9ACB2"), palette::hex("BD7426"), palette::hex("2E4A62"), palette::hex("6E2A3C")};
+const Color kCurtains[] = {palette::hex("DDE0E1"), palette::hex("24508C"), palette::hex("1C5E42"), palette::hex("B8362B"), palette::hex("DDAE2C"), palette::hex("30343A")};
+
+// A steel box with pressed sides, doors with their bars, and corner castings.
+void container(MeshBuilder& mb, Rng& rng, float back, float front, float floor) {
+    const Color c = palette::jitter(pick(rng, kContainers), rng, 0.03f), rib = palette::shade(c, -0.16f), post = palette::shade(c, -0.10f); const float W = 1.22f, H = 2.60f, mid = (front + back) * 0.5f, l = front - back; mb.pushSurface(surfaces::Paint);
+    mb.addGroundedBox({0, floor + 0.03f, mid}, {W * 2 - 0.05f, H - 0.06f, l - 0.05f}, c); const int n = gDetail ? int(l / 0.28f) : int(l / 0.8f);
+    for (int i = 0; i < n; ++i) { const float z = back + 0.12f + (l - 0.24f) * (float(i) + 0.5f) / float(n), w = (l - 0.24f) / float(n) * 0.52f; both(mb, {W - 0.018f, floor + H * 0.5f, z}, {0.036f, H - 0.34f, w}, i % 1 ? c : rib); if (gDetail && i % 2 == 0) mb.addBox({0, floor + H - 0.02f, z}, {W * 1.9f, 0.03f, w}, rib); }
+    for (float z : {back + 0.06f, front - 0.06f}) both(mb, {W - 0.05f, floor + H * 0.5f, z}, {0.12f, H, 0.12f}, post); for (float y : {floor + 0.07f, floor + H - 0.06f}) { both(mb, {W - 0.04f, y, mid}, {0.09f, 0.14f, l}, post); for (float z : {back + 0.05f, front - 0.05f}) mb.addBox({0, y, z}, {W * 2, 0.14f, 0.10f}, post); }
+    for (float x : {-0.86f, -0.34f, 0.34f, 0.86f}) mb.addBox({x, floor + H * 0.5f, back - 0.01f}, {0.035f, H - 0.3f, 0.03f}, kSteel); mb.addBox({0, floor + H * 0.5f, back - 0.002f}, {0.02f, H - 0.24f, 0.02f}, kBlack); if (rng.chance(0.7f)) both(mb, {W + 0.012f, floor + H * 0.62f, mid}, {0.01f, 0.55f, l * 0.42f}, white()); mb.popSurface();
+}
+// Curtain sides on a frame, or a plain box with a fridge on the front.
+void boxBody(MeshBuilder& mb, Rng& rng, float back, float front, float floor, float H, bool curtain, bool cold) {
+    const Color c = curtain ? pick(rng, kCurtains) : rng.chance(0.6f) ? palette::hex("EDEFF0") : pick(rng, kCurtains), edge = palette::hex("C9CDD1"); const float W = 1.26f, mid = (front + back) * 0.5f, l = front - back; mb.pushSurface(surfaces::Paint);
+    mb.addGroundedBox({0, floor, mid}, {W * 2 - 0.02f, H, l}, c, palette::hex("E4E7E9")); for (float y : {floor + 0.06f, floor + H - 0.05f}) both(mb, {W, y, mid}, {0.03f, 0.13f, l}, edge); for (float z : {back + 0.05f, front - 0.05f}) both(mb, {W, floor + H * 0.5f, z}, {0.03f, H, 0.10f}, edge);
+    if (curtain && gDetail) for (float z = back + 0.35f; z < front - 0.2f; z += 0.42f) { both(mb, {W + 0.006f, floor + H * 0.5f, z}, {0.02f, H - 0.24f, 0.05f}, palette::shade(c, -0.12f)); both(mb, {W + 0.012f, floor + 0.12f, z}, {0.02f, 0.16f, 0.035f}, kBlack); }
+    const Color sign = curtain ? white() : pick(rng, kPaints); if (rng.chance(0.75f)) { both(mb, {W + 0.014f, floor + H * 0.60f, mid + l * 0.06f}, {0.012f, H * 0.22f, l * 0.46f}, sign); both(mb, {W + 0.014f, floor + H * 0.40f, mid + l * 0.06f}, {0.012f, H * 0.06f, l * 0.30f}, sign); }
+    mb.addBox({0, floor + H * 0.5f, back - 0.008f}, {W * 2 - 0.12f, H - 0.14f, 0.02f}, palette::hex("DADDE0")); mb.addBox({0, floor + H * 0.5f, back - 0.022f}, {0.02f, H - 0.16f, 0.01f}, kBlack); for (float x : {-0.75f, -0.25f, 0.25f, 0.75f}) mb.addBox({x, floor + H * 0.5f, back - 0.03f}, {0.03f, H - 0.24f, 0.025f}, kSteel);
+    if (cold) { mb.addBox({0, floor + H - 0.62f, front + 0.20f}, {1.7f, 1.0f, 0.42f}, palette::hex("E6E8EA")); mb.addBox({0, floor + H - 0.62f, front + 0.42f}, {1.4f, 0.7f, 0.02f}, kTrim); } mb.popSurface();
+}
+void tankBody(MeshBuilder& mb, Rng& rng, float back, float front) {
+    const bool steel = rng.chance(0.6f); const Color c = steel ? palette::hex("C6CACE") : pick(rng, kCabs), stripe = palette::hex("C4391F"); const float y = 1.96f, r = 1.08f; const float l = front - back; mb.pushSurface(steel ? surfaces::Chrome : surfaces::Lacquer); const int sides = gDetail ? 26 : 12;
+    std::vector<Vec3> p, n; const float ring[8][2] = {{0.0f, 0.0f}, {0.0f, 0.55f}, {0.06f, 0.82f}, {0.22f, 0.985f}, {l - 0.22f, 0.985f}, {l - 0.06f, 0.82f}, {l, 0.55f}, {l, 0.0f}};
+    for (int i = 0; i <= sides; ++i) { const float a = float(i) / float(sides) * kTwoPi; for (const auto& q : ring) { const float e = q[0] < l * 0.5f ? -1.0f : 1.0f, end = 1.0f - smoothstepf(0.80f, 0.985f, q[1]); p.push_back({std::cos(a) * r * 1.10f * q[1], y + std::sin(a) * r * 0.92f * q[1], back + q[0]}); n.push_back(Vec3{std::cos(a) * (1 - end), std::sin(a) * (1 - end), e * end}.normalised()); } }
+    std::vector<Vec3> P(p.size()), N(n.size()); for (size_t i = 0; i < p.size(); ++i) { const size_t row = i / 8, k = i % 8; P[row * 8 + k] = p[i]; N[row * 8 + k] = n[i]; } mb.addGrid(P, N, std::vector<Color>(P.size(), c), 8); mb.popSurface(); mb.pushSurface(surfaces::Paint);
+    for (int k = 0; k < 4; ++k) { const float z = lerpf(back + 0.6f, front - 0.6f, float(k) / 3.0f); mb.pushMatrix(); mb.translate({0, y, z}); for (int i = 0; i < sides; ++i) { const float a = float(i) / float(sides) * kTwoPi, b = float(i + 1) / float(sides) * kTwoPi; const Vec3 u{std::cos(a) * r * 1.095f, std::sin(a) * r * 0.918f, 0}, v{std::cos(b) * r * 1.095f, std::sin(b) * r * 0.918f, 0}; mb.addQuad(u + Vec3{0, 0, 0.03f}, u - Vec3{0, 0, 0.03f}, v - Vec3{0, 0, 0.03f}, v + Vec3{0, 0, 0.03f}, palette::hex("8C9095")); } mb.popMatrix(); mb.addCylinder({0, y + r * 0.88f, z + 0.3f}, 0.24f, 0.22f, 0.14f, 14, kSteel, true); }
+    mb.addBox({0, y + r * 0.94f, (front + back) * 0.5f}, {0.5f, 0.03f, l * 0.9f}, palette::hex("55595E")); both(mb, {r * 1.09f, y - 0.05f, (front + back) * 0.5f}, {0.02f, 0.16f, l * 0.84f}, stripe); both(mb, {0.5f, 1.02f, (front + back) * 0.5f}, {0.14f, 0.24f, l * 0.92f}, palette::hex("2A2C30"));
+    for (float e : {-0.28f, 0.28f}) mb.addBox({e, y, back - 0.10f}, {0.04f, 1.9f, 0.04f}, kSteel); for (int i = 0; i < 6; ++i) mb.addBox({0, y - 0.8f + 0.32f * float(i), back - 0.10f}, {0.56f, 0.03f, 0.03f}, kSteel); mb.addBox({0.75f, y - 0.2f, back - 0.02f}, {0.36f, 0.36f, 0.02f}, palette::hex("E8842A")); mb.popSurface();
+}
+
+void lorry(MeshBuilder& mb, Rng& rng, VehicleKind kind) {
+    const float L = metres(kind), nose = L * 0.5f, tail = -L * 0.5f; const bool fire = kind == VehicleKind::FireEngine, refuse = kind == VehicleKind::Refuse; const Color paint = fire ? palette::hex("BE1C18") : refuse ? palette::hex("EDEFF0") : palette::jitter(pick(rng, kCabs), rng, 0.02f);
+    if (fire) {
+        // The crew sit behind the driver; lockers down the sides, ladders on top.
+        lorryCab(mb, paint, nose, 2.86f, 2.05f, false, false); lorryFrame(mb, nose - 2.0f, tail, {tail + 1.85f}, false); mb.pushSurface(surfaces::Lacquer); const float c0 = nose - 2.04f, c1 = c0 - 1.15f; mb.addGroundedBox({0, 0.62f, (c0 + c1) * 0.5f}, {2.46f, 2.24f, c0 - c1}, paint); mb.addGroundedBox({0, 0.98f, (c1 + tail) * 0.5f - 0.02f}, {2.48f, 1.98f, c1 - tail - 0.06f}, paint); for (float z : {c1 - 0.45f, tail + 0.55f}) both(mb, {1.05f, 0.80f, z}, {0.38f, 0.42f, 0.86f}, paint); mb.popSurface(); mb.pushSurface(surfaces::Glass); both(mb, {1.236f, 2.18f, (c0 + c1) * 0.5f}, {0.02f, 0.72f, 0.86f}, kPane); mb.popSurface();
+        mb.pushSurface(surfaces::Metal); const int n = 3; for (int i = 0; i < n; ++i) { const float z = lerpf(c1 - 0.10f, tail + 0.10f, (float(i) + 0.5f) / n), w = (c1 - tail - 0.3f) / n; both(mb, {1.246f, 2.05f, z}, {0.014f, 1.50f, w}, palette::hex("B9BEC3")); if (gDetail) for (int k = 0; k < 11; ++k) both(mb, {1.256f, 1.38f + 0.135f * float(k), z}, {0.008f, 0.02f, w}, palette::hex("8E9398")); } mb.addBox({0, 1.95f, tail - 0.012f}, {1.5f, 1.5f, 0.02f}, palette::hex("B9BEC3")); mb.popSurface();
+        mb.pushSurface(surfaces::Paint); const Color yellow = palette::hex("E9EE35"); both(mb, {1.250f, 1.14f, (nose - 1.6f + tail) * 0.5f - 0.3f}, {0.012f, 0.20f, nose - 2.2f - tail}, yellow); for (int i = 0; i < 6; ++i) both(mb, {0.80f + 0.075f * float(i), 1.8f, tail - 0.026f}, {0.075f, 1.7f, 0.01f}, i % 2 ? palette::hex("C8241E") : yellow);
+        mb.addGroundedBox({0, 2.96f, (c1 + tail) * 0.5f}, {1.9f, 0.10f, c1 - tail - 0.4f}, palette::hex("7E8388")); for (int d = 0; d < 2; ++d) { const float x = d ? 0.45f : -0.45f; for (float e : {-0.20f, 0.20f}) mb.addBox({x + e, 3.18f, tail + 2.7f}, {0.05f, 0.09f, 5.0f}, kSteel); for (int i = 0; i < 14; ++i) mb.addBox({x, 3.18f, tail + 0.4f + 0.35f * float(i)}, {0.40f, 0.035f, 0.035f}, kSteel); }
+        mb.addBox({0, 2.92f, nose - 0.75f}, {2.1f, 0.08f, 0.42f}, kTrim); both(mb, {0.72f, 3.02f, nose - 0.75f}, {0.62f, 0.15f, 0.40f}, lamp(palette::hex("2F6BEB"))); mb.addBox({0, 3.01f, nose - 0.75f}, {0.7f, 0.12f, 0.36f}, white()); both(mb, {1.05f, 3.04f, tail + 0.25f}, {0.26f, 0.15f, 0.26f}, lamp(palette::hex("2F6BEB"))); mb.addBox({0, 1.70f, nose + 0.03f}, {1.1f, 0.13f, 0.02f}, white()); mb.popSurface(); lorryTail(mb, tail); return;
     }
-    mb.addBox({0, belt - 0.085f, L - 0.004f}, {w * 0.95f, 0.05f, 0.022f}, dark);
-    mb.addBox({0, sill + 0.025f, L - 0.002f}, {w * 1.7f, 0.045f, 0.04f}, palette::hex("B8BCC1")); mb.addBox({0, sill + 0.02f, -L}, {w * 1.8f, 0.04f, 0.03f}, palette::hex("B8BCC1"));
-    mb.popSurface();
-    wheels(mb, w * 0.99f, L * 0.62f, -L * 0.62f, 0.1f);
-}
-
-void bus(MeshBuilder& mb, Rng& rng, const Color& body, bool school) {
-    (void)rng;
-    constexpr float L = 1.02f, half = 0.25f;
-    const Color low = school ? body : palette::shade(body, 0.12f), roof = school ? palette::hex("EDE6CF") : palette::hex("E6E8EA");
-    if (school) {
-        // Bonneted, as school buses are.
-        const std::vector<Section> bonnet{{L - 0.4f, 0.235f, 0.1f, 0.44f}, {L - 0.2f, 0.225f, 0.1f, 0.42f}, {L - 0.06f, 0.21f, 0.1f, 0.39f}, {L, 0.17f, 0.14f, 0.32f}};
-        shell(mb, bonnet, 4.5f, body); shellEnd(mb, bonnet.back(), 4.5f, 1.0f, palette::hex("22242A"));
-        const std::vector<Section> hold{{-L, half * 0.95f, 0.13f, 0.73f}, {-L + 0.03f, half, 0.12f, 0.755f}, {0.0f, half, 0.12f, 0.76f}, {L - 0.37f, half, 0.12f, 0.755f}, {L - 0.34f, half * 0.95f, 0.13f, 0.73f}};
-        shell(mb, hold, 7.0f, body); shellEnd(mb, hold.front(), 7.0f, -1.0f, body); shellEnd(mb, hold.back(), 7.0f, 1.0f, body);
-    } else {
-        const std::vector<Section> hold{{-L, half * 0.95f, 0.13f, 0.75f}, {-L + 0.03f, half, 0.1f, 0.775f}, {0.0f, half, 0.1f, 0.78f}, {L - 0.06f, half, 0.1f, 0.775f}, {L - 0.015f, half * 0.97f, 0.11f, 0.73f}};
-        shell(mb, hold, 7.0f, body); shellEnd(mb, hold.front(), 7.0f, -1.0f, body); shellEnd(mb, hold.back(), 7.0f, 1.0f, body);
-        mb.addBox({0.0f, 0.17f, 0.0f}, {half * 2 + 0.008f, 0.12f, L * 1.94f}, low);
-    }
-    mb.addBox({0.0f, 0.768f, school ? -0.17f : -0.03f}, {half * 1.5f, 0.03f, school ? 1.5f : 1.8f}, roof);
-    const float front = school ? L - 0.34f : L - 0.01f;
-    mb.pushSurface(surfaces::Glass);
-    for (float e : {-1.0f, 1.0f}) {
-        const int n = school ? 7 : 5;
-        const float a = front - 0.16f, b = -L + 0.1f, step = (a - b) / float(n);
-        for (int i = 0; i < n; ++i)
-            mb.addBox({e * (half + 0.001f), 0.56f, a - step * (float(i) + 0.5f)}, {0.014f, 0.2f, step * 0.84f}, kGlass.withAlpha(0.7f));
-    }
-    mb.addBox({0.0f, 0.55f, front + (school ? 0.004f : 0.0f)}, {half * 1.72f, 0.26f, 0.018f}, kGlass);
-    mb.addBox({0.0f, 0.58f, -L + 0.0f}, {half * 1.5f, 0.16f, 0.014f}, kGlass);
-    mb.popSurface();
-    if (school) {
-        for (float e : {-1.0f, 1.0f}) {
-            for (float y : {0.28f, 0.39f}) mb.addBox({e * (half + 0.004f), y, -0.17f}, {0.008f, 0.018f, 1.68f}, palette::hex("22242A"));
-            mb.addBox({e * 0.17f, 0.725f, front + 0.006f}, {0.05f, 0.035f, 0.012f}, lamp(palette::hex("D9402F")));
-        }
-        mb.addBox({0.0f, 0.725f, front + 0.006f}, {0.22f, 0.03f, 0.01f}, palette::hex("22242A"));
-    } else {
-        // Where it is going, in lights.
-        mb.addBox({0.0f, 0.71f, L - 0.008f}, {0.34f, 0.045f, 0.016f}, lamp(palette::hex("FFB43A")));
-        mb.addBox({-half - 0.004f, 0.36f, L - 0.2f}, {0.01f, 0.46f, 0.16f}, palette::hex("30343A"));
-    }
-    ends(mb, half * 0.94f, L, -L, 0.2f);
-    wheels(mb, half - 0.012f, L * 0.62f, -L * 0.55f, 0.105f);
-}
-
-// A flat-fronted lorry cab with its nose at `nose`.
-void cab(MeshBuilder& mb, const Color& paint, float nose, float height, bool deflector) {
-    constexpr float half = 0.25f;
-    const float back = nose - 0.46f;
-    const std::vector<Section> box{{back, half * 0.96f, 0.13f, height - 0.01f}, {back + 0.03f, half, 0.13f, height + 0.004f}, {nose - 0.09f, half, 0.13f, height}, {nose - 0.03f, half * 0.985f, 0.13f, height - 0.03f}, {nose - 0.008f, half * 0.93f, 0.15f, height - 0.09f}};
-    shell(mb, box, 6.5f, paint); shellEnd(mb, box.front(), 6.5f, -1.0f, paint); shellEnd(mb, box.back(), 6.5f, 1.0f, paint);
-    mb.pushSurface(surfaces::Glass);
-    mb.addBox({0.0f, height - 0.17f, nose - 0.006f}, {half * 1.66f, 0.19f, 0.014f}, kGlass);
-    for (float e : {-1.0f, 1.0f}) mb.addBox({e * half * 0.97f, height - 0.15f, nose - 0.17f}, {0.014f, 0.16f, 0.2f}, kGlass);
-    mb.popSurface();
-    for (float e : {-1.0f, 1.0f}) mb.addBox({e * (half + 0.035f), height - 0.13f, nose - 0.03f}, {0.03f, 0.12f, 0.03f}, palette::hex("26282C"));
-    mb.addBox({0.0f, 0.29f, nose + 0.004f}, {half * 1.5f, 0.12f, 0.012f}, palette::hex("2A2D31"));
-    if (deflector) sweep(mb, {{nose - 0.16f, height, half * 0.7f}, {back + 0.03f, height + 0.17f, half * 0.86f}}, height, half * 0.8f, paint);
-}
-
-void cargoBox(MeshBuilder& mb, float z, float length, float floor, float height, const Color& c, bool ribs) {
-    constexpr float w = 0.5f;
-    mb.addGroundedBox({0.0f, floor, z}, {w, height, length}, c);
-    if (ribs)
-        for (float e : {-1.0f, 1.0f})
-            for (float k = -length * 0.5f + 0.06f; k < length * 0.5f; k += 0.11f)
-                mb.addBox({e * w * 0.5f, floor + height * 0.5f, z + k}, {0.014f, height * 0.9f, 0.035f}, palette::shade(c, 0.12f));
-    mb.addBox({0.0f, floor + height * 0.5f, z - length * 0.5f - 0.004f}, {0.02f, height * 0.94f, 0.012f}, palette::shade(c, 0.3f));
-}
-
-const Color kContainers[] = {palette::hex("2F6FB5"), palette::hex("A83A32"), palette::hex("4F7F3A"), palette::hex("B5B8BE"),
-                             palette::hex("C9822F"), palette::hex("2E4A62"), palette::hex("7A2F45")};
-const Color kCurtains[] = {palette::hex("D9DCDD"), palette::hex("2C5AA0"), palette::hex("1F6B4A"), palette::hex("C43A2F"), palette::hex("E0B12F")};
-
-void chassis(MeshBuilder& mb, float front, float back) {
-    mb.addBox({0.0f, 0.21f, (front + back) * 0.5f}, {0.3f, 0.07f, front - back}, palette::hex("2B2D31"));
-}
-
-void tank(MeshBuilder& mb, float z, float length, const Color& c) {
-    mb.pushMatrix();
-    mb.translate({0.0f, 0.52f, z - length * 0.5f});
-    mb.rotateX(90.0f);
-    mb.pushSurface(surfaces::Metal);
-    mb.addCylinder(Vec3{}, 0.235f, 0.235f, length, 20, c, true, true, c);
-    mb.popSurface();
-    mb.popMatrix();
-    mb.addBox({0.0f, 0.765f, z}, {0.12f, 0.02f, length * 0.86f}, palette::hex("55595E"));
-    mb.addBox({0.0f, 0.52f, z}, {0.474f, 0.035f, length * 0.98f}, palette::hex("C4472F"));
-}
-
-// Rigid lorries, by what they carry.
-void truck(MeshBuilder& mb, Rng& rng, VehicleKind kind) {
-    const bool fire = kind == VehicleKind::FireEngine;
-    const Color paint = fire ? palette::hex("BC2A24") : kind == VehicleKind::Refuse ? palette::hex("E8EAE6") : pick(rng, palette::CarBodies);
-    const float nose = 1.12f, tail = -1.12f;
-    cab(mb, paint, nose, fire ? 0.72f : 0.74f, false);
-    chassis(mb, nose - 0.4f, tail);
+    const bool small = kind == VehicleKind::BoxTruck; lorryCab(mb, paint, nose, small ? 2.72f : 2.95f, small ? 1.85f : 2.0f, false, !refuse || rng.chance(0.5f)); const float front = nose - (small ? 2.0f : 2.16f), floor = 1.10f;
+    if (small) lorryFrame(mb, nose - 1.7f, tail, {tail + 1.9f}); else lorryFrame(mb, nose - 1.8f, tail, {tail + 1.15f, tail + 2.45f}); if (kind != VehicleKind::Refuse) lorryTail(mb, tail);
     switch (kind) {
-        case VehicleKind::FireEngine: {
-            mb.addGroundedBox({0.0f, 0.14f, 0.38f}, {0.5f, 0.58f, 0.46f}, paint);              // crew
-            mb.pushSurface(surfaces::Glass);
-            for (float e : {-1.0f, 1.0f}) mb.addBox({e * 0.25f, 0.58f, 0.4f}, {0.014f, 0.16f, 0.32f}, kGlass);
-            mb.popSurface();
-            mb.addGroundedBox({0.0f, 0.14f, -0.5f}, {0.5f, 0.56f, 1.22f}, paint);
-            for (float e : {-1.0f, 1.0f}) {
-                for (int i = 0; i < 3; ++i) mb.addBox({e * 0.252f, 0.46f, -0.13f - float(i) * 0.39f}, {0.012f, 0.36f, 0.34f}, palette::hex("BFC4C8"));
-                mb.addBox({e * 0.254f, 0.22f, -0.1f}, {0.01f, 0.06f, 1.96f}, palette::hex("F0E04A"));
-            }
-            for (float e : {-0.11f, 0.11f}) mb.addBox({e, 0.76f, -0.35f}, {0.025f, 0.04f, 1.6f}, palette::hex("C9CED2"));
-            for (int i = 0; i < 9; ++i) mb.addBox({0.0f, 0.76f, -1.08f + float(i) * 0.18f}, {0.2f, 0.02f, 0.02f}, palette::hex("C9CED2"));
-            beacon(mb, {0.0f, 0.755f, nose - 0.2f}, palette::hex("3A6FD4"));
-            break;
-        }
+        case VehicleKind::BoxTruck: boxBody(mb, rng, tail + 0.05f, front, floor, 2.45f, rng.chance(0.35f), rng.chance(0.35f)); break;
+        case VehicleKind::Tanker:   tankBody(mb, rng, tail + 0.12f, front); break;
         case VehicleKind::Tipper: {
-            const Color bed = palette::hex("8A8F94");
-            sweep(mb, {{0.58f, 0.66f, 0.25f}, {-1.05f, 0.62f, 0.25f}, {-1.12f, 0.5f, 0.24f}}, 0.27f, 0.21f, bed);
-            sweep(mb, {{0.5f, 0.66f, 0.2f}, {0.1f, 0.77f, 0.13f}, {-0.6f, 0.75f, 0.14f}, {-1.0f, 0.64f, 0.2f}}, 0.6f, 0.23f, rng.chance(0.5f) ? palette::hex("8C7A5C") : palette::hex("5B5650"));
-            break;
+            // A steel body, wider at the top, with ribs and a load of earth or stone.
+            const Color c = rng.chance(0.5f) ? paint : palette::hex("8B9095"), rib = palette::shade(c, -0.14f); const float b0 = tail + 0.02f, b1 = front, y0 = 1.12f, y1 = 2.52f; mb.pushSurface(surfaces::Paint); const auto P = [&](float e, float y, float z) { return Vec3{e * lerpf(1.08f, 1.25f, (y - y0) / (y1 - y0)), y, z}; };
+            for (float e : {-1.0f, 1.0f}) { const Vec3 a = P(e, y0, b0 + 0.12f), b = P(e, y0, b1), t = P(e, y1, b1), d = P(e, y1, b0); if (e > 0) mb.addQuad(b, a, d, t, c); else mb.addQuad(a, b, t, d, c); const Vec3 in{-e * 0.07f, 0, 0}; if (e > 0) mb.addQuad(a + in, b + in, t + in, d + in, rib); else mb.addQuad(b + in, a + in, d + in, t + in, rib); mb.addBox({e * 1.235f, y1, (b0 + b1) * 0.5f}, {0.12f, 0.12f, b1 - b0}, rib); for (int i = 0; i < 7; ++i) { const float z = lerpf(b0 + 0.3f, b1 - 0.1f, float(i) / 6.0f); const Vec3 p = P(e, y0 + 0.02f, z), q = P(e, y1, z); mb.addQuad(p + Vec3{e * 0.05f, 0, e * 0.06f}, p + Vec3{e * 0.05f, 0, -e * 0.06f}, q + Vec3{e * 0.05f, 0, -e * 0.06f}, q + Vec3{e * 0.05f, 0, e * 0.06f}, rib); for (float s : {-1.0f, 1.0f}) { const Vec3 u{e * 0.05f, 0, s * 0.06f}, w{0, 0, s * 0.06f}; mb.addQuad(p + w, p + u, q + u, q + w, rib); mb.addQuad(q + w, q + u, p + u, p + w, rib); } } }
+            mb.addBox({0, (y0 + y1) * 0.5f + 0.08f, b1 + 0.02f}, {2.44f, y1 - y0 + 0.24f, 0.07f}, c); mb.addBox({0, (y0 + y1) * 0.5f, b0 + 0.04f}, {2.30f, y1 - y0, 0.07f}, rib); mb.addBox({0, y0, (b0 + b1) * 0.5f}, {2.1f, 0.10f, b1 - b0}, rib); mb.addBox({0, y1 + 0.24f, b1 + 0.35f}, {2.3f, 0.05f, 0.75f}, c); mb.popSurface();
+            const Color load = rng.chance(0.5f) ? palette::hex("6F5B41") : palette::hex("77736B"); mb.pushSurface(surfaces::Ground); std::vector<Vec3> g, m; const int R = 10, K = 6; for (int i = 0; i <= R; ++i) for (int k = 0; k <= K; ++k) { const float u = float(i) / R, v = float(k) / K * 2 - 1; g.push_back({v * 1.16f, 2.28f + 0.42f * std::sin(u * kPi) * (1 - v * v) + rng.range(-0.03f, 0.05f), lerpf(b0 + 0.1f, b1 - 0.05f, u)}); m.push_back(Vec3{v * 0.5f, 1, (u - 0.5f) * -0.6f}.normalised()); } mb.addGrid(g, m, std::vector<Color>(g.size(), load), K + 1); mb.popSurface(); break;
         }
-        case VehicleKind::Tanker: tank(mb, -0.28f, 1.62f, palette::hex("DDE0E2")); break;
         case VehicleKind::Refuse: {
-            sweep(mb, {{0.6f, 0.82f, 0.25f}, {-0.75f, 0.82f, 0.25f}, {-1.14f, 0.62f, 0.25f}, {-1.2f, 0.3f, 0.24f}}, 0.24f, 0.25f, palette::hex("4F8A4A"));
-            mb.addBox({0.0f, 0.42f, -1.2f}, {0.4f, 0.2f, 0.05f}, palette::hex("3A3D40"));
-            beacon(mb, {0.0f, 0.77f, nose - 0.22f}, palette::hex("F0A030"));
-            break;
+            const Color c = rng.chance(0.5f) ? palette::hex("3E7C41") : palette::hex("D8DCDD"), rib = palette::shade(c, -0.12f); Shape s; s.box = true; s.drop = 0.18f; s.top = Line{{tail + 0.95f, 3.05f}, {front, 3.05f}}; s.belt = Line{{tail, 1.8f}, {front, 1.8f}}; s.half = Line{{tail, 1.24f}, {front, 1.24f}}; s.sill = Line{{tail, 1.05f}, {front, 1.05f}}; s.rail = Line{{tail, 0.90f}, {front, 0.90f}}; Body b(mb, s, gDetail); mb.pushSurface(surfaces::Paint); b.skin(c); for (int i = 0; i < 6; ++i) { const float z = lerpf(tail + 1.2f, front - 0.15f, float(i) / 5.0f); both(mb, {1.25f, 1.95f, z}, {0.05f, 1.55f, 0.09f}, rib); }
+            // The hopper on the back, its mouth, the ram and the bin lift.
+            const float h0 = tail + 0.95f; for (float e : {-1.0f, 1.0f}) { const float x = e * 1.20f; const Vec3 a{x, 0.95f, h0}, b1{x, 3.12f, h0}, d{x, 2.75f, tail + 0.12f}, f{x, 1.55f, tail - 0.02f}, g{x, 0.95f, tail + 0.18f}; const auto fan = [&](const Vec3& p, const Vec3& q, const Vec3& r) { mb.addTriangle(p, q, r, c); mb.addTriangle(p, r, q, c); }; fan(a, b1, d); fan(a, d, f); fan(a, f, g); } mb.addBox({0, 2.98f, h0 - 0.42f}, {2.36f, 0.10f, 0.95f}, c); mb.addBox({0, 2.50f, tail + 0.12f}, {2.36f, 0.72f, 0.08f}, c); mb.addBox({0, 1.65f, tail + 0.42f}, {2.30f, 1.0f, 0.5f}, kBlack); mb.addBox({0, 1.18f, tail + 0.10f}, {2.36f, 0.42f, 0.24f}, rib); mb.addBox({0, 1.42f, tail - 0.08f}, {1.9f, 0.10f, 0.12f}, kSteel); for (float x : {-0.6f, 0.6f}) { mb.addGroundedBox({x, 0.42f, tail - 0.22f}, {0.52f, 0.92f, 0.26f}, palette::hex(x < 0 ? "2E3338" : "2B6B3E")); }
+            both(mb, {1.10f, 2.70f, tail + 0.06f}, {0.16f, 0.30f, 0.05f}, lamp(palette::hex("C01A17"))); mb.addBox({0, 3.10f, tail + 0.4f}, {0.5f, 0.14f, 0.16f}, lamp(palette::hex("F0932A"))); mb.addBox({0, 3.02f, nose - 0.8f}, {1.1f, 0.13f, 0.20f}, lamp(palette::hex("F0932A"))); mb.popSurface(); break;
         }
-        case VehicleKind::BoxTruck: {
-            const Color c = pick(rng, kCurtains);
-            cargoBox(mb, -0.28f, 1.68f, 0.25f, 0.68f, palette::hex("E9EBEC"), false);
-            for (float e : {-1.0f, 1.0f}) mb.addBox({e * 0.252f, 0.6f, -0.28f}, {0.01f, 0.24f, 1.5f}, c);
-            break;
-        }
-        default: cargoBox(mb, -0.28f, 1.68f, 0.25f, 0.6f, pick(rng, kContainers), true); break;
+        default: container(mb, rng, tail + 0.04f, front, floor); break;
     }
-    ends(mb, 0.235f, nose, tail - (kind == VehicleKind::Refuse ? 0.1f : 0.0f), 0.2f);
-    wheels(mb, 0.238f, 0.82f, -0.62f, 0.108f);
-    wheels(mb, 0.238f, 0.82f, -0.86f, 0.108f);
 }
 
-// Both halves are built round the point midway between their own axles.
 void tractorUnit(MeshBuilder& mb, Rng& rng) {
-    const Color paint = pick(rng, palette::CarBodies);
-    cab(mb, paint, 0.6f, 0.84f, true);
-    chassis(mb, 0.3f, -0.62f);
-    mb.addCylinder({0.0f, 0.245f, -0.34f}, 0.13f, 0.13f, 0.03f, 12, palette::hex("1E2023"), true);
-    for (float e : {-1.0f, 1.0f}) mb.addBox({e * 0.2f, 0.2f, 0.0f}, {0.1f, 0.12f, 0.26f}, palette::hex("9BA1A6"));
-    ends(mb, 0.235f, 0.6f, -0.62f, 0.2f);
-    wheels(mb, 0.238f, 0.36f, -0.3f, 0.108f);
-    wheels(mb, 0.238f, 0.36f, -0.52f, 0.108f);
+    const float nose = 3.0f, tail = -3.0f; const Color paint = palette::jitter(pick(rng, kCabs), rng, 0.02f); const bool two = rng.chance(0.5f); lorryCab(mb, paint, nose, 3.05f, 2.30f, true); if (two) lorryFrame(mb, nose - 2.1f, tail, {tail + 0.75f, tail + 2.02f}, false); else lorryFrame(mb, nose - 2.1f, tail, {tail + 1.35f}, true);
+    mb.pushSurface(surfaces::Paint); mb.addCylinder({0, 1.02f, tail + 1.35f}, 0.50f, 0.50f, 0.09f, 18, palette::hex("1F2124"), true); mb.addBox({0, 1.06f, tail + 0.92f}, {0.16f, 0.12f, 0.62f}, kBlack); mb.addBox({0, 1.02f, tail + 2.7f}, {1.5f, 0.05f, 0.9f}, palette::hex("8B8F94")); both(mb, {1.08f, 1.9f, nose - 2.36f}, {0.04f, 1.9f, 0.10f}, paint); mb.popSurface(); mb.pushSurface(surfaces::Chrome); mb.addCylinder({0.95f, 1.0f, nose - 2.52f}, 0.075f, 0.075f, 2.3f, 10, kSteel, true); mb.popSurface(); lorryTail(mb, tail);
 }
 
 void trailer(MeshBuilder& mb, Rng& rng, VehicleKind kind) {
-    constexpr float L = 2.7f, back = -L * 0.5f;
-    chassis(mb, L * 0.42f, back);
-    if (kind == VehicleKind::TrailerTanker) tank(mb, 0.0f, L * 0.98f, palette::hex("D5D9DC"));
-    else if (kind == VehicleKind::TrailerContainer) cargoBox(mb, 0.0f, L, 0.26f, 0.62f, pick(rng, kContainers), true);
-    else if (kind == VehicleKind::TrailerTimber) {
-        mb.addBox({0.0f, 0.27f, 0.0f}, {0.5f, 0.05f, L}, palette::hex("4A4D51"));
-        const Color bark = palette::hex("7A5B3C");
-        for (int r = 0; r < 3; ++r)
-            for (int k = 0; k < 4 - r; ++k) {
-                mb.pushMatrix();
-                mb.translate({(float(k) - float(3 - r) * 0.5f) * 0.118f, 0.35f + float(r) * 0.1f, back + 0.15f});
-                mb.rotateX(90.0f);
-                mb.addCylinder(Vec3{}, 0.058f, 0.052f, L - 0.35f, 10, palette::jitter(bark, rng, 0.08f), true, true, palette::hex("D9B98A"));
-                mb.popMatrix();
-            }
-        for (float z : {-0.9f, 0.0f, 0.9f}) for (float e : {-1.0f, 1.0f}) mb.addBox({e * 0.245f, 0.46f, z}, {0.025f, 0.36f, 0.03f}, palette::hex("4A4D51"));
-    } else {
-        const Color c = pick(rng, kCurtains);
-        cargoBox(mb, 0.0f, L, 0.26f, 0.7f, c, false);
-        for (float e : {-1.0f, 1.0f}) mb.addBox({e * 0.252f, 0.66f, 0.1f}, {0.01f, 0.2f, 1.2f}, palette::tint(c, 0.6f));
-        mb.addBox({0.0f, 0.965f, 0.0f}, {0.49f, 0.012f, L}, palette::hex("E4E6E7"));
-    }
-    for (float e : {-1.0f, 1.0f}) {
-        mb.addBox({e * 0.18f, 0.24f, back - 0.006f}, {0.09f, 0.04f, 0.014f}, lamp(palette::hex("B32A2A")));
-        mb.addBox({e * 0.24f, 0.17f, 0.2f}, {0.012f, 0.05f, 1.1f}, palette::hex("8E9398"));
-    }
-    wheels(mb, 0.238f, back + 0.75f, back + 0.3f, 0.108f);
-    wheels(mb, 0.238f, back + 0.52f, back + 0.3f, 0.108f);
-}
-
-void tractor(MeshBuilder& mb, Rng& rng) {
-    const Color body = rng.chance(0.5f) ? palette::hex("3A7A3A") : palette::hex("C23B3B");
-
-    mb.addGroundedBox({0.0f, 0.22f, 0.1f},   {0.34f, 0.26f, 0.8f}, body);
-    mb.addGroundedBox({0.0f, 0.48f, 0.32f},  {0.28f, 0.16f, 0.36f}, body);   // bonnet
-    mb.addGroundedBox({0.0f, 0.48f, -0.18f}, {0.34f, 0.42f, 0.34f},
-                      kGlass, palette::shade(body, 0.1f));                   // cab
-
-    for (int i = 0; i < 4; ++i) {
-        const float x = (i < 2 ? -0.17f : 0.17f);
-        const float z = (i % 2 == 0 ? -0.35f : -0.01f);
-        mb.addBox({x, 0.69f, z}, {0.03f, 0.42f, 0.03f}, palette::MetalSteel);
-    }
-    mb.addBox({0.0f, 0.92f, -0.18f}, {0.38f, 0.05f, 0.38f}, body);
-    mb.addCylinder({0.13f, 0.56f, 0.44f}, 0.025f, 0.025f, 0.42f, 6,
-                   palette::hex("3A3A3A"), true);                            // exhaust
-
-    // Big rear wheels and small fronts -- the whole silhouette of a tractor.
-    for (int i = 0; i < 2; ++i) {
-        const float x = (i == 0 ? -1.0f : 1.0f) * 0.24f;
-        mb.pushMatrix();
-        mb.translate({x, 0.22f, -0.3f});
-        mb.rotateZ(90.0f);
-        mb.addCylinder({0.0f, -0.06f, 0.0f}, 0.22f, 0.22f, 0.12f, 9, kTyre,
-                       true, true, palette::hex("C2B048"));
-        mb.popMatrix();
-
-        mb.pushMatrix();
-        mb.translate({x * 0.78f, 0.12f, 0.45f});
-        mb.rotateZ(90.0f);
-        mb.addCylinder({0.0f, -0.04f, 0.0f}, 0.12f, 0.12f, 0.08f, 8, kTyre,
-                       true, true, palette::hex("C2B048"));
-        mb.popMatrix();
+    const float L = metres(kind), front = L * 0.5f, tail = -L * 0.5f, floor = 1.22f; lorryFrame(mb, front - 0.3f, tail, {tail + 1.35f, tail + 2.65f, tail + 3.95f}, false); mb.pushSurface(surfaces::Paint);
+    both(mb, {0.62f, 0.62f, front - 2.9f}, {0.13f, 1.05f, 0.13f}, palette::hex("3A3D42")); both(mb, {0.62f, 0.12f, front - 2.9f}, {0.26f, 0.05f, 0.26f}, palette::hex("3A3D42")); for (float y : {0.62f, 0.92f}) both(mb, {1.20f, y, (tail + 4.7f + front - 3.3f) * 0.5f}, {0.04f, 0.12f, front - tail - 8.0f}, palette::hex("B6BABF")); mb.popSurface(); lorryTail(mb, tail);
+    if (kind == VehicleKind::TrailerContainer) container(mb, rng, tail + 0.03f, front, floor); else if (kind == VehicleKind::TrailerCurtain) boxBody(mb, rng, tail + 0.03f, front, floor, 2.72f, rng.chance(0.7f), rng.chance(0.4f)); else if (kind == VehicleKind::TrailerTanker) tankBody(mb, rng, tail + 0.12f, front - 0.1f);
+    else {
+        // Logs between posts.
+        mb.pushSurface(surfaces::Paint); mb.addBox({0, floor, 0}, {2.4f, 0.12f, L - 0.1f}, palette::hex("30333A")); mb.addBox({0, floor + 1.1f, front - 0.06f}, {2.4f, 2.2f, 0.10f}, palette::hex("30333A")); for (int i = 0; i < 5; ++i) both(mb, {1.18f, floor + 0.95f, lerpf(tail + 0.6f, front - 0.9f, float(i) / 4.0f)}, {0.09f, 1.9f, 0.11f}, palette::hex("3E4248")); mb.popSurface(); mb.pushSurface(surfaces::Matt);
+        for (int stack = 0; stack < 2; ++stack) for (int row = 0; row < 5; ++row) for (int k = 0; k < 6 - row % 2; ++k) { const float r = rng.range(0.15f, 0.20f), x = (float(k) - (row % 2 ? 2.0f : 2.5f)) * 0.375f, z0 = stack ? 0.05f : tail + 0.15f, l = rng.range(5.0f, 5.45f); mb.pushMatrix(); mb.translate({x, floor + 0.24f + 0.33f * float(row), z0}); mb.rotateX(90.0f); mb.addCylinder({}, r, r * 0.92f, l, gDetail ? 10 : 6, palette::jitter(palette::hex("6E5238"), rng, 0.05f), true, true, palette::hex("CDA873")); mb.popMatrix(); } mb.popSurface();
     }
 }
 
-void harvester(MeshBuilder& mb, Rng& rng) {
-    (void)rng;
-    const Color body = palette::hex("C2A02E");
+// --- on the farm ----------------------------------------------------------------
 
-    mb.addGroundedBox({0.0f, 0.3f, -0.1f},  {0.6f, 0.5f, 1.2f}, body);
-    mb.addGroundedBox({0.0f, 0.8f, 0.25f},  {0.44f, 0.4f, 0.4f},
-                      kGlass, palette::shade(body, 0.1f));
-
-    // Cutting header out front, with reel and teeth.
-    mb.addBox({0.0f, 0.22f, 0.86f}, {1.3f, 0.2f, 0.3f}, palette::shade(body, 0.12f));
-    mb.pushMatrix();
-    mb.translate({0.0f, 0.38f, 0.92f});
-    mb.rotateZ(90.0f);
-    mb.addCylinder({0.0f, -0.6f, 0.0f}, 0.11f, 0.11f, 1.2f, 7, palette::MetalSteel, false);
-    mb.popMatrix();
-    for (int i = 0; i < 13; ++i)
-        mb.addBox({-0.6f + float(i) * 0.1f, 0.14f, 1.0f}, {0.02f, 0.03f, 0.1f},
-                  palette::MetalSteel);
-
-    // Unloading auger.
-    mb.pushMatrix();
-    mb.translate({-0.3f, 0.78f, -0.3f});
-    mb.rotateY(-28.0f);
-    mb.addCylinder(Vec3{}, 0.07f, 0.07f, 0.9f, 6, palette::MetalSteel, true);
-    mb.popMatrix();
-
-    for (int i = 0; i < 2; ++i) {
-        const float x = (i == 0 ? -1.0f : 1.0f) * 0.32f;
-        mb.pushMatrix();
-        mb.translate({x, 0.24f, 0.3f});
-        mb.rotateZ(90.0f);
-        mb.addCylinder({0.0f, -0.08f, 0.0f}, 0.24f, 0.24f, 0.16f, 9, kTyre, true, true, kHub);
-        mb.popMatrix();
-        mb.pushMatrix();
-        mb.translate({x * 0.72f, 0.13f, -0.62f});
-        mb.rotateZ(90.0f);
-        mb.addCylinder({0.0f, -0.05f, 0.0f}, 0.13f, 0.13f, 0.1f, 8, kTyre, true, true, kHub);
-        mb.popMatrix();
-    }
+void farmTractor(MeshBuilder& mb, Rng& rng) {
+    const Color paints[] = {palette::hex("2E7D32"), palette::hex("B3261E"), palette::hex("1F5FA8")}; const Color paint = pick(rng, paints), wheels0 = paint.g > paint.r && paint.g > paint.b ? palette::hex("E3C62F") : palette::hex("DADDD8"); const float F = 2.35f;
+    Shape s; s.drop = 0.12f; s.top = Line{{-0.10f, 1.72f}, {0.5f, 1.68f}, {F - 0.45f, 1.52f}, {F - 0.10f, 1.40f}, {F, 1.25f}}; s.belt = Line{{-0.1f, 1.42f}, {F - 0.2f, 1.28f}, {F, 1.10f}}; s.half = Line{{-0.1f, 0.44f}, {F - 0.4f, 0.40f}, {F, 0.32f}}; s.sill = Line{{-0.1f, 0.90f}, {F, 0.90f}}; s.rail = Line{{-0.1f, 0.78f}, {F, 0.72f}};
+    Body b(mb, s, gDetail); mb.pushSurface(surfaces::Lacquer); b.skin(paint); mb.popSurface(); mb.pushSurface(surfaces::Paint); for (int i = 0; i < 6; ++i) b.side({0.55f + 0.2f * float(i), 1.02f}, {0.67f + 0.2f * float(i), 1.02f}, {0.67f + 0.2f * float(i), 1.28f}, {0.55f + 0.2f * float(i), 1.28f}, kBlack, 0.006f, 1);
+    mb.addBox({0, 1.10f, F + 0.005f}, {0.52f, 0.36f, 0.02f}, kBlack); both(mb, {0.20f, 1.30f, F - 0.02f}, {0.13f, 0.10f, 0.05f}, white(0)); mb.addBox({0, 0.74f, 0.55f}, {0.46f, 0.36f, 3.1f}, palette::hex("2A2C30")); mb.addBox({0, 0.62f, F + 0.02f}, {0.62f, 0.52f, 0.24f}, palette::hex("2A2C30"));
+    // The cab: posts, glass, roof with lamps. Wide mudguards over the back wheels.
+    const float c0 = -1.55f, c1 = -0.08f; mb.pushSurface(surfaces::Glass); mb.addGroundedBox({0, 1.45f, (c0 + c1) * 0.5f}, {1.36f, 1.15f, c1 - c0 - 0.06f}, kPane); mb.popSurface(); for (float z : {c0 + 0.03f, c1 - 0.03f}) both(mb, {0.68f, 2.0f, z}, {0.08f, 1.25f, 0.08f}, kBlack); both(mb, {0.69f, 2.0f, (c0 + c1) * 0.5f - 0.2f}, {0.05f, 1.2f, 0.05f}, kBlack); mb.pushSurface(surfaces::Lacquer); mb.addChamferedBox({0, 2.60f, (c0 + c1) * 0.5f}, {1.62f, 0.22f, c1 - c0 + 0.34f}, 0.10f, paint); mb.addGroundedBox({0, 0.95f, (c0 + c1) * 0.5f}, {1.10f, 0.52f, c1 - c0}, paint);
+    for (float e : {-1.0f, 1.0f}) for (int i = 0; i < 9; ++i) { const float a0 = lerpf(0.28f, 2.55f, float(i) / 9.0f), a1 = lerpf(0.28f, 2.55f, float(i + 1) / 9.0f), r = 1.00f, z = -1.05f, y = 0.88f; const Vec3 p{0, y + std::sin(a0) * r, z + std::cos(a0) * r}, q{0, y + std::sin(a1) * r, z + std::cos(a1) * r}; const Vec3 A{e * 0.55f, p.y, p.z}, B{e * 1.12f, p.y, p.z}, C{e * 1.12f, q.y, q.z}, D{e * 0.55f, q.y, q.z}; mb.addQuad(A, B, C, D, paint); mb.addQuad(D, C, B, A, kBlack); } mb.popSurface();
+    both(mb, {0.62f, 2.72f, c1 + 0.20f}, {0.20f, 0.12f, 0.06f}, white(0)); mb.addCylinder({0.5f, 2.82f, c0 + 0.2f}, 0.06f, 0.05f, 0.16f, 8, lamp(palette::hex("F0932A")), true); both(mb, {0.95f, 1.35f, -2.02f}, {0.22f, 0.12f, 0.04f}, lamp(palette::hex("C01A17"))); mb.addBox({0, 0.75f, -2.2f}, {0.9f, 0.12f, 0.35f}, palette::hex("2A2C30")); mb.popSurface(); mb.pushSurface(surfaces::Metal); mb.addCylinder({0.52f, 1.35f, 0.25f}, 0.055f, 0.055f, 1.35f, 9, palette::hex("4A4D52"), true); mb.popSurface();
+    for (float e : {-1.0f, 1.0f}) { wheel(mb, e * 1.12f, -1.05f, 0.88f, 0.56f, false, Rim::Farm, true, wheels0); wheel(mb, e * 0.98f, 1.45f, 0.62f, 0.42f, true, Rim::Farm, true, wheels0); }
+    // Bars across the tyres.
+    mb.pushSurface(surfaces::Rubber); if (gDetail) for (float e : {-1.0f, 1.0f}) for (int k = 0; k < 2; ++k) { const float r = k ? 0.62f : 0.88f, z = k ? 1.45f : -1.05f, x = e * (k ? 0.77f : 0.84f), w = k ? 0.36f : 0.50f; const int n = k ? 16 : 20; for (int i = 0; i < n; ++i) { mb.pushMatrix(); mb.translate({x, r, z}); mb.rotateX(float(i) * 360.0f / float(n)); mb.translate({0, r + 0.012f, 0}); mb.rotateY(i % 2 ? 28.0f : -28.0f); mb.addBox({(i % 2 ? 0.25f : -0.25f) * w, 0, 0}, {w * 0.55f, 0.055f, 0.07f}, kTyre); mb.popMatrix(); } } mb.popSurface();
 }
 
+void combine(MeshBuilder& mb, Rng& rng) {
+    const Color paint = rng.chance(0.5f) ? palette::hex("2E7D32") : palette::hex("D6B22A"), dark = palette::hex("2A2C30"); Shape s; s.box = true; s.drop = 0.16f; s.top = Line{{-3.6f, 2.9f}, {-3.3f, 3.25f}, {-0.4f, 3.45f}, {0.9f, 3.35f}, {1.2f, 3.2f}}; s.belt = Line{{-3.6f, 2.0f}, {1.2f, 2.1f}}; s.half = Line{{-3.6f, 1.25f}, {-3.2f, 1.42f}, {1.2f, 1.45f}}; s.sill = Line{{-3.6f, 1.45f}, {-2.6f, 1.05f}, {1.2f, 0.95f}}; s.rail = Line{{-3.6f, 0.9f}, {1.2f, 0.9f}}; s.arches = {{0.55f, 0.95f, 1.12f}};
+    Body b(mb, s, gDetail); mb.pushSurface(surfaces::Lacquer); b.skin(paint); mb.popSurface(); well(mb, b, s.arches[0], 0.75f); mb.pushSurface(surfaces::Paint); b.side({-3.2f, 1.7f}, {-1.3f, 1.7f}, {-1.3f, 2.5f}, {-3.2f, 2.5f}, dark, 0.01f, 3); mb.addGroundedBox({0, 3.40f, -0.6f}, {2.3f, 0.45f, 2.2f}, dark);
+    mb.pushSurface(surfaces::Glass); mb.addGroundedBox({0, 1.95f, 1.75f}, {1.62f, 1.55f, 1.25f}, kPane); mb.popSurface(); for (float z : {1.15f, 2.36f}) both(mb, {0.80f, 2.72f, z}, {0.09f, 1.6f, 0.09f}, kBlack); mb.addChamferedBox({0, 3.48f, 1.80f}, {1.9f, 0.20f, 1.65f}, 0.1f, paint); both(mb, {0.6f, 3.62f, 2.45f}, {0.25f, 0.13f, 0.08f}, white(0)); mb.addCylinder({0.7f, 3.68f, 1.2f}, 0.07f, 0.06f, 0.18f, 8, lamp(palette::hex("F0932A")), true); for (int i = 0; i < 5; ++i) mb.addBox({-1.45f, 0.65f + 0.32f * float(i), 1.75f}, {0.35f, 0.04f, 0.42f}, kSteel);
+    // The header: a feeder, a wide pan, the reel with its tines, and dividers at the ends.
+    const float z = 3.55f, W = 2.45f; mb.pushMatrix(); mb.translate({0, 0.95f, 2.5f}); mb.rotateX(24.0f); mb.addBox({}, {1.2f, 0.6f, 1.7f}, paint); mb.popMatrix(); mb.addBox({0, 0.72f, z - 0.35f}, {W * 2, 0.75f, 0.10f}, paint); mb.addBox({0, 0.32f, z + 0.05f}, {W * 2, 0.08f, 0.9f}, dark); both(mb, {W, 0.66f, z + 0.12f}, {0.08f, 0.75f, 1.15f}, paint); both(mb, {W, 0.42f, z + 0.85f}, {0.05f, 0.14f, 0.45f}, paint); mb.pushSurface(surfaces::Metal); mb.pushMatrix(); mb.translate({-W + 0.05f, 0.58f, z - 0.08f}); mb.rotateZ(-90.0f); mb.addCylinder({}, 0.20f, 0.20f, W * 2 - 0.1f, 12, palette::hex("8B9095"), false); mb.popMatrix();
+    for (int i = 0; i < 6; ++i) { const float a = float(i) / 6.0f * kTwoPi, y = 1.10f + std::sin(a) * 0.48f, d = z + 0.45f + std::cos(a) * 0.48f; mb.addBox({0, y, d}, {W * 2 - 0.15f, 0.05f, 0.05f}, palette::hex("D8B72C")); if (gDetail) for (int k = 0; k < 16; ++k) mb.addBox({-W + 0.2f + (W * 2 - 0.4f) * float(k) / 15.0f, y - 0.11f, d}, {0.018f, 0.20f, 0.018f}, kSteel); for (float e : {-1.0f, 0.0f, 1.0f}) { mb.pushMatrix(); mb.translate({e * (W - 0.12f), 1.10f, z + 0.45f}); mb.rotateX(-a * kRad2Deg); mb.addBox({0, 0, 0.24f}, {0.04f, 0.04f, 0.48f}, palette::hex("D8B72C")); mb.popMatrix(); } }
+    mb.pushMatrix(); mb.translate({1.25f, 3.3f, 0.6f}); mb.rotateX(-82.0f); mb.addCylinder({}, 0.19f, 0.17f, 4.4f, 12, paint, true); mb.popMatrix(); mb.popSurface(); both(mb, {1.05f, 2.2f, -3.62f}, {0.25f, 0.18f, 0.05f}, lamp(palette::hex("C01A17"))); mb.popSurface();
+    for (float e : {-1.0f, 1.0f}) { wheel(mb, e * 1.72f, 0.55f, 0.95f, 0.78f, false, Rim::Farm, true, palette::hex("E3C62F")); wheel(mb, e * 1.40f, -2.75f, 0.62f, 0.48f, false, Rim::Farm, true, palette::hex("E3C62F")); }
+}
+
+void modern(MeshBuilder& mb, Rng& rng, VehicleKind kind, int32_t seed) {
+    const Color any = palette::jitter(pick(rng, kPaints), rng, 0.02f);
+    switch (kind) {
+        case VehicleKind::Van:        van(mb, rng, rng.chance(0.6f) ? palette::hex("EDEFF0") : any); break;
+        case VehicleKind::Pickup:     pickup(mb, rng); break;
+        case VehicleKind::Bus:        bus(mb, rng, seed % 2 ? palette::hex("B01F1B") : palette::hex("1F5F8C"), seed % 2 != 0); break;
+        case VehicleKind::SchoolBus:  schoolBus(mb, rng); break;
+        case VehicleKind::Tractor:    farmTractor(mb, rng); break;
+        case VehicleKind::Harvester:  combine(mb, rng); break;
+        case VehicleKind::PoliceCar:  motorcar(mb, rng, Style::Estate, palette::hex("EEF0F1"), {true, false}); break;
+        case VehicleKind::Ambulance:  ambulance(mb, rng); break;
+        case VehicleKind::Taxi:       motorcar(mb, rng, Style::Saloon, rng.chance(0.5f) ? palette::hex("E8B71C") : palette::hex("141518"), {false, true}); break;
+        case VehicleKind::Hatchback:  motorcar(mb, rng, Style::Hatch, any); break;
+        case VehicleKind::Estate:     motorcar(mb, rng, Style::Estate, any); break;
+        case VehicleKind::Suv:        motorcar(mb, rng, Style::Suv, any); break;
+        case VehicleKind::Sports:     motorcar(mb, rng, Style::Sports, rng.chance(0.4f) ? palette::hex("B3151A") : rng.chance(0.4f) ? palette::hex("D9A514") : any); break;
+        case VehicleKind::Motorbike:  motorbike(mb, rng); break;
+        case VehicleKind::TractorUnit: tractorUnit(mb, rng); break;
+        case VehicleKind::TrailerContainer: case VehicleKind::TrailerTanker: case VehicleKind::TrailerCurtain: case VehicleKind::TrailerTimber: trailer(mb, rng, kind); break;
+        case VehicleKind::Truck: case VehicleKind::FireEngine: case VehicleKind::BoxTruck: case VehicleKind::Tipper: case VehicleKind::Tanker: case VehicleKind::Refuse: lorry(mb, rng, kind); break;
+        default:                      motorcar(mb, rng, Style::Saloon, any); break;
+    }
+}
 } // namespace
 
 // How much smaller traffic is drawn than it is modelled.
@@ -594,33 +539,10 @@ void build(MeshBuilder& mb, VehicleKind kind, int32_t seed, int detail) {
     // Car bodywork is clear-coated: smoother than a wall, and it catches a
     // highlight, which is most of what makes traffic read as traffic.
     mb.pushSurface(surfaces::Paint);
-    const Color any = palette::jitter(pick(rng, palette::CarBodies), rng, 0.05f);
-    switch (kind) {
-        case VehicleKind::Van:       van(mb, rng, palette::jitter(rng.chance(0.6f) ? palette::hex("E0E0E0") : any, rng, 0.06f)); break;
-        case VehicleKind::Pickup:    pickup(mb, rng); break;
-        case VehicleKind::HorseCart:  horseCart(mb, rng, seed); break;
-        case VehicleKind::VintageCar: vintageCar(mb, rng); break;
-        case VehicleKind::HoverCar:   hoverCar(mb, rng); break;
-        case VehicleKind::Bus:       bus(mb, rng, seed % 2 ? palette::hex("B5312B") : palette::hex("2B6C8F"), false); break;
-        case VehicleKind::SchoolBus: bus(mb, rng, palette::hex("E3A32B"), true); break;
-        case VehicleKind::Tractor:   tractor(mb, rng); break;
-        case VehicleKind::Harvester: harvester(mb, rng); break;
-        case VehicleKind::PoliceCar: car(mb, rng, palette::hex("E9ECEF"), true, palette::hex("3A6FD4"), false, Body::Estate);
-                                     for (float e : {-1.0f, 1.0f}) mb.addBox({e * 0.203f, 0.19f, 0.0f}, {0.008f, 0.05f, 0.7f}, palette::hex("2456B0")); break;
-        case VehicleKind::Ambulance: van(mb, rng, palette::hex("F0F4F6"), true); break;
-        case VehicleKind::Taxi:      car(mb, rng, rng.chance(0.5f) ? palette::hex("E8C23A") : palette::hex("1F2226"), false, Color{}, true); break;
-        case VehicleKind::Hatchback: car(mb, rng, any, false, Color{}, false, Body::Hatch); break;
-        case VehicleKind::Estate:    car(mb, rng, any, false, Color{}, false, Body::Estate); break;
-        case VehicleKind::Suv:       car(mb, rng, any, false, Color{}, false, Body::Suv); break;
-        case VehicleKind::Sports:    car(mb, rng, rng.chance(0.5f) ? palette::hex("C4231F") : palette::hex("E8B21E"), false, Color{}, false, Body::Sports); break;
-        case VehicleKind::Motorbike: motorbike(mb, rng); break;
-        case VehicleKind::TractorUnit: tractorUnit(mb, rng); break;
-        case VehicleKind::TrailerContainer: case VehicleKind::TrailerTanker:
-        case VehicleKind::TrailerCurtain:   case VehicleKind::TrailerTimber: trailer(mb, rng, kind); break;
-        case VehicleKind::Truck: case VehicleKind::FireEngine: case VehicleKind::BoxTruck: case VehicleKind::Tipper:
-        case VehicleKind::Tanker: case VehicleKind::Refuse: truck(mb, rng, kind); break;
-        default:                     car(mb, rng, any, false, Color{}); break;
-    }
+    if (kind == VehicleKind::HorseCart) horseCart(mb, rng, seed);
+    else if (kind == VehicleKind::VintageCar) vintageCar(mb, rng);
+    else if (kind == VehicleKind::HoverCar) hoverCar(mb, rng);
+    else { mb.pushMatrix(); mb.scale(kRawMetre); modern(mb, rng, kind, seed); mb.popMatrix(); }
     mb.popSurface();
     mb.popMatrix();
 }
@@ -634,21 +556,9 @@ float length(VehicleKind kind) {
 
 float rawLength(VehicleKind kind) {
     switch (kind) {
-        case VehicleKind::Bus: case VehicleKind::SchoolBus: return 2.06f;
-        case VehicleKind::Truck: case VehicleKind::FireEngine: case VehicleKind::BoxTruck:
-        case VehicleKind::Tipper: case VehicleKind::Tanker: case VehicleKind::Refuse: return 2.3f;
-        case VehicleKind::TractorUnit: return 1.24f;
-        case VehicleKind::TrailerContainer: case VehicleKind::TrailerTanker:
-        case VehicleKind::TrailerCurtain: case VehicleKind::TrailerTimber: return 2.7f;
-        case VehicleKind::Harvester:  return 1.9f;
-        case VehicleKind::Van:
-        case VehicleKind::Ambulance:  return 1.1f;
-        case VehicleKind::Pickup:     return 1.0f;
-        case VehicleKind::Tractor:    return 1.2f;
-        case VehicleKind::Motorbike:  return 0.56f;
-        case VehicleKind::Hatchback:  return 0.84f;
         case VehicleKind::HorseCart:  return 1.5f;
-        default:                      return 0.94f;
+        case VehicleKind::VintageCar: case VehicleKind::HoverCar: return 0.94f;
+        default:                      return metres(kind) * kRawMetre;
     }
 }
 

@@ -35,7 +35,11 @@ public:
     // Keeps the traffic in step with the streets and the number of people.
     void follow(const WorldGrid& grid, const RoadNetwork& roads, const TrafficPlan& plan);
     const Traffic& traffic() const { return traffic_; }
-    bool takeVehicle(uint32_t id, VehicleKind& kind, int& variant) { return traffic_.take(id, kind, variant); }
+    bool takeVehicle(uint32_t id, VehicleKind& kind, int& variant) {
+        if (!(id & kParked)) return traffic_.take(id, kind, variant);
+        const auto it = bays_.find(id & ~kParked); if (it == bays_.end() || !it->second.full) return false;
+        kind = it->second.kind; variant = it->second.variant; it->second.full = false; it->second.seen = true; return true;
+    }
     void update(const WorldGrid& grid, const RoadNetwork& roads, float dt);
     // Called as someone leaves a shop with their shopping.
     std::function<void(int32_t buildingId, const Vec3& at)> onPurchase;
@@ -91,6 +95,8 @@ private:
         Vec3 hand{};        // the right one, on people
     };
 
+    static Template welded(const std::vector<Vertex>& v, const std::vector<uint32_t>& index, std::vector<vehiclemesh::Wheel> wheels);
+
     // People are modelled the first time each pose is needed.
     // A shape is a role, a sex, a time of life, a cut of clothes and a pose; the
     // colours of the person wearing it are filled in as it is drawn.
@@ -109,6 +115,11 @@ private:
     uint32_t frame_ = 0; Template pram_, baby_;
     Vec3 viewer_{}; Mat4 view_{}; bool culls_ = false;
     bool inView(const Vec3& at, float size) const;
+public:
+    // Cars standing at the kerb near a place. Their ids are not those of the traffic.
+    void parkedNear(const Vec3& at, float within, std::vector<Traffic::Sighting>& out) const;
+    static constexpr uint32_t kParked = 0x80000000u;
+private:
 
     struct Agent {
         int   templateIndex = 0;
@@ -172,7 +183,12 @@ private:
     Coord randomTile(const RoadNetwork& roads, Rng& rng, bool onFoot) const;
     void  appendTransformed(const Template& tpl, const Mat4& transform);
 
-    std::vector<Template> templates_, lite_;
+    std::vector<Template> templates_, middle_, lite_;       // close to, along the street, and far away
+    // Cars left at the kerb. They come and go, but only where nobody is looking.
+    struct Bay { Vec3 at{}; float heading = 0, pitch = 0; VehicleKind kind = VehicleKind::Car; uint8_t variant = 0; bool full = false, seen = false; };
+    std::unordered_map<uint32_t, Bay> bays_;
+    void parkCars(const WorldGrid& grid, const RoadNetwork& roads, const TrafficPlan& plan);
+    const Template& vehicleFor(VehicleKind kind, int variant, float away) const;
 
     std::vector<Agent>  agents_;
     std::vector<Coord>  drivable_;

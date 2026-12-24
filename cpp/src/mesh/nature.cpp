@@ -215,7 +215,7 @@ void buildAppleTree(MeshBuilder& mb, Rng& rng, float season01) {
 
 } // namespace
 
-void foliage(MeshBuilder& mb, const Vec3& centre, const Vec3& radii, const Color& leaf, Rng& rng, int sprays, bool twoSided) {
+void foliage(MeshBuilder& mb, const Vec3& centre, const Vec3& radii, const Color& leaf, Rng& rng, int sprays, bool twoSided, float grain) {
     mb.pushSurface(surfaces::Foliage);
     mb.addFacetedSphere(centre, radii * 0.68f, 3, 6, palette::shade(leaf, 0.3f), 0.06f, &rng);
     mb.popSurface();
@@ -229,7 +229,7 @@ void foliage(MeshBuilder& mb, const Vec3& centre, const Vec3& radii, const Color
         const Vec3 tilt = (n + Vec3{rng.range(-0.9f, 0.9f), rng.range(-0.9f, 0.9f), rng.range(-0.9f, 0.9f)}).normalised();
         Vec3 side = cross(std::fabs(tilt.y) > 0.9f ? Vec3{1, 0, 0} : Vec3{0, 1, 0}, tilt).normalised();
         const Vec3 up = cross(tilt, side);
-        const float q = size * rng.range(0.6f, 0.82f);
+        const float q = size * grain * rng.range(0.6f, 0.82f);
         // Sunlit on top and at the tips, dim underneath.
         card(mb, at, side * q, up * q, (n + Vec3{0, 0.25f, 0}).normalised(), palette::jitter(y > 0.0f ? palette::tint(leaf, y * 0.09f) : palette::shade(leaf, -y * 0.16f), rng, 0.05f), surfaces::LeafCardTex, twoSided);
     }
@@ -265,6 +265,18 @@ void buildTree(MeshBuilder& mb, TreeKind kind, int32_t seed, float season01) {
         case TreeKind::AppleTree: buildAppleTree(mb, rng, season01); break;
         default:                  buildOak(mb, rng, season01); break;
     }
+    mb.popSurface();
+}
+
+void buildStreetTree(MeshBuilder& mb, int32_t seed, bool narrow, const Vec3& away, float season01) {
+    Rng rng(seed); mb.pushSurface(surfaces::Foliage);
+    const float height = narrow ? rng.range(0.66f, 0.88f) : rng.range(0.74f, 1.05f), spread = narrow ? rng.range(0.105f, 0.130f) : rng.range(0.17f, 0.23f), r = rng.range(0.011f, 0.016f), fork = height * rng.range(0.36f, 0.42f);
+    const Color bark = palette::jitter(palette::hex("7A6E5E"), rng, 0.05f), leaf = seasonalLeaf(season01, rng); mb.addFlatQuad({0, 0.004f, 0}, 0.085f, 0.085f, palette::hex("4A3B2C"));
+    const Vec3 lean = away * (narrow ? 0.050f : 0.035f), top{rng.bell() * 0.01f + lean.x * 0.4f, fork, rng.bell() * 0.01f + lean.z * 0.4f}; limb(mb, {0, -0.01f, 0}, {0, 0.03f, 0}, r * 1.7f, r * 1.1f, bark, 7); limb(mb, {0, 0.028f, 0}, top, r * 1.1f, r * 0.8f, bark, 7);
+    const Vec3 mid{lean.x, (fork + height) * 0.5f, lean.z}; const float tall = (height - fork) * 0.5f; limb(mb, top, {mid.x, height * 0.86f, mid.z}, r * 0.75f, r * 0.2f, bark, 5);
+    const int lobes = 4; const float turn = rng.range(0.0f, kTwoPi);
+    for (int i = 0; i < lobes; ++i) { const float a = turn + float(i) / float(lobes) * kTwoPi; const Vec3 at = mid + Vec3{std::cos(a) * spread * 0.48f, tall * rng.range(-0.45f, 0.05f), std::sin(a) * spread * 0.48f}; limb(mb, top, at, r * 0.5f, r * 0.18f, bark, 4); const float q = spread * rng.range(0.52f, 0.62f); foliage(mb, at, {q, q * 0.95f, q}, palette::jitter(leaf, rng, 0.04f), rng, 10, false, 0.70f); }
+    foliage(mb, mid + Vec3{0, tall * 0.42f, 0}, {spread * 0.70f, tall * 0.62f, spread * 0.70f}, palette::tint(leaf, 0.04f), rng, 14, false, 0.66f);
     mb.popSurface();
 }
 

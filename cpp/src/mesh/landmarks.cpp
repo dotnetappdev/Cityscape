@@ -430,7 +430,7 @@ void policeStation(MeshBuilder& mb, const Vec3& foot, int defFloors, Rng& rng) {
     for (int i = 0; i < 5; ++i) mb.addBox(mast + Vec3{0, 0.12f + float(i) * 0.22f, 0}, {0.1f - float(i) * 0.014f, 0.02f, 0.1f - float(i) * 0.014f}, palette::hex("7B8288"));
     mb.addCylinder(mast, 0.02f, 0.008f, 1.3f, 6, palette::hex("7B8288"), true);
     flag(mb, {x - w * 0.42f, 0, front + 0.42f}, 1.25f, blue);
-    if (big) for (int i = 0; i < 4; ++i) parked(mb, i == 2 ? VehicleKind::Van : VehicleKind::PoliceCar, foot.x * (-0.36f + 0.24f * float(i) + (i > 1 ? 0.05f : -0.02f)), foot.z * 0.37f, 180.0f, 40 + i);
+    if (big) for (int i = 0; i < 4; ++i) parked(mb, i == 2 ? VehicleKind::Van : VehicleKind::PoliceCar, foot.x * (-0.36f + 0.24f * float(i) + (i > 1 ? 0.05f : -0.02f)), foot.z * (i == 2 ? 0.335f : 0.36f), 180.0f, 40 + i);
     else for (int i = 0; i < 2; ++i) parked(mb, VehicleKind::PoliceCar, foot.x * 0.33f, foot.z * (-0.2f + 0.42f * float(i)), 0.0f, 40 + i);
 }
 

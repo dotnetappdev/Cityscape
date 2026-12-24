@@ -663,6 +663,39 @@ bool RoadNetwork::lampAt(Coord c, Vec3& base, float& facing) const {
     return true;
 }
 
+// An ordinary street or avenue with nothing but more of the same at either end.
+static bool plainStretch(const RoadNetwork& roads, RoadClass rc, uint8_t mask) { (void)roads; return (rc == RoadClass::Street || rc == RoadClass::Avenue) && (mask == 0x3 || mask == 0xC); }
+static uint32_t scatterOf(Coord c, uint32_t salt) { uint32_t h = uint32_t(c.x) * 73856093u ^ uint32_t(c.z) * 19349663u ^ salt * 83492791u; h ^= h >> 15; h *= 2246822519u; h ^= h >> 13; h *= 3266489917u; return h ^ h >> 16; }
+
+bool RoadNetwork::treeAt(Coord c, int side, Vec3& base) const {
+    if (age_ < 2 || !inBounds(c) || !plainStretch(*this, classAt(c), maskAt(c)) || scatterOf(c, 11u + uint32_t(side)) % 100u >= 62u) return false;
+    const bool alongX = maskAt(c) == 0x3; const float e = side ? 1.0f : -1.0f; const Vec3 ahead = alongX ? Vec3{1, 0, 0} : Vec3{0, 0, 1}, out = alongX ? Vec3{0, 0, e} : Vec3{e, 0, 0};
+    // Not where it would hide the lights, and not on top of a lamp post.
+    for (int s : {-1, 1}) if (const Coord n{c.x + int(ahead.x) * s, c.z + int(ahead.z) * s}; !inBounds(n) || isJunction(n)) return false;
+    Vec3 lamp; float facing; if (lampAt(c, lamp, facing) && dot(lamp - tileCentre(c, 0.0f), out) > 0.0f) return false;
+    base = tileCentre(c, 0.0f) + out * 0.480f + ahead * (float(scatterOf(c, 5u + uint32_t(side)) % 100u) * 0.0024f - 0.12f); base.y = walkYAt(base.x, base.z);
+    return true;
+}
+
+int RoadNetwork::parkSide(Coord c) const {
+    if (age_ < 2 || !inBounds(c) || classAt(c) != RoadClass::Street || hasCycleLane(c)) return 0;
+    const uint8_t mask = maskAt(c); if (mask != 0x3 && mask != 0xC) return 0; const bool alongX = mask == 0x3;
+    // Clear of the corners, where people cross.
+    for (int s : {-1, 1}) { const Coord n{c.x + (alongX ? s : 0), c.z + (alongX ? 0 : s)}; if (!inBounds(n) || isJunction(n) || !isDrivable(n) || isBridge(n) || classAt(n) != RoadClass::Street) return 0; }
+    return scatterOf({alongX ? c.z : c.x, alongX ? 3 : 5}, 29u) & 1u ? 1 : -1;      // the same side all the way along
+}
+
+bool RoadNetwork::bayAt(Coord c, int bay, Vec3& at, float& heading) const {
+    const int side = parkSide(c); if (side == 0) return false;
+    // Three to every two tiles: one in each, and one across the join.
+    const bool alongX = maskAt(c) == 0x3; const Vec3 ahead = alongX ? Vec3{1, 0, 0} : Vec3{0, 0, 1}, out = alongX ? Vec3{0, 0, float(side)} : Vec3{float(side), 0, 0};
+    const bool even = ((alongX ? c.x : c.z) & 1) == 0; if (bay == 1 && !even) return false; const int s = bay == 0 && even ? -1 : 1;
+    if (parkSide({c.x + int(ahead.x) * s, c.z + int(ahead.z) * s}) != side) return false;
+    at = tileCentre(c, 0.0f) + ahead * (bay == 1 ? 0.5f : even ? -0.1667f : 0.1667f) + out * (halfWidthAt(c) - 0.108f); at.y = surfaceYAt(at.x, at.z);
+    const Vec3 way = Vec3{out.z, 0, -out.x} * -1.0f; heading = std::atan2(way.x, way.z) * kRad2Deg;
+    return true;
+}
+
 float RoadNetwork::halfWidthAt(Coord c) const { return surfaceWidth(classAt(c)) * 0.5f; }
 
 bool RoadNetwork::signalAt(Coord c, int d, Vec3& base, float& facing) const {
@@ -982,7 +1015,7 @@ void RoadNetwork::buildMarkings(Coord c, RoadClass rc, uint8_t mask,
     const int dashes = rc == RoadClass::Highway ? 2 : rc == RoadClass::Avenue ? 0 : 3;
     const float dashLen = 0.9f / (float(std::max(1, dashes)) * 2.0f);
 
-    for (int i = 0; i < dashes; ++i) {
+    if (parkSide(c) == 0) for (int i = 0; i < dashes; ++i) {
         const float offset = -0.45f + (float(i) * 2.0f + 0.5f) * dashLen;
         const Vec3 p = centre + (alongX ? Vec3{offset, 0.0f, 0.0f} : Vec3{0.0f, 0.0f, offset});
         addDrapedRect(p.x, p.z, alongX ? dashLen : 0.022f, alongX ? 0.022f : dashLen,

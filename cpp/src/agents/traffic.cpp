@@ -68,7 +68,14 @@ Vec3 Traffic::lanePoint(const RoadNetwork& roads, const std::vector<Coord>& path
         if (t > 0.82f) { const float m = (t - 0.82f) / 0.18f; return m > 1.0f ? leave + out * (t - 1.0f) : ring + (leave - ring) * m; }
         return ring;
     }
-    if (std::fabs(turn) < 0.5f) return enter + in * t;
+    if (std::fabs(turn) < 0.5f) {
+        // Where cars are parked down one side, both ways move over and sit closer together.
+        const Coord here = path[size_t(k)]; const int kept = roads.parkSide(here); if (kept == 0) return enter + in * t;
+        const auto same = [&](int j) { const Coord by{here.x + int(std::lround(in.x)) * j, here.z + int(std::lround(in.z)) * j}; return roads.parkSide(by) == kept ? 1.0f : 0.0f; };
+        const float over = t < 0.5f ? lerpf(same(-1), 1.0f, smoothstepf(0.0f, 0.5f, t)) : lerpf(1.0f, same(1), smoothstepf(0.5f, 1.0f, t));
+        const Vec3 away = std::fabs(in.x) > 0.5f ? Vec3{0, 0, -float(kept)} : Vec3{-float(kept), 0, 0};
+        return c + in * (t - 0.5f) + leftOf(in) * lerpf(lane, clampf(lane, -0.128f, 0.128f), over) + away * (0.105f * over);
+    }
     // A curve that leaves along `in` and arrives along `out`.
     const Vec3 corner = c + leftOf(in) * lane + leftOf(out) * lane;
     const Vec3 p = enter + (corner - enter) * t, q = corner + (leave - corner) * t;
@@ -168,7 +175,7 @@ void Traffic::follow(const WorldGrid& grid, const RoadNetwork& roads, const Traf
             if (k == 2) { c.kind = VehicleKind::SchoolBus; c.tows = VehicleKind::Count; }
             c.variant = rng_.range(0, kVariants);
             c.towVariant = rng_.range(0, kVariants);
-            const bool heavy = vehiclemesh::rawLength(c.kind) > 1.15f;
+            const bool heavy = vehiclemesh::rawLength(c.kind) > 2.0f;
             c.top = c.kind == VehicleKind::HorseCart ? rng_.range(0.5f, 0.7f) : c.kind == VehicleKind::Tractor ? 1.0f : heavy ? rng_.range(1.4f, 1.8f) : rng_.range(1.7f, 2.5f);
             c.length = vehiclemesh::length(c.kind);
             c.retry = rng_.range(0.0f, 1.5f);
@@ -419,7 +426,7 @@ void Traffic::update(const RoadNetwork& roads, float dt) {
         const int k = std::clamp(int(std::floor(c.s + 0.75f)), 1, int(c.path.size()) - 2);
         const bool bend = c.path.size() > 2 && dirOf(c.path[size_t(k - 1)], c.path[size_t(k)]).x != dirOf(c.path[size_t(k)], c.path[size_t(k + 1)]).x;
         float want = c.top; static_cast<void>(bend);
-        const bool heavy = c.length > 0.7f * scale::kStreet || c.tows != VehicleKind::Count; const float grip = heavy ? 0.42f : 0.70f, ease = 1.1f;
+        const bool heavy = c.length > 0.72f || c.tows != VehicleKind::Count; const float grip = heavy ? 0.42f : 0.70f, ease = 1.1f;
         bool corner = false; for (int i = std::max(1, k - 1); i <= std::min(k + 2, int(c.path.size()) - 2) && !corner; ++i) { const Vec3 in = dirOf(c.path[size_t(i - 1)], c.path[size_t(i)]), out = dirOf(c.path[size_t(i)], c.path[size_t(i + 1)]); corner = in.x != out.x || roads.isRoundabout(c.path[size_t(i)]); }
         if (corner) {
             Vec3 a = ride(roads, c.path, c.s - 0.1f), b = ride(roads, c.path, c.s + 0.1f);

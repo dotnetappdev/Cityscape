@@ -179,7 +179,7 @@ void Player::update(World w, const Controls& c, float dt) {
     if (!on()) return;
     dt = std::min(dt, 0.1f); clock_ += dt; fade_ = std::max(0.0f, fade_ - dt); noteFor_ -= dt; view_ = View{};
     sinceTurn_ = std::fabs(c.turn) > 0.01f ? 0.0f : sinceTurn_ + dt;
-    cars_ = w.agents.traffic().sightings();
+    cars_ = w.agents.traffic().sightings(); w.agents.parkedNear(at_, 4.0f, cars_);
     if (c.view) first_ = !first_;
     for (Burst& b : bursts_) b.age += dt; bursts_.erase(std::remove_if(bursts_.begin(), bursts_.end(), [](const Burst& b) { return b.age > 5.0f; }), bursts_.end());
     Life& me = w.city.life;
@@ -215,7 +215,10 @@ void Player::walk(World& w, const Controls& c, float dt) {
     if (n > 0.05f) { const float to = std::atan2(go.x, go.z) * kRad2Deg; face_ += wrap(to - face_) * std::min(1.0f, dt * 11); }
     const Vec3 step = (n > 0.05f ? go : facing(face_)) * (pace_ * dt); const Vec3 was = at_;
     // Slide along whatever is in the way.
-    const auto may = [&](const Vec3& p) { return p.x > 1 && p.z > 1 && p.x < float(w.grid.width()) - 1 && p.z < float(w.grid.depth()) - 1 && !blocked(w, p, at_.y, 0.028f) && (swimming_ || !standing_ || ground(w, p, at_.y) < at_.y + 0.14f); };
+    const auto open = [&](const Vec3& p) { return p.x > 1 && p.z > 1 && p.x < float(w.grid.width()) - 1 && p.z < float(w.grid.depth()) - 1 && !blocked(w, p, at_.y, 0.028f) && (swimming_ || !standing_ || ground(w, p, at_.y) < at_.y + 0.14f); };
+    // Nor through a car that is standing still.
+    const auto metal = [&](const Vec3& p) { for (const auto& v : cars_) { const Vec3 d = p - v.at, vf = facing(v.heading); if (v.speed < 0.1f && d.y < 0.08f && d.y > -0.3f && std::fabs(dot(d, rightOf(vf))) < (vehiclemesh::length(v.kind) > 0.72f ? 0.165f : 0.125f) && std::fabs(dot(d, vf)) < vehiclemesh::length(v.kind) * 0.5f + 0.022f) return true; } return false; };
+    const bool wedged = metal(at_); const auto may = [&](const Vec3& p) { return open(p) && (wedged || !metal(p)); };
     if (blocked(w, at_, at_.y, 0.0f)) at_ += step;                   // somehow inside: let them out
     else if (may(at_ + step)) at_ += step; else if (may(at_ + Vec3{step.x, 0, 0})) at_.x += step.x; else if (may(at_ + Vec3{0, 0, step.z})) at_.z += step.z; else pace_ *= 0.4f;
     if (const Vec3 room = w.agents.makeRoom(at_, 0.036f); may(room)) at_ = room;             // round people, not through them
@@ -231,7 +234,7 @@ void Player::walk(World& w, const Controls& c, float dt) {
         const int beat = int(stride_ * 2); static int last = 0; if (beat != last && pace_ > 0.3f && standing_) cues_.push_back(Cue::Step); last = beat;
     }
     // Traffic brakes for nobody who steps straight out.
-    for (const auto& v : cars_) { const Vec3 d = at_ - v.at; const Vec3 vf = facing(v.heading); const float along = dot(d, vf), across = dot(d, rightOf(vf)); if (v.speed > 0.4f && std::fabs(d.y) < 0.4f && std::fabs(across) < 0.10f && std::fabs(along) < vehiclemesh::length(v.kind) * 0.5f + 0.06f) { const Vec3 out = at_ + rightOf(vf) * (across >= 0 ? 0.13f : -0.13f); if (!blocked(w, out, at_.y, 0.04f)) at_ = out; me.health -= 6; say("Look out for traffic!"); cues_.push_back(Cue::Horn); break; } }
+    for (const auto& v : cars_) { const Vec3 d = at_ - v.at; const Vec3 vf = facing(v.heading); const float along = dot(d, vf), across = dot(d, rightOf(vf)); if (v.speed > 0.4f && std::fabs(d.y) < 0.4f && std::fabs(across) < 0.12f && std::fabs(along) < vehiclemesh::length(v.kind) * 0.5f + 0.06f) { const Vec3 out = at_ + rightOf(vf) * (across >= 0 ? 0.13f : -0.13f); if (!blocked(w, out, at_.y, 0.04f)) at_ = out; me.health -= 6; say("Look out for traffic!"); cues_.push_back(Cue::Horn); break; } }
     // Bad weather for a stroll.
     if (const Disasters& d = w.city.disasters; d.raging() && (d.kind == Calamity::Tornado || d.kind == Calamity::Wildfire) && flat(d.at - at_) < 4.0f) { me.health -= 14 * dt; say("Get away from here!"); }
 
@@ -262,7 +265,7 @@ void Player::drive(World w, VehicleKind kind, int variant) {
 
 void Player::motor(World& w, const Controls& c, float dt) {
     Ride& r = ride_; const bool onRoad = w.roads.hasRoad({int(std::floor(r.at.x)), int(std::floor(r.at.z))});
-    const bool heavy = vehiclemesh::length(r.kind) > 0.7f * scale::kStreet; const float top = (r.kind == VehicleKind::Sports || r.kind == VehicleKind::Motorbike ? 4.8f : heavy ? 2.9f : kTops[0]) * (onRoad ? 1.0f : 0.5f);
+    const bool heavy = vehiclemesh::length(r.kind) > 0.72f; const float top = (r.kind == VehicleKind::Sports || r.kind == VehicleKind::Motorbike ? 4.8f : heavy ? 2.9f : kTops[0]) * (onRoad ? 1.0f : 0.5f);
     const float want = c.ahead > 0 ? top * c.ahead : c.ahead < 0 ? (r.speed > 0.2f ? 0.0f : -1.0f) : 0.0f;
     r.speed = glide(r.speed, want, c.ahead < 0 && r.speed > 0 ? 4.5f : c.ahead == 0 ? 1.1f : 1.0f, dt); if (c.up || c.held) r.speed = glide(r.speed, 0, 5, dt);
     // The front wheels swing round and the car follows them, less sharply the faster it goes.
@@ -274,7 +277,7 @@ void Player::motor(World& w, const Controls& c, float dt) {
     float level = 0; bool stop = false;
     if (nose.x < 1 || nose.z < 1 || nose.x > float(w.grid.width()) - 1 || nose.z > float(w.grid.depth()) - 1 || (wet(w, nose, level) && level > w.grid.sampleHeight(nose.x, nose.z) + 0.02f)) stop = true;
     if (blocked(w, nose, r.at.y, 0.06f) || std::fabs(ground(w, nose, r.at.y + 0.1f) - r.at.y) > 0.55f + std::fabs(r.speed) * 0.02f) stop = true;
-    for (const auto& v : cars_) if (const Vec3 d = v.at - nose; std::fabs(d.y) < 0.5f && flat(d) < 0.11f + vehiclemesh::length(v.kind) * 0.35f && dot(d, f) * ahead > 0) stop = true;
+    for (const auto& v : cars_) if (const Vec3 d = v.at - nose, vf = facing(v.heading); std::fabs(d.y) < 0.5f && std::fabs(dot(d, rightOf(vf))) < (half > 0.36f ? 0.230f : 0.195f) + (vehiclemesh::length(v.kind) > 0.72f ? 0.035f : 0.0f) && std::fabs(dot(d, vf)) < vehiclemesh::length(v.kind) * 0.5f + 0.045f && dot(d, f) * ahead > 0) stop = true;
     // The island in a roundabout is solid. Clip it and the car is turned aside;
     // meet it square on and it stops.
     if (const Coord here{int(std::floor(nose.x)), int(std::floor(nose.z))}; !stop && w.roads.isRoundabout(here)) {
@@ -636,7 +639,7 @@ void Player::look(Camera& camera, const World& w) {
         const float size = ride_.craft == Craft::Airliner ? 1.35f : ride_.craft == Craft::Jet ? 1.0f : 0.85f;
         if (first_) { const float q = ride_.pitch * kDeg2Rad; way = facing(ride_.yaw) * std::cos(q) + Vec3{0, std::sin(q), 0}; const Vec3 r = rightOf(facing(ride_.yaw)); up = Vec3{0, std::cos(ride_.roll * kDeg2Rad), 0} + r * std::sin(ride_.roll * kDeg2Rad); eye = ride_.at + Vec3{0, 0.32f * size, 0} + way * 0.2f; }
         else { eye = ride_.at + Vec3{0, 0.35f + 0.42f * size, 0} - ahead * (2.1f * size); if (ride_.airborne && ride_.craft != Craft::Helicopter) { const float q = ride_.roll * 0.25f * kDeg2Rad; up = Vec3{0, std::cos(q), 0} + rightOf(level) * std::sin(q); } }
-    } else if (mode_ == Mode::Drive) { const bool tall = vehiclemesh::length(ride_.kind) > 0.7f * scale::kStreet; eye = first_ ? ride_.at + Vec3{0, tall ? 0.25f : 0.145f, 0} + facing(ride_.yaw) * 0.05f : ride_.at + Vec3{0, tall ? 0.38f : 0.24f, 0} - ahead * (tall ? 1.1f : 0.74f); }
+    } else if (mode_ == Mode::Drive) { const bool tall = vehiclemesh::length(ride_.kind) > 0.72f; eye = first_ ? ride_.at + Vec3{0, tall ? 0.285f : 0.145f, 0} + facing(ride_.yaw) * (tall ? vehiclemesh::length(ride_.kind) * 0.5f + 0.01f : 0.09f) : ride_.at + Vec3{0, tall ? 0.52f : 0.27f, 0} - ahead * (tall ? 1.7f : 0.95f); }
     else if (mode_ == Mode::Sport) { const bool golf = game_ == Game::Golf; const BuildingInstance* b = venue(w); const Vec3 from = b ? toWorld(*b, spot_) : at_; const bool chase = golf && flight_ >= 0; const Vec3 on = chase && b ? toWorld(*b, ball_) : from; const bool bat = game_ == Game::Batting, court = game_ == Game::Rally; eye = on + Vec3{0, golf ? 0.42f : bat ? 0.24f : 0.36f, 0} - level * (golf ? 0.85f : bat ? 0.17f : court ? 0.40f : 0.72f) + rightOf(level) * (bat ? 0.09f : 0.10f); way = facing(heading_) * std::cos(p) + Vec3{0, std::sin(p), 0}; }
     else if (first_) eye = at_ + Vec3{0, 0.186f, 0} + level * 0.018f;
     else {

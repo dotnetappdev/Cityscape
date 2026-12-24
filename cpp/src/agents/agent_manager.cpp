@@ -6,6 +6,8 @@
 #include "world/gridmath.h"
 
 #include <algorithm>
+#include <cstring>
+#include <unordered_set>
 #include <cmath>
 
 namespace cityscape {
@@ -23,29 +25,42 @@ float shortestTurn(float from, float to) {
 
 } // namespace
 
+// Corners that are the same in every way are kept once. Wheels stay in runs of their own, since they turn.
+AgentManager::Template AgentManager::welded(const std::vector<Vertex>& v, const std::vector<uint32_t>& index, std::vector<vehiclemesh::Wheel> wheels) {
+    Template t; std::vector<uint32_t> to(v.size()); std::unordered_map<uint64_t, uint32_t> made; std::vector<uint32_t> ends; for (const auto& w : wheels) { ends.push_back(w.from); ends.push_back(w.to); }
+    const auto start = [&](size_t i) { return std::find(ends.begin(), ends.end(), uint32_t(i)) != ends.end(); }; std::vector<uint32_t> at(v.size() + 1);
+    for (size_t i = 0; i < v.size(); ++i) {
+        if (start(i)) made.clear(); at[i] = uint32_t(t.vertices.size());
+        const Vertex& p = v[i]; uint64_t h = 1469598103934665603ull; const auto in = [&](uint64_t x) { h = (h ^ x) * 1099511628211ull; h ^= h >> 29; };
+        for (float x : {p.position.x, p.position.y, p.position.z}) in(uint64_t(int64_t(std::lround(x * 20000.0f)) + 100000)); for (float x : {p.normal.x, p.normal.y, p.normal.z}) in(uint64_t(std::lround(x * 40.0f) + 100)); in(p.color); uint32_t s; std::memcpy(&s, &p.surface, 4); in(s);
+        const auto [it, fresh] = made.try_emplace(h, uint32_t(t.vertices.size())); if (fresh) t.vertices.push_back(p); to[i] = it->second;
+    }
+    at[v.size()] = uint32_t(t.vertices.size());
+    for (size_t i = 0; i + 2 < index.size(); i += 3) { const uint32_t a = to[index[i]], b = to[index[i + 1]], c = to[index[i + 2]]; if (a != b && b != c && a != c) { t.indices.push_back(a); t.indices.push_back(b); t.indices.push_back(c); } }
+    for (auto& w : wheels) { w.from = at[w.from]; w.to = at[w.to]; } t.wheels = std::move(wheels); return t;
+}
+
 void AgentManager::initialise(const WorldGrid& grid, const RoadNetwork& roads, int32_t seed) {
     rng_.reseed(seed);
     pathfinder_.initialise(grid.width(), grid.depth());
     traffic_.initialise(grid, seed ^ 0x7CA2);
     agents_.clear();
-    templates_.clear(); lite_.clear();
+    templates_.clear(); middle_.clear(); lite_.clear(); bays_.clear();
 
     // Build the mesh library once: a few variants of each vehicle kind, then
     // the pedestrian roles.
     MeshBuilder builder;
     auto addTemplate = [&](auto buildFn) {
-        builder.clear();
-        buildFn(builder);
-        templates_.push_back({builder.vertices(), builder.indices(), vehiclemesh::turning()});
+        for (int detail = 1; detail >= 0; --detail) { builder.clear(); buildFn(builder, detail); (detail ? templates_ : middle_).push_back(welded(builder.vertices(), builder.indices(), vehiclemesh::turning())); }
         // For the distance: corners drawn together onto a grid, and every face
         // that comes to nothing dropped. Six pixels long, nobody can tell.
-        const Template& full = templates_.back(); Template lite; std::unordered_map<uint64_t, uint32_t> made;
-        const auto snap = [](float v) { return std::round(v / 0.022f) * 0.022f; };
+        const Template& full = middle_.back(); Template lite; std::unordered_map<uint64_t, uint32_t> made;
+        const auto snap = [](float v) { return std::round(v / 0.026f) * 0.026f; };
         for (size_t i = 0; i + 2 < full.indices.size(); i += 3) {
             Vertex v[3]; for (int k = 0; k < 3; ++k) { v[k] = full.vertices[full.indices[i + size_t(k)]]; v[k].position = {snap(v[k].position.x), snap(v[k].position.y), snap(v[k].position.z)}; }
             const Vec3 n = cross(v[1].position - v[0].position, v[2].position - v[0].position); if (n.length() < 1e-6f) continue; const Vec3 face = n.normalised();
             for (Vertex& p : v) {
-                p.normal = face; const uint64_t key = (uint64_t(uint32_t(int(std::lround(p.position.x / 0.022f)) + 200) & 511u) | uint64_t(uint32_t(int(std::lround(p.position.y / 0.022f)) + 200) & 511u) << 9 | uint64_t(uint32_t(int(std::lround(p.position.z / 0.022f)) + 200) & 511u) << 18 | uint64_t(uint32_t(int(face.x * 3.4f + 4.0f)) & 7u) << 27 | uint64_t(uint32_t(int(face.y * 3.4f + 4.0f)) & 7u) << 30 | uint64_t(uint32_t(int(face.z * 3.4f + 4.0f)) & 7u) << 33) ^ uint64_t(p.color) << 28;
+                p.normal = face; const uint64_t key = (uint64_t(uint32_t(int(std::lround(p.position.x / 0.026f)) + 200) & 511u) | uint64_t(uint32_t(int(std::lround(p.position.y / 0.026f)) + 200) & 511u) << 9 | uint64_t(uint32_t(int(std::lround(p.position.z / 0.026f)) + 200) & 511u) << 18 | uint64_t(uint32_t(int(face.x * 3.4f + 4.0f)) & 7u) << 27 | uint64_t(uint32_t(int(face.y * 3.4f + 4.0f)) & 7u) << 30 | uint64_t(uint32_t(int(face.z * 3.4f + 4.0f)) & 7u) << 33) ^ uint64_t(p.color) << 28;
                 const auto [it, fresh] = made.try_emplace(key, uint32_t(lite.vertices.size())); if (fresh) lite.vertices.push_back(p); lite.indices.push_back(it->second);
             }
         }
@@ -54,8 +69,8 @@ void AgentManager::initialise(const WorldGrid& grid, const RoadNetwork& roads, i
 
     for (int k = 0; k < int(VehicleKind::Count); ++k)
         for (int v = 0; v < Traffic::kVariants; ++v)
-            addTemplate([&](MeshBuilder& mb) {
-                vehiclemesh::build(mb, VehicleKind(k), 3000 + k * 131 + v * 17);
+            addTemplate([&](MeshBuilder& mb, int detail) {
+                vehiclemesh::build(mb, VehicleKind(k), 3000 + k * 131 + v * 17, detail);
             });
 
     people_.clear();
@@ -436,7 +451,7 @@ AgentManager::Agent AgentManager::makePedestrian() {
 }
 
 void AgentManager::follow(const WorldGrid& grid, const RoadNetwork& roads, const TrafficPlan& plan) {
-    traffic_.follow(grid, roads, plan);
+    traffic_.follow(grid, roads, plan); parkCars(grid, roads, plan);
     const int people = plan.people;
     // The streets may have changed: index them again, and anyone whose way is
     // gone thinks of somewhere else to go.
@@ -480,7 +495,7 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
         const Mat4 t = flat * Mat4::rotationX(-how.nose * kDeg2Rad) * Mat4::rotationZ(how.lean * kDeg2Rad) * Mat4::scaling({size, size, size});
         if ((at - viewer_).length() < 95.0f) boxes_.push_back({at, heading, vehiclemesh::length(kind)});
         if (inView(at, 1.4f)) {
-            const bool near = (at - viewer_).length() < 30.0f * gQuality.reach; const Template& tpl = (near ? templates_ : lite_)[size_t(int(kind) * Traffic::kVariants + variant)];
+            const float away = (at - viewer_).length(); const bool near = away < 26.0f * gQuality.reach; const Template& tpl = vehicleFor(kind, variant, away);
             appendTransformed(tpl, t);
             // The wheels stay on the road, turn as fast as it goes by, and point into the bend.
             if (near) for (const vehiclemesh::Wheel& w : tpl.wheels) {
@@ -495,6 +510,10 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
         appendTransformed(lampTemplates_[which], Mat4::translation(at) * Mat4::rotationY(facing * kDeg2Rad));
     });
 
+    for (auto& [id, b] : bays_) {
+        (void)id; const float away = (b.at - viewer_).length(); b.seen = away < 60.0f && inView(b.at, 0.6f); if (!b.full || away > 60.0f * gQuality.reach || !inView(b.at, 0.4f)) continue;
+        appendTransformed(vehicleFor(b.kind, b.variant, away), Mat4::translation(b.at) * Mat4::rotationY(b.heading * kDeg2Rad) * Mat4::rotationX(-b.pitch * kDeg2Rad));
+    }
     trafficCorners_ = stamps_.corners();
     cars_ = traffic_.sightings();
     inside_ = 0;
@@ -628,7 +647,7 @@ void AgentManager::addBeam(const RoadNetwork& roads, const Vec3& position, float
 }
 
 namespace {
-constexpr float kPramAhead = 0.19f * kS, kPramRoom = 0.072f * kS, kCarHalf = 0.135f * kS;
+constexpr float kPramAhead = 0.19f * kS, kPramRoom = 0.072f * kS, kCarHalf = 0.106f, kLorryHalf = 0.146f;
 float roomFor(const citizenmesh::Look& k) { return k.stage == citizenmesh::Stage::Toddler ? 0.036f * kS : k.stage == citizenmesh::Stage::Child ? 0.046f * kS : 0.060f * kS; }
 int64_t cellOf(float x, float z) { return (int64_t(std::floor(x)) << 32) ^ int64_t(uint32_t(int32_t(std::floor(z)))); }
 }
@@ -695,7 +714,7 @@ void AgentManager::standClear(const WorldGrid& grid, const RoadNetwork& roads, f
         for (const Box& c : boxes_) {
             const float h = c.heading * kDeg2Rad; const Vec3 f{std::sin(h), 0, std::cos(h)}, right{f.z, 0, -f.x}; const int cx = int(std::floor(c.at.x)), cz = int(std::floor(c.at.z));
             for (int x = -1; x <= 1; ++x) for (int z = -1; z <= 1; ++z) if (const auto it = cells_.find(cellOf(float(cx + x) + 0.5f, float(cz + z) + 0.5f)); it != cells_.end()) for (int k : it->second) {
-                Body& b = bodies_[size_t(k)]; const Vec3 d{b.at.x - c.at.x, 0, b.at.z - c.at.z}; const float along = dot(d, f), across = dot(d, right), side = kCarHalf + b.r - std::fabs(across), end = c.length * 0.5f + b.r - std::fabs(along);
+                Body& b = bodies_[size_t(k)]; const Vec3 d{b.at.x - c.at.x, 0, b.at.z - c.at.z}; const float along = dot(d, f), across = dot(d, right), side = (c.length > 0.72f ? kLorryHalf : kCarHalf) + b.r - std::fabs(across), end = c.length * 0.5f + b.r - std::fabs(along);
                 if (side <= 0.0f || end <= 0.0f || std::fabs(b.at.y - c.at.y) > 0.35f) continue;
                 move(b, side < end ? right * (across < 0 ? -side : side) : f * (along < 0 ? -end : end));
             }
@@ -736,6 +755,37 @@ bool AgentManager::inView(const Vec3& at, float size) const {
     const Vec4 c = view_ * Vec4{at, 1.0f};
     // A margin, so that shadows do not vanish with whoever is casting them.
     const float room = c.w * 1.12f + size * 2.4f; return c.w > -size && std::fabs(c.x) < room && std::fabs(c.y) < room;
+}
+
+const AgentManager::Template& AgentManager::vehicleFor(VehicleKind kind, int variant, float away) const {
+    return (away < 8.0f * gQuality.reach ? templates_ : away < 26.0f * gQuality.reach ? middle_ : lite_)[size_t(int(kind) * Traffic::kVariants + variant)];
+}
+
+// Who has parked where. Every bay has its own hours, and is full about two times in five.
+void AgentManager::parkCars(const WorldGrid& grid, const RoadNetwork& roads, const TrafficPlan& plan) {
+    const int age = plan.age; std::unordered_set<int> clear; for (const Coord& c : plan.keepClear) clear.insert(c.z * grid.width() + c.x);
+    const auto mix = [](uint32_t h) { h ^= h >> 15; h *= 2246822519u; h ^= h >> 13; h *= 3266489917u; return h ^ h >> 16; };
+    std::unordered_map<uint32_t, Bay> now; now.reserve(bays_.size() + 64);
+    for (int z = 0; z < grid.depth(); ++z) for (int x = 0; x < grid.width(); ++x) {
+        const Coord c{x, z}; if (!roads.hasRoad(c) || traffic_.isStop(c) || clear.count(z * grid.width() + x)) continue;
+        for (int k = 0; k < RoadNetwork::kBays; ++k) {
+            Bay b; if (!roads.bayAt(c, k, b.at, b.heading)) continue;
+            const uint32_t id = uint32_t(z * grid.width() + x) * 4u + uint32_t(k), own = mix(id * 2654435761u + 77u); const auto was = bays_.find(id);
+            if (was != bays_.end() && was->second.seen && std::fabs(was->second.at.y - b.at.y) < 0.01f) { now[id] = was->second; continue; }
+            const uint32_t turn = uint32_t(clock_ / 75.0f + float(own % 64u) / 64.0f), h = mix(own + turn * 40503u); const float r = float(h % 1000u) * 0.001f, q = float((h >> 10) % 1000u) * 0.001f;
+            // Fewer beside empty ground than outside somebody's door.
+            const float a = b.heading * kDeg2Rad; const Vec3 left{std::cos(a), 0, -std::sin(a)}, f{std::sin(a), 0, std::cos(a)}; const Coord by{int(std::floor(b.at.x + left.x * 0.5f)), int(std::floor(b.at.z + left.z * 0.5f))};
+            b.full = r < (grid.inBounds(by) && grid.at(by).isOccupied() ? 0.72f : 0.40f); b.variant = uint8_t((h >> 20) % uint32_t(Traffic::kVariants));
+            b.kind = age == 2 ? VehicleKind::VintageCar : age >= 4 && q > 0.55f ? VehicleKind::HoverCar : q < 0.17f ? VehicleKind::Hatchback : q < 0.29f ? VehicleKind::Car : q < 0.37f ? VehicleKind::Estate : q < 0.48f ? VehicleKind::Suv : q < 0.51f ? VehicleKind::Sports : q < 0.57f ? VehicleKind::Van : q < 0.61f ? VehicleKind::Pickup : q < 0.78f ? VehicleKind::Hatchback : q < 0.90f ? VehicleKind::Car : VehicleKind::Suv;
+            const float l = vehiclemesh::length(b.kind) * 0.32f; b.pitch = std::atan2(roads.surfaceYAt(b.at.x + f.x * l, b.at.z + f.z * l) - roads.surfaceYAt(b.at.x - f.x * l, b.at.z - f.z * l), 2.0f * l) * kRad2Deg;
+            now[id] = b;
+        }
+    }
+    bays_ = std::move(now);
+}
+
+void AgentManager::parkedNear(const Vec3& at, float within, std::vector<Traffic::Sighting>& out) const {
+    for (const auto& [id, b] : bays_) if (b.full && std::fabs(b.at.x - at.x) < within && std::fabs(b.at.z - at.z) < within) out.push_back({id | kParked, b.kind, -1, b.at, b.heading, 0.0f});
 }
 
 void AgentManager::appendTransformed(const Template& tpl, const Mat4& transform) {
