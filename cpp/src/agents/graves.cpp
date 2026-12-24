@@ -12,7 +12,7 @@ void Graves::update(const BuildingRegistry& buildings, const Families& families,
     if (madeFor_ != age) {
         madeFor_ = age; batch_ = ActorBatch{};
         const Color stone[] = {palette::hex("A9A79F"), palette::hex("8E8B82"), palette::hex("5C5E62"), palette::hex("C9C5BA"), palette::hex("9A948A"), palette::hex("75736C")};
-        for (int i = 0; i < 6; ++i) stone_[i] = batch_.add([&](MeshBuilder& mb) {
+        for (int i = 0; i < 6; ++i) stone_[i] = batch_.add([&](MeshBuilder& mb) { mb.scale(scale::kStreet);
             const Color c = stone[i]; mb.pushSurface(age == 0 ? surfaces::Stone : surfaces::Stone); mb.pushMatrix(); mb.rotateX(float(i % 3 - 1) * 3.0f); mb.rotateZ(float(i % 2) * 3.0f - 1.5f);
             if (age == 0) { mb.addPyramid({0, 0, 0}, {0.07f, 0, 0.05f}, 0.10f + 0.02f * float(i), c); mb.addGroundedBox({}, {0.06f, 0.07f, 0.045f}, c); }
             else if (i == 1) { mb.addGroundedBox({}, {0.022f, 0.155f, 0.018f}, c); mb.addBox({0, 0.105f, 0}, {0.085f, 0.020f, 0.017f}, c); mb.addGroundedBox({}, {0.075f, 0.018f, 0.045f}, c); }
@@ -25,11 +25,11 @@ void Graves::update(const BuildingRegistry& buildings, const Families& families,
             }
             mb.popMatrix(); mb.popSurface();
         });
-        mound_ = batch_.add([](MeshBuilder& mb) { mb.pushSurface(surfaces::Ground); mb.addFacetedSphere({0, 0.0f, 0.115f}, {0.052f, 0.022f, 0.10f}, 5, 12, palette::hex("5B4431")); mb.popSurface(); });
+        mound_ = batch_.add([](MeshBuilder& mb) { mb.scale(scale::kStreet); mb.pushSurface(surfaces::Ground); mb.addFacetedSphere({0, 0.0f, 0.115f}, {0.052f, 0.022f, 0.10f}, 5, 12, palette::hex("5B4431")); mb.popSurface(); });
         const Color petals[] = {palette::hex("D9485A"), palette::hex("F1E9DC"), palette::hex("E3B23C")};
-        for (int i = 0; i < 3; ++i) flowers_[i] = batch_.add([&](MeshBuilder& mb) { mb.pushSurface(surfaces::Foliage); mb.addCone({0, 0, 0.045f}, 0.016f, 0.03f, 7, palette::hex("4B7A3C")); for (int k = 0; k < 7; ++k) { const float a = float(k) * 0.9f; mb.addFacetedSphere({std::cos(a) * 0.014f, 0.030f + 0.006f * float(k % 3), 0.045f + std::sin(a) * 0.014f}, Vec3{0.0075f}, 3, 6, petals[i]); } mb.popSurface(); });
-        urn_ = batch_.add([](MeshBuilder& mb) { mb.pushSurface(surfaces::Stone); mb.pushMatrix(); mb.rotateX(-30.0f); mb.addGroundedBox({}, {0.06f, 0.035f, 0.012f}, palette::hex("4A4C50")); mb.popMatrix(); mb.popSurface(); mb.addPanel({0, 0.018f, 0.016f}, 0.04f, 0.010f, palette::hex("C9AE6C")); });
-        coffin_ = batch_.add([](MeshBuilder& mb) { mb.pushSurface(surfaces::Paint); mb.addChamferedBox({0, 0.03f, 0.18f}, {0.10f, 0.055f, 0.30f}, 0.012f, palette::hex("6B4428")); mb.popSurface(); mb.addFacetedSphere({0, 0.092f, 0.18f}, {0.03f, 0.012f, 0.06f}, 4, 10, palette::hex("EDE6DA")); });
+        for (int i = 0; i < 3; ++i) flowers_[i] = batch_.add([&](MeshBuilder& mb) { mb.scale(scale::kStreet); mb.pushSurface(surfaces::Foliage); mb.addCone({0, 0, 0.045f}, 0.016f, 0.03f, 7, palette::hex("4B7A3C")); for (int k = 0; k < 7; ++k) { const float a = float(k) * 0.9f; mb.addFacetedSphere({std::cos(a) * 0.014f, 0.030f + 0.006f * float(k % 3), 0.045f + std::sin(a) * 0.014f}, Vec3{0.0075f}, 3, 6, petals[i]); } mb.popSurface(); });
+        urn_ = batch_.add([](MeshBuilder& mb) { mb.scale(scale::kStreet); mb.pushSurface(surfaces::Stone); mb.pushMatrix(); mb.rotateX(-30.0f); mb.addGroundedBox({}, {0.06f, 0.035f, 0.012f}, palette::hex("4A4C50")); mb.popMatrix(); mb.popSurface(); mb.addPanel({0, 0.018f, 0.016f}, 0.04f, 0.010f, palette::hex("C9AE6C")); });
+        coffin_ = batch_.add([](MeshBuilder& mb) { mb.scale(scale::kStreet); mb.pushSurface(surfaces::Paint); mb.addChamferedBox({0, 0.03f, 0.18f}, {0.10f, 0.055f, 0.30f}, 0.012f, palette::hex("6B4428")); mb.popSurface(); mb.addFacetedSphere({0, 0.092f, 0.18f}, {0.03f, 0.012f, 0.06f}, 4, 10, palette::hex("EDE6DA")); });
         for (int i = 0; i < 6; ++i) people_[i] = batch_.add([&](MeshBuilder& mb) {
             citizenmesh::Look l; l.woman = i % 2; l.stage = i == 4 ? citizenmesh::Stage::Elder : i == 5 ? citizenmesh::Stage::Child : citizenmesh::Stage::Adult; citizenmesh::Kit k; k.top = palette::hex("191A1E"); k.legs = palette::hex("141519");
             citizenmesh::build(mb, CitizenRole::Resident, 3300 + i * 71, citizenmesh::kStand, 1, age > 1 ? &k : nullptr, &l); });

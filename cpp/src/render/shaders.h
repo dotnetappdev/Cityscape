@@ -210,6 +210,8 @@ vec2 courses(vec2 uv, vec2 size, float joint, float bond) {
 // only ever turn by right angles, so projecting along the dominant axis works.
 vec3 surfaceTexture(int m, vec3 albedo, vec3 p, vec3 n, inout float roughness) {
     if (m == 0 || m == 4 || m == 9 || m >= 18) return albedo;
+    // Bricks, blocks, tiles and slabs were laid out for a coarser scale than the city's.
+    if (m == 1 || m == 2 || m == 3 || m == 13 || m == 17) p *= 1.9; else if (m == 11) p *= 1.8;
     vec3 an = abs(n);
     vec2 uv = an.y > 0.75 ? p.xz : (an.x > an.z ? p.zy : p.xy);
     float grime = 0.86 + 0.28 * fbm(uv * 1.7);
@@ -253,7 +255,8 @@ vec3 surfaceTexture(int m, vec3 albedo, vec3 p, vec3 n, inout float roughness) {
             return mix(vec3(0.070, 0.058, 0.042), cob * (1.0 - 0.25 * d1), mix(gap, 0.8, far));
         }
         float near = 1.0 - smoothstep(0.02, 0.10, w);
-        float grain = mix(1.0, 0.80 + 0.40 * hash21(floor(p.xz * 74.0)), near);
+        float close = 1.0 - smoothstep(0.004, 0.016, w);
+        float grain = mix(1.0, 0.90 + 0.20 * vnoise(p.xz * 74.0), near) * mix(1.0, 0.82 + 0.36 * hash21(floor(p.xz * 260.0)), close);
         float age = fbm(p.xz * 0.23 + 31.0);
         // Most streets are in good repair. Only the odd stretch is overdue.
         float old = smoothstep(0.66, 0.74, vnoise(p.xz * 0.055 + 7.0));
@@ -639,8 +642,8 @@ void main() {
         // A window by day is a dark room behind a mirror. The room varies from
         // pane to pane; the mirror shows the sky, more so at a glance.
         vec3 room = albedo * 0.16;
-        vec3 wobble = (vec3(hash21(floor(vWorldPos.xz * 3.0) + floor(vWorldPos.y * 1.5)),
-                            hash21(floor(vWorldPos.zx * 3.0) + 7.0), 0.5) - 0.5) * 0.10;
+        vec3 wobble = (vec3(hash21(floor(vWorldPos.xz * 7.0) + floor(vWorldPos.y * 3.5)),
+                            hash21(floor(vWorldPos.zx * 7.0) + 7.0), 0.5) - 0.5) * 0.10;
         vec3 mirror = skyAt(normalize(reflect(-v, normalize(n + wobble))));
         float f = 0.16 + 0.84 * pow(1.0 - ndv, 4.0);
         lit = room * (0.5 + 0.5 * open) + mirror * f + direct;
@@ -652,7 +655,7 @@ void main() {
     float dark = 1.0 - uDay;
     vec4 grid = uLightScale.x > 0.0 ? texture(uLightMap, vWorldPos.xz * uLightScale) : vec4(0.0);
     float above = vWorldPos.y - (grid.a * 40.0 - 6.0);         // over the ground here
-    grid.g *= 1.0 - smoothstep(0.7, 1.5, above);
+    grid.g *= 1.0 - smoothstep(0.45, 1.05, above);
     float supplied = step(0.5, grid.r);
     float lampOn = smoothstep(0.35, 0.7, dark);
     vec3 lampGlow = vec3(1.0, 0.66, 0.34) * grid.g * lampOn * (0.30 + 0.70 * max(n.y, 0.0)) * open;
@@ -666,8 +669,8 @@ void main() {
         if (a < 0.999 && dark > 0.02) {
             vec3 inward = vWorldPos - n * 0.2;
             float number = a > 0.03 ? a - 0.1 * step(0.09, a)
-                                    : hash21(floor(vec2(inward.x + inward.z * 7.0, inward.y) / vec2(0.84, 1.05)) +
-                                             floor(inward.xz * 0.6) * 3.7);
+                                    : hash21(floor(vec2(inward.x + inward.z * 7.0, inward.y) / vec2(0.36, 0.45)) +
+                                             floor(inward.xz * 1.3) * 3.7);
             float share = mix(uWindowsLit.x, uWindowsLit.y, step(0.5, grid.b));
             float on = step(number, share) * supplied * smoothstep(0.25, 0.75, dark);
             float tone = hash21(vec2(number * 57.0, 3.0));

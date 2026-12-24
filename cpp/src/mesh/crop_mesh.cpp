@@ -350,12 +350,19 @@ void buildGrass(MeshBuilder& mb, const CropDef& def, float growth, Rng& rng) {
 
 } // namespace
 
+static bool gRow = true;
 void build(MeshBuilder& mb, CropType type, int stage, int32_t seed) {
     const CropDef& def = cropdb::get(type);
     const float growth = kStageCount <= 1
                        ? 1.0f
                        : saturate(float(stage) / float(kStageCount - 1));
 
+    // Four plantings to a square: a row of cabbages is not as wide as a car.
+    if (def.form != CropForm::Orchard && gRow) {
+        gRow = false;
+        for (int i = 0; i < 4; ++i) { mb.pushMatrix(); mb.translate({i & 1 ? 0.25f : -0.25f, 0.0f, i & 2 ? 0.25f : -0.25f}); mb.scale(0.5f); build(mb, type, stage, seed + i * 7919); mb.popMatrix(); }
+        gRow = true; return;
+    }
     Rng rng(seed);
     switch (def.form) {
         case CropForm::Grain:   buildGrain(mb, def, growth, rng); break;

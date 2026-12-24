@@ -1,3 +1,4 @@
+#include "math/scale.h"
 #include "agents/street_life.h"
 #include "agents/traffic.h"
 #include "mesh/citizen_mesh.h"
@@ -25,6 +26,7 @@ void wheel(MeshBuilder& mb, const Vec3& hub, float r, float turn) {
 }
 // Frame, wheels and pedals, to fit under a rider whose hips are at the origin in z.
 void bicycle(MeshBuilder& mb, const Color& paint, float pedal, bool basket) {
+    mb.pushMatrix(); mb.scale(scale::kStreet);
     const float r = 0.062f;
     const Vec3 back{0, r + 0.004f, -0.05f}, front{0, r + 0.004f, 0.155f}, crank{0, 0.058f, 0.044f}, seat{0, 0.168f, 0.002f}, head{0, 0.178f, 0.118f}, bars{0, 0.232f, 0.098f};
     const Color steel = palette::hex("8D9499"), black = palette::hex("1D1E21");
@@ -38,8 +40,10 @@ void bicycle(MeshBuilder& mb, const Color& paint, float pedal, bool basket) {
     if (basket) { mb.addBox(front + Vec3{0, 0.105f, 0.012f}, {0.056f, 0.038f, 0.04f}, palette::hex("8A6236")); }
     mb.addPanel(front + Vec3{0, 0.088f, 0.012f}, 0.012f, 0.012f, palette::hex("FFF3CF").withAlpha(0.0f));
     mb.popSurface();
+    mb.popMatrix();
 }
 void shelter(MeshBuilder& mb, const Color& line) {
+    mb.pushMatrix(); mb.scale(scale::kStreet);
     // Faces the road, which is +Z here. Slim, to leave room to walk past.
     const Color frame = palette::hex("2E3438"), glass = palette::hex("9FB8C2");
     mb.pushSurface(surfaces::Paint);
@@ -49,6 +53,7 @@ void shelter(MeshBuilder& mb, const Color& line) {
     mb.addGroundedBox({0.255f, 0, 0.0f}, {0.012f, 0.56f, 0.012f}, frame); mb.addBox({0.255f, 0.52f, 0.0f}, {0.075f, 0.085f, 0.012f}, line); mb.addBox({0.255f, 0.525f, 0.0f}, {0.05f, 0.028f, 0.015f}, palette::hex("F7F7F4"));
     mb.popSurface();
     mb.addBox({0, 0.25f, -0.047f}, {0.36f, 0.3f, 0.004f}, glass);
+    mb.popMatrix();
 }
 float half(RoadClass r) { return r == RoadClass::Avenue ? 0.43f : r == RoadClass::Highway ? 0.475f : r == RoadClass::Bridge ? 0.40f : r == RoadClass::Dirt ? 0.33f : 0.37f; }
 
@@ -133,31 +138,31 @@ void StreetLife::update(const RoadNetwork& roads, float signals, const Vec3& eye
             if (b.path.size() < 2) continue;
         }
         const int here = std::clamp(int(std::floor(b.s + 0.5f)), 0, int(b.path.size()) - 1), next = std::min(here + 1, int(b.path.size()) - 1);
-        float want = b.top;
+        float want = b.top * 0.68f;
         const Coord a = b.path[size_t(here)], n = b.path[size_t(next)];
         const float line = float(next) - 0.62f - b.s;
         if (next > here && line > -0.02f && line < 0.4f && ((roads.isSignalised(n) && Traffic::lightAt(roads, n, a.x == n.x, signals) != Traffic::Light::Green) || roads.isCrossingShut(n))) want = 0.0f;
         // Hang back behind anyone slower.
         for (const Bike& o : bikes_) {
             const float h = b.heading * kDeg2Rad; const Vec3 d{o.at.x - b.at.x, 0, o.at.z - b.at.z}; const float ahead = d.x * std::sin(h) + d.z * std::cos(h);
-            if (&o != &b && ahead > 0.0f && ahead < 0.36f && d.length() < 0.38f && std::fabs(o.heading - b.heading) < 40.0f) want = std::min(want, o.speed * 0.9f);
+            if (&o != &b && ahead > 0.0f && ahead < 0.24f && d.length() < 0.25f && std::fabs(o.heading - b.heading) < 40.0f) want = std::min(want, o.speed * 0.9f);
         }
-        b.speed += clampf(want - b.speed, -3.5f * dt, 1.1f * dt); b.speed = std::max(0.0f, b.speed);
-        b.s += b.speed * dt; b.turned += b.speed * dt / 0.21f;
-        b.lane += clampf(half(roads.classAt(a)) - 0.066f - b.lane, -0.12f * dt, 0.12f * dt);
-        const Vec3 f = Traffic::lanePoint(roads, b.path, b.s + 0.09f, b.lane), r = Traffic::lanePoint(roads, b.path, b.s - 0.09f, b.lane);
+        b.speed += clampf(want - b.speed, -2.2f * dt, 0.7f * dt); b.speed = std::max(0.0f, b.speed);
+        b.s += b.speed * dt; b.turned += b.speed * dt / (0.21f * scale::kStreet);
+        b.lane += clampf(half(roads.classAt(a)) - 0.055f - b.lane, -0.12f * dt, 0.12f * dt);
+        const Vec3 f = Traffic::lanePoint(roads, b.path, b.s + 0.055f, b.lane), r = Traffic::lanePoint(roads, b.path, b.s - 0.055f, b.lane);
         b.at = (f + r) * 0.5f; const float fy = roads.surfaceYAt(f.x, f.z), ry = roads.surfaceYAt(r.x, r.z); b.at.y = (fy + ry) * 0.5f;
-        if ((f - r).length() > 0.02f) b.heading = std::atan2(f.x - r.x, f.z - r.z) * kRad2Deg;
+        if ((f - r).length() > 0.012f) b.heading = std::atan2(f.x - r.x, f.z - r.z) * kRad2Deg;
         if ((b.at - eye).length() > 85.0f) continue;
         const int turn = ((int(std::floor(b.turned * float(kTurns))) % kTurns) + kTurns) % kTurns;
-        batch_.place(bikes0_ + b.look * kTurns + turn, Mat4::translation(b.at) * Mat4::rotationY(b.heading * kDeg2Rad) * Mat4::rotationX(-std::atan2(fy - ry, 0.18f)));
+        batch_.place(bikes0_ + b.look * kTurns + turn, Mat4::translation(b.at) * Mat4::rotationY(b.heading * kDeg2Rad) * Mat4::rotationX(-std::atan2(fy - ry, 0.11f)));
     }
     int k = 0;
     for (const Stop& s : stops_) {
         const Mat4 t = Mat4::translation(s.at) * Mat4::rotationY(s.facing);
         batch_.place(shelter_[s.line], t);
         if ((s.at - eye).length() > 60.0f) { k += 5; continue; }
-        for (int i = 0; i < s.waiting; ++i, ++k) batch_.place(people_[k % 6], t * Mat4::translation({-0.14f + 0.1f * float(i), 0, 0.012f + 0.012f * float(k % 3)}) * Mat4::rotationY(float(k * 37 % 90 - 45) * kDeg2Rad));
+        for (int i = 0; i < s.waiting; ++i, ++k) batch_.place(people_[k % 6], t * Mat4::translation({(-0.14f + 0.1f * float(i)) * scale::kStreet, 0, 0.007f + 0.012f * float(k % 3)}) * Mat4::rotationY(float(k * 37 % 90 - 45) * kDeg2Rad));
     }
     batch_.upload();
 }

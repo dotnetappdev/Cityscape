@@ -1,3 +1,4 @@
+#include "math/scale.h"
 #include "agents/agent_manager.h"
 #include "render/quality.h"
 #include "sim/emergencies.h"
@@ -13,6 +14,7 @@ namespace {
 // Vehicles drive on the left of the centre line, pedestrians keep to the kerb.
 constexpr float kVehicleLane    = 0.17f;
 constexpr float kPedestrianLane = 0.44f;
+constexpr float kS = scale::kStreet;
 
 float shortestTurn(float from, float to) {
     float delta = std::fmod(to - from + 540.0f, 360.0f) - 180.0f;
@@ -38,12 +40,12 @@ void AgentManager::initialise(const WorldGrid& grid, const RoadNetwork& roads, i
         // For the distance: corners drawn together onto a grid, and every face
         // that comes to nothing dropped. Six pixels long, nobody can tell.
         const Template& full = templates_.back(); Template lite; std::unordered_map<uint64_t, uint32_t> made;
-        const auto snap = [](float v) { return std::round(v / 0.036f) * 0.036f; };
+        const auto snap = [](float v) { return std::round(v / 0.022f) * 0.022f; };
         for (size_t i = 0; i + 2 < full.indices.size(); i += 3) {
             Vertex v[3]; for (int k = 0; k < 3; ++k) { v[k] = full.vertices[full.indices[i + size_t(k)]]; v[k].position = {snap(v[k].position.x), snap(v[k].position.y), snap(v[k].position.z)}; }
             const Vec3 n = cross(v[1].position - v[0].position, v[2].position - v[0].position); if (n.length() < 1e-6f) continue; const Vec3 face = n.normalised();
             for (Vertex& p : v) {
-                p.normal = face; const uint64_t key = (uint64_t(uint32_t(int(std::lround(p.position.x / 0.036f)) + 200) & 511u) | uint64_t(uint32_t(int(std::lround(p.position.y / 0.036f)) + 200) & 511u) << 9 | uint64_t(uint32_t(int(std::lround(p.position.z / 0.036f)) + 200) & 511u) << 18 | uint64_t(uint32_t(int(face.x * 3.4f + 4.0f)) & 7u) << 27 | uint64_t(uint32_t(int(face.y * 3.4f + 4.0f)) & 7u) << 30 | uint64_t(uint32_t(int(face.z * 3.4f + 4.0f)) & 7u) << 33) ^ uint64_t(p.color) << 28;
+                p.normal = face; const uint64_t key = (uint64_t(uint32_t(int(std::lround(p.position.x / 0.022f)) + 200) & 511u) | uint64_t(uint32_t(int(std::lround(p.position.y / 0.022f)) + 200) & 511u) << 9 | uint64_t(uint32_t(int(std::lround(p.position.z / 0.022f)) + 200) & 511u) << 18 | uint64_t(uint32_t(int(face.x * 3.4f + 4.0f)) & 7u) << 27 | uint64_t(uint32_t(int(face.y * 3.4f + 4.0f)) & 7u) << 30 | uint64_t(uint32_t(int(face.z * 3.4f + 4.0f)) & 7u) << 33) ^ uint64_t(p.color) << 28;
                 const auto [it, fresh] = made.try_emplace(key, uint32_t(lite.vertices.size())); if (fresh) lite.vertices.push_back(p); lite.indices.push_back(it->second);
             }
         }
@@ -67,7 +69,7 @@ void AgentManager::initialise(const WorldGrid& grid, const RoadNetwork& roads, i
     for (int i = 0; i < 5; ++i) {
         builder.clear();
         for (int back = 0; back < 2; ++back) {
-            builder.pushMatrix(); builder.rotateY((i < 3 ? 0.0f : 90.0f) + float(back) * 180.0f);
+            builder.pushMatrix(); builder.scale(scale::kStreet); builder.rotateY((i < 3 ? 0.0f : 90.0f) + float(back) * 180.0f);
             if (i < 3) {
                 const float y = 0.688f - 0.088f * float(i); const auto at = [&](int q) { const float a = float(q) / 12.0f * kTwoPi; return Vec3{std::cos(a) * 0.031f, y + std::sin(a) * 0.031f, 0.0605f}; };
                 for (int k = 0; k < 12; ++k) builder.addTriangle({0, y, 0.0605f}, at(k), at(k + 1), lens[i].withAlpha(0.0f));
@@ -163,7 +165,7 @@ void AgentManager::setHomes(const BuildingRegistry& registry, const Families& fa
         a.look.expecting = m.expecting && h.books.due - float(day) < 130.0f; a.dye = dyeOf(h, m); a.pram = false;
         a.templateIndex = int(roleOf(m, s >> 5)) * kLooks + int((s >> 9) % uint32_t(kLooks));
         a.size = (a.look.stage == Stage::Toddler ? 0.53f : a.look.stage == Stage::Child ? 0.73f : a.look.stage == Stage::Teen ? 0.93f : a.look.stage == Stage::Elder ? 0.96f : 1.0f) * (a.look.woman ? 0.945f : 1.015f);
-        a.speed = (a.look.stage == Stage::Elder ? 0.185f : 0.235f) + float(s % 100u) * 0.0006f;
+        a.speed = ((a.look.stage == Stage::Elder ? 0.185f : 0.235f) + float(s % 100u) * 0.0006f) * kS * 1.15f;
         a.looks = std::string(Genes::hairName(m.genes.hair())) + (m.age > 62 ? " hair going grey, " : " hair, ") + Genes::eyeName(m.genes.eyes()) + " eyes"; a.looks[0] = char(std::toupper(a.looks[0]));
         // Out with the baby: in somebody's arms at first, then in the pram.
         for (const Member& k : h.members) if (k.age < 2 && m.slot < 2 && (h.members.size() < 3 || h.members[1].slot != 1 || int(h.books.seed & 1u) == m.slot)) { a.look.arms = k.age < 1 && (s & 64u) ? citizenmesh::Arms::Carry : citizenmesh::Arms::Push; a.pram = a.look.arms == citizenmesh::Arms::Push; a.babyDye = dyeOf(h, k); if (a.templateIndex / kLooks != int(CitizenRole::Resident)) a.templateIndex = int(CitizenRole::Resident) * kLooks + a.templateIndex % kLooks; }
@@ -305,9 +307,9 @@ bool AgentManager::mayCross(const RoadNetwork& roads, const Agent& a, const Agen
     for (const Traffic::Sighting& c : cars_) {
         const float dx = half.x - c.at.x, dz = half.z - c.at.z; if (std::fabs(dx) > 1.7f || std::fabs(dz) > 1.7f || std::fabs(c.at.y - a.position.y) > 0.5f) continue;
         const float h = c.heading * kDeg2Rad, along = dx * std::sin(h) + dz * std::cos(h), across = dx * std::cos(h) - dz * std::sin(h), body = vehiclemesh::length(c.kind) * 0.5f;
-        if (std::fabs(across) > 0.42f) continue;
-        if (std::fabs(along) < body + 0.10f) return false;                                      // on the crossing now
-        if (!lights && c.speed > 0.15f && along > 0.0f && along < body + (bold ? 0.35f : 0.5f + c.speed * 0.9f)) return false;
+        if (std::fabs(across) > 0.40f) continue;
+        if (std::fabs(along) < body + 0.07f) return false;                                      // on the crossing now
+        if (!lights && c.speed > 0.15f && along > 0.0f && along < body + (bold ? 0.35f : 0.4f + c.speed * 1.6f)) return false;
     }
     return true;
 }
@@ -344,13 +346,13 @@ void AgentManager::meetOthers() {
         for (int k : cell) {
             Agent& b = agents_[size_t(k)];
             const Vec3 d = b.position - a.position; const float far = std::hypot(d.x, d.z);
-            if (b.mind.chatting > 0.0f || b.crossing || far > 0.6f || far < (a.pram || b.pram ? 0.34f : 0.17f) || a.mind.need[3] + b.mind.need[3] < 0.75f) continue;
+            if (b.mind.chatting > 0.0f || b.crossing || far > 0.36f || far < (a.pram || b.pram ? 0.21f : 0.10f) || a.mind.need[3] + b.mind.need[3] < 0.75f) continue;
             const float t = rng_.range(3.5f, 9.0f);
             a.mind.chatting = b.mind.chatting = t; a.mind.notAgain = b.mind.notAgain = 5.0f;
             a.mind.friendName = b.name; b.mind.friendName = a.name;
             a.mind.need[3] *= 0.35f; b.mind.need[3] *= 0.35f;
             // An arm's length apart, or the length of a pram.
-            const float room = a.pram || b.pram ? 0.40f : 0.21f; const Vec3 way = far > 0.02f ? Vec3{d.x / far, 0, d.z / far} : Vec3{0, 0, 1};
+            const float room = (a.pram || b.pram ? 0.40f : 0.21f) * kS; const Vec3 way = far > 0.02f ? Vec3{d.x / far, 0, d.z / far} : Vec3{0, 0, 1};
             static_cast<void>(room); a.face = b.face = true; a.faceTo = std::atan2(way.x, way.z) * kRad2Deg; b.faceTo = a.faceTo + 180.0f; ++chats_;
             break;
         }
@@ -427,7 +429,7 @@ AgentManager::Agent AgentManager::makePedestrian() {
     CitizenRole role = CitizenRole::Resident;
     for (const auto& [r, share] : kMix) { role = r; if ((roll -= share) <= 0.0f) break; }
     a.templateIndex = int(role) * kLooks + rng_.range(0, kLooks);
-    a.speed      = rng_.range(0.23f, 0.29f);
+    a.speed      = rng_.range(0.23f, 0.29f) * kS * 1.15f;
     a.laneOffset = rng_.sign() * kPedestrianLane;
     a.bobPhase   = rng_.range(0.0f, kTwoPi);
     return a;
@@ -512,12 +514,12 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
                 agent.errand = lessons || big.errand == Agent::Errand::Inside ? Agent::Errand::Inside : Agent::Errand::None;
                 agent.mind.want = lessons ? Want::Learn : big.mind.want; agent.mind.where = lessons ? "school" : big.mind.where; agent.mind.going = big.mind.going;
                 if (agent.errand == Agent::Errand::Inside) { ++inside_; agent.position = big.position; continue; }
-                const float h = big.heading * kDeg2Rad; Vec3 to = big.position - Vec3{std::sin(h) * 0.135f - std::cos(h) * 0.02f, 0, std::cos(h) * 0.135f + std::sin(h) * 0.02f}; agent.crossing = big.crossing; to.y = roads.walkYAt(to.x, to.z);
-                Vec3 step = to - agent.position; step.y = 0; const float far = step.length(), go = far > 1.5f ? far : std::min(far, dt * (far < 0.03f && big.going < 0.05f ? 0.0f : big.going + std::min(0.45f, far * 1.6f)));
+                const float h = big.heading * kDeg2Rad; Vec3 to = big.position - Vec3{std::sin(h) * 0.135f - std::cos(h) * 0.02f, 0, std::cos(h) * 0.135f + std::sin(h) * 0.02f} * kS; agent.crossing = big.crossing; to.y = roads.walkYAt(to.x, to.z);
+                Vec3 step = to - agent.position; step.y = 0; const float far = step.length(), go = far > 1.5f ? far : std::min(far, dt * (far < 0.018f && big.going < 0.03f ? 0.0f : big.going + std::min(0.27f, far * 1.6f)));
                 if (far > 1e-4f) agent.position += step * (go / far); agent.position.y = std::max(roads.walkYAt(agent.position.x, agent.position.z), grid.sampleHeight(agent.position.x, agent.position.z));
                 const float pace = far > 1.5f || dt <= 0.0f ? 0.0f : go / dt; agent.going += (pace - agent.going) * std::min(1.0f, dt * 6.0f);
-                const float to2 = agent.going > 0.06f && far > 0.075f ? std::atan2(step.x, step.z) * kRad2Deg : big.heading, held = agent.going; carryOn(agent, to2, held, dt); agent.going = held;
-                shows(agent, agent.going > 0.04f); continue;
+                const float to2 = agent.going > 0.036f && far > 0.045f ? std::atan2(step.x, step.z) * kRad2Deg : big.heading, held = agent.going; carryOn(agent, to2, held, dt); agent.going = held;
+                shows(agent, agent.going > 0.024f); continue;
             }
             if (agent.mind.chatting > 0.0f) { agent.mind.chatting -= dt; carryOn(agent, agent.face ? agent.faceTo : agent.heading, 0.0f, dt); shows(agent, false); continue; }
             agent.face = false;
@@ -548,9 +550,9 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
         const float distance = toGo.length();
         Vec3 forward = distance > 1e-4f ? toGo / distance : Vec3{0, 0, 1};
         // Round the corner, not up to it and then off at an angle.
-        if (agent.next + 1 < agent.way.size() && agent.way[agent.next + 1].cross < 0 && step.cross < 0 && distance < 0.26f) {
+        if (agent.next + 1 < agent.way.size() && agent.way[agent.next + 1].cross < 0 && step.cross < 0 && distance < 0.16f) {
             const Vec3& after = agent.way[agent.next + 1].at; Vec3 on{after.x - step.at.x, 0.0f, after.z - step.at.z}; const float l = on.length();
-            if (l > 0.05f && dot(on / l, forward) > -0.3f) { const float u = 0.5f * (1.0f - smoothstepf(0.04f, 0.26f, distance)); forward = (forward * (1.0f - u) + on / l * u).normalised(); }
+            if (l > 0.05f && dot(on / l, forward) > -0.3f) { const float u = 0.5f * (1.0f - smoothstepf(0.024f, 0.16f, distance)); forward = (forward * (1.0f - u) + on / l * u).normalised(); }
         }
         bool walking = true;
         if (step.cross >= 0 && !agent.crossing) {
@@ -560,7 +562,7 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
         // There, or as near as makes no difference with others in the way.
         const bool nearly = agent.next + 1 < agent.way.size() && agent.way[agent.next + 1].cross >= 0;
         const Vec3 from = agent.next > 0 ? agent.way[agent.next - 1].at : agent.position; const Vec3 leg{step.at.x - from.x, 0.0f, step.at.z - from.z};
-        if (walking && (distance < (agent.crossing ? (agent.waited > 4.0f ? 0.16f : 0.05f) : nearly ? 0.12f : 0.09f) || (distance < 0.32f && leg.length() > 0.1f && dot(toGo, leg) < 0.0f))) {
+        if (walking && (distance < (agent.crossing ? (agent.waited > 6.5f ? 0.12f : 0.035f) : nearly ? 0.075f : 0.055f) || (distance < 0.20f && leg.length() > 0.1f && dot(toGo, leg) < 0.0f))) {
             agent.crossing = false; agent.waited = 0.0f; agent.pathIndex = std::min(size_t(step.tile), agent.path.size() - 1); ++agent.next; shows(agent, true); continue;
         }
         const Coord here{int(std::floor(flat.x)), int(std::floor(flat.z))}, there = agent.path[std::min(size_t(step.tile), agent.path.size() - 1)];
@@ -591,10 +593,10 @@ float AgentManager::carryOn(Agent& a, float towards, float pace, float dt) const
     for (float left = std::min(dt, 0.3f); left > 1e-5f; left -= step) { const float t = std::min(step, left), o = shortestTurn(a.heading, towards); a.spin += (o * 55.0f - a.spin * 14.5f) * t; a.spin = clampf(a.spin, -330.0f, 330.0f); a.heading += a.spin * t; }
     a.heading = std::remainder(a.heading, 360.0f);
     // Nobody walks off sideways: face the way first, then go.
-    const float want = pace * smoothstepf(-0.35f, 0.75f, std::cos(off * kDeg2Rad)); a.going += clampf(want - a.going, -1.3f * dt, 0.75f * dt);
+    const float want = pace * smoothstepf(-0.35f, 0.75f, std::cos(off * kDeg2Rad)); a.going += clampf(want - a.going, -1.3f * kS * dt, 0.75f * kS * dt);
     // Turning on the spot takes little steps.
-    const float shuffle = std::max(0.0f, std::fabs(a.spin) * kDeg2Rad * 0.028f - a.going * 0.5f) * (a.going < 0.05f ? 1.0f : 0.0f);
-    a.stir += (smoothstepf(0.01f, 0.13f, a.going + shuffle) - a.stir) * std::min(1.0f, dt * 7.0f);
+    const float shuffle = std::max(0.0f, std::fabs(a.spin) * kDeg2Rad * 0.028f * kS - a.going * 0.5f) * (a.going < 0.03f ? 1.0f : 0.0f);
+    a.stir += (smoothstepf(0.006f, 0.078f, a.going + shuffle) - a.stir) * std::min(1.0f, dt * 7.0f);
     a.bobPhase = std::fmod(a.bobPhase + dt * (a.going + shuffle) / (citizenmesh::kStride * a.size * a.tall) * kTwoPi, kTwoPi * 64.0f);
     return a.going * dt;
 }
@@ -607,8 +609,8 @@ void AgentManager::addBeam(const RoadNetwork& roads, const Vec3& position, float
     // Three rows of three: bright down the middle, nothing at the edges.
     for (int r = 0; r < 3; ++r)
         for (int c = -1; c <= 1; ++c) {
-            const float along = nose + (r == 0 ? 0.02f : r == 1 ? 0.45f : 1.5f);
-            const float wide = r == 0 ? 0.16f : r == 1 ? 0.3f : 0.5f;
+            const float along = nose + (r == 0 ? 0.012f : r == 1 ? 0.36f : 1.2f);
+            const float wide = r == 0 ? 0.10f : r == 1 ? 0.2f : 0.36f;
             Vec3 p = position + ahead * along + side * (wide * float(c));
             p.y = roads.surfaceYAt(p.x, p.z) + 0.02f;
             Vertex v;
@@ -626,8 +628,8 @@ void AgentManager::addBeam(const RoadNetwork& roads, const Vec3& position, float
 }
 
 namespace {
-constexpr float kPramAhead = 0.19f, kPramRoom = 0.072f, kCarHalf = 0.135f;
-float roomFor(const citizenmesh::Look& k) { return k.stage == citizenmesh::Stage::Toddler ? 0.036f : k.stage == citizenmesh::Stage::Child ? 0.046f : 0.060f; }
+constexpr float kPramAhead = 0.19f * kS, kPramRoom = 0.072f * kS, kCarHalf = 0.135f * kS;
+float roomFor(const citizenmesh::Look& k) { return k.stage == citizenmesh::Stage::Toddler ? 0.036f * kS : k.stage == citizenmesh::Stage::Child ? 0.046f * kS : 0.060f * kS; }
 int64_t cellOf(float x, float z) { return (int64_t(std::floor(x)) << 32) ^ int64_t(uint32_t(int32_t(std::floor(z)))); }
 }
 
@@ -643,12 +645,12 @@ void AgentManager::standClear(const WorldGrid& grid, const RoadNetwork& roads, f
         bodyOf[size_t(n)] = int(bodies_.size()); bodies_.push_back({a.position, roomFor(a.look), n, a.mind.chatting > 0.0f ? 0.12f : 1.0f});
         if (a.pram) bodies_.push_back({a.position + ahead(a) * kPramAhead, kPramRoom, n, a.mind.chatting > 0.0f ? 0.12f : 1.0f});
     }
-    if (playerOn_) bodies_.push_back({player_, 0.060f, -1, 0.0f});
+    if (playerOn_) bodies_.push_back({player_, 0.060f * kS, -1, 0.0f});
     for (size_t i = 0; i < bodies_.size(); ++i) cells_[cellOf(bodies_[i].at.x, bodies_[i].at.z)].push_back(int(i));
     std::vector<std::pair<int, int>> pairs;
     for (size_t i = 0; i < bodies_.size(); ++i) for (int x = -1; x <= 1; ++x) for (int z = -1; z <= 1; ++z) {
         const auto it = cells_.find(cellOf(bodies_[i].at.x + float(x), bodies_[i].at.z + float(z))); if (it == cells_.end()) continue;
-        for (int k : it->second) if (k > int(i) && bodies_[size_t(k)].agent != bodies_[i].agent && std::fabs(bodies_[size_t(k)].at.y - bodies_[i].at.y) < 0.4f && std::hypot(bodies_[size_t(k)].at.x - bodies_[i].at.x, bodies_[size_t(k)].at.z - bodies_[i].at.z) < 0.62f) pairs.push_back({int(i), k});
+        for (int k : it->second) if (k > int(i) && bodies_[size_t(k)].agent != bodies_[i].agent && std::fabs(bodies_[size_t(k)].at.y - bodies_[i].at.y) < 0.4f && std::hypot(bodies_[size_t(k)].at.x - bodies_[i].at.x, bodies_[size_t(k)].at.z - bodies_[i].at.z) < 0.37f) pairs.push_back({int(i), k});
     }
     std::vector<Vec3> shift(agents_.size());
     for (const auto& [p, q] : pairs) {
@@ -656,14 +658,14 @@ void AgentManager::standClear(const WorldGrid& grid, const RoadNetwork& roads, f
         const bool together = (A.agent >= 0 && agents_[size_t(A.agent)].with == B.agent) || (B.agent >= 0 && agents_[size_t(B.agent)].with == A.agent); if (together) continue;
         for (int side = 0; side < 2; ++side) {
             const Body &me = side ? B : A, &them = side ? A : B; if (me.agent < 0) continue; Agent& a = agents_[size_t(me.agent)]; if (a.mind.chatting > 0.0f || a.with >= 0) continue;
-            const Vec3 f = ahead(a), right{f.z, 0, -f.x}, d{them.at.x - me.at.x, 0, them.at.z - me.at.z}; const float along = dot(d, f), across = dot(d, right), need = me.r + them.r + 0.02f;
-            if (along < 0.02f || along > 0.55f || std::fabs(across) > need) continue;
+            const Vec3 f = ahead(a), right{f.z, 0, -f.x}, d{them.at.x - me.at.x, 0, them.at.z - me.at.z}; const float along = dot(d, f), across = dot(d, right), need = me.r + them.r + 0.012f;
+            if (along < 0.012f || along > 0.33f || std::fabs(across) > need) continue;
             const float theirs = them.agent < 0 || agents_[size_t(them.agent)].mind.chatting > 0.0f ? 0.0f : dot(ahead(agents_[size_t(them.agent)]), f) * agents_[size_t(them.agent)].speed;
             if (theirs > a.speed * 0.98f) continue;                                         // walking off ahead of us
             // Whichever way is shorter; if it is dead ahead, to the right.
-            const float go = (across > need * 0.25f ? -1.0f : 1.0f) * (need - std::fabs(across) * 0.6f) * (1.0f - along / 0.62f);
+            const float go = (across > need * 0.25f ? -1.0f : 1.0f) * (need - std::fabs(across) * 0.6f) * (1.0f - along / 0.37f);
             shift[size_t(me.agent)] += right * (go * std::min(1.0f, dt * 7.0f));
-            if (along < need + 0.05f && a.held < 4.0f) a.room = std::min(a.room, 0.35f);
+            if (along < need + 0.03f && a.held < 4.0f) a.room = std::min(a.room, 0.35f);
         }
     }
     for (const auto& [n, walking] : outdoors_) {
@@ -675,7 +677,7 @@ void AgentManager::standClear(const WorldGrid& grid, const RoadNetwork& roads, f
     struct Fixed { int body; Vec3 at; float r; }; std::vector<Fixed> fixed;
     for (size_t i = 0; i < bodies_.size(); ++i) {
         const Body& b = bodies_[i]; if (b.agent < 0 || agents_[size_t(b.agent)].errand == Agent::Errand::ToDoor) continue; const Coord c{int(std::floor(b.at.x)), int(std::floor(b.at.z))}; Vec3 lamp; float facing;
-        if (!roads.hasRoad(c)) continue; if (roads.isRoundabout(c)) fixed.push_back({int(i), {float(c.x) + 0.5f, 0, float(c.z) + 0.5f}, 0.18f}); if (roads.lampAt(c, lamp, facing)) fixed.push_back({int(i), lamp, 0.018f});
+        if (!roads.hasRoad(c)) continue; if (roads.isRoundabout(c)) fixed.push_back({int(i), {float(c.x) + 0.5f, 0, float(c.z) + 0.5f}, 0.18f}); if (roads.lampAt(c, lamp, facing)) fixed.push_back({int(i), lamp, 0.018f * kS});
     }
     const auto move = [&](Body& b, const Vec3& by) { if (b.agent < 0) return; Agent& a = agents_[size_t(b.agent)]; a.position += by; const int k = bodyOf[size_t(b.agent)]; bodies_[size_t(k)].at += by; if (a.pram) bodies_[size_t(k) + 1].at += by; };
     for (int pass = 0; pass < 5; ++pass) {
@@ -705,7 +707,7 @@ void AgentManager::standClear(const WorldGrid& grid, const RoadNetwork& roads, f
             // Keep to the pavement.
             const Coord c{int(std::floor(at.x)), int(std::floor(at.z))}; const RoadClass rc = roads.classAt(c);
             if (rc != RoadClass::None && rc != RoadClass::Footpath) {
-                const float edge = roads.halfWidthAt(c) + 0.02f, go = std::min(1.0f, dt * 9.0f); const uint8_t m = roads.maskAt(c); const bool ew = m & 3u, ns = m & 12u; float x = at.x - float(c.x) - 0.5f, z = at.z - float(c.z) - 0.5f;
+                const float edge = roads.halfWidthAt(c) + 0.018f, go = std::min(1.0f, dt * 9.0f); const uint8_t m = roads.maskAt(c); const bool ew = m & 3u, ns = m & 12u; float x = at.x - float(c.x) - 0.5f, z = at.z - float(c.z) - 0.5f;
                 const bool nearX = std::fabs(x) > std::fabs(z), lost = ew && ns ? std::fabs(x) < edge && std::fabs(z) < edge : ew ? std::fabs(z) < edge : std::fabs(x) < edge;
                 if (lost) { const float in = edge - (ew && ns ? std::max(std::fabs(x), std::fabs(z)) : ew ? std::fabs(z) : std::fabs(x)); strays_ += in > 0.07f; float& w = ew && ns ? (nearX ? x : z) : ew ? z : x; w = lerpf(w, std::copysign(edge, w), go); at.x = float(c.x) + 0.5f + x; at.z = float(c.z) + 0.5f + z; }
             }
@@ -718,7 +720,7 @@ void AgentManager::standClear(const WorldGrid& grid, const RoadNetwork& roads, f
         }
         a.held = a.room < 0.5f && a.mind.chatting <= 0.0f ? a.held + dt : std::max(0.0f, a.held - dt * 2.0f);
     }
-    for (const auto& [p, q] : pairs) { const Body &A = bodies_[size_t(p)], &B = bodies_[size_t(q)]; overlaps_ += A.r + B.r - std::hypot(A.at.x - B.at.x, A.at.z - B.at.z) > 0.025f; }
+    for (const auto& [p, q] : pairs) { const Body &A = bodies_[size_t(p)], &B = bodies_[size_t(q)]; overlaps_ += A.r + B.r - std::hypot(A.at.x - B.at.x, A.at.z - B.at.z) > 0.015f; }
 }
 
 Vec3 AgentManager::makeRoom(Vec3 at, float r) const {
@@ -796,7 +798,7 @@ void AgentManager::drawWalker(const Agent& agent, bool walking) {
     // Nobody stands like a post: weight goes from foot to foot, and they lean into a bend.
     const float idle = (1.0f - w) * 0.013f, own2 = agent.laneOffset * 5.0f + agent.speed * 90.0f; const Mat4 stance = t * Mat4::rotationZ(idle * std::sin(clock_ * 0.8f + own2) + clampf(agent.spin * agent.going * 0.0011f, -0.09f, 0.09f)) * Mat4::rotationX(idle * 0.6f * std::sin(clock_ * 0.53f + own2));
     drawPosed(agent.templateIndex / kLooks, agent.templateIndex % kLooks, face, agent.dye, poses, n, stance * Mat4::scaling({agent.girth, agent.tall, agent.girth}));
-    if (near && agent.pram) { const Mat4 at = t * Mat4::translation({0, 0, 0.19f}); appendPainted(pram_, at, agent.babyDye); appendPainted(baby_, at * Mat4::translation({0, 0.128f, 0.0f}) * Mat4::rotationY(90.0f * kDeg2Rad) * Mat4::scaling({0.86f, 0.86f, 0.86f}), agent.babyDye); }
+    if (near && agent.pram) { const Mat4 at = t * Mat4::translation({0, 0, 0.19f * kS}); appendPainted(pram_, at, agent.babyDye); appendPainted(baby_, at * Mat4::translation({0, 0.128f * kS, 0.0f}) * Mat4::rotationY(90.0f * kDeg2Rad) * Mat4::scaling({0.86f, 0.86f, 0.86f}), agent.babyDye); }
     else if (near && agent.look.arms == Arms::Carry) appendPainted(baby_, t * citizenmesh::cradled(agent.look.woman, agent.tall), agent.babyDye);
     // Shopping hangs from the right hand, wherever the walk has swung it.
     if (near && agent.bag > 0.0f && !agent.pram && agent.look.arms == Arms::Free) {

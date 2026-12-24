@@ -268,7 +268,7 @@ int buildOutpost(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& registry
 
 void planTown(const WorldGrid& grid, const RoadNetwork& roads, Coord centre, Districts& d, BusLines& lines) {
     const auto wash = [&](int which, int x, int z, float r, std::initializer_list<Policy> rules) { d.active = which; d.paint(grid, {centre.x + x, centre.z + z}, r, false); for (Policy p : rules) if (!d.list[which].has(p)) d.list[which].toggle(p); };
-    wash(0, 0, 0, 13.0f, {Policy::CycleLanes, Policy::NoLorries, Policy::Recycling});
+    wash(0, 0, 0, 13.0f, {Policy::NoLorries, Policy::Recycling});
     wash(1, 21, 4, 11.0f, {Policy::Recycling, Policy::SmokeAlarms}); wash(1, 20, -10, 7.0f, {});
     wash(2, -22, 3, 11.0f, {Policy::Watch, Policy::LowRise}); wash(3, 0, -23, 10.0f, {Policy::SaveEnergy, Policy::CycleLanes});
     d.active = 0; d.list[1].taxShift = 2;

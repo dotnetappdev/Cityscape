@@ -1,3 +1,4 @@
+#include "math/scale.h"
 #include "mesh/building_mesh.h"
 #include "mesh/age_mesh.h"
 #include "mesh/citizen_mesh.h"
@@ -1600,12 +1601,48 @@ void market(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
 
 } // namespace
 
-void build(MeshBuilder& mb, const BuildingDef& def, int32_t seed) {
-    Rng rng(seed);
+// Towers are as tall as ever: more storeys of the right height, not fewer.
+int storeys(const BuildingDef& def) {
+    using A = BuildingArchetype; const bool high = def.archetype == A::Tower || def.archetype == A::OfficeBlock || def.archetype == A::ApartmentBlock;
+    return high && def.id != "airport_hotel" ? std::max(def.floors, int(float(def.floors) * 1.7f + 0.5f)) : def.floors;
+}
 
+// How far each building is stood down from the size it is drawn at. It is given
+// more room to match, so it still fills its plot: a house is as wide as before,
+// with a storey the height of a storey. Whatever other parts of the game line
+// themselves up with, such as a runway or a pitch, stays as it was.
+float standing(const BuildingDef& def) {
+    if (!def.parts.empty()) return 1.0f;
+    using A = BuildingArchetype;
+    if (agemesh::height(def.id) > 0) return def.sizeX * def.sizeZ > 8 ? 0.7f : 0.5f;
+    switch (def.archetype) {
+        case A::Cottage: case A::House: case A::Townhouse: case A::ApartmentBlock: case A::Farmhouse: return 0.42f;
+        case A::Tower: return def.id == "airport_hotel" ? 0.6f : 0.42f;
+        case A::OfficeBlock: case A::Shop: return 0.45f;
+        case A::CivicHall: case A::SchoolBlock: case A::Hospital: case A::Barn: case A::Greenhouse: case A::PumpHouse: case A::SolarArray: return 0.5f;
+        case A::Church: case A::BigBox: case A::Warehouse: case A::Factory: case A::Silo: case A::Windmill: case A::WaterTower:
+        case A::PoliceStation: case A::FireStation: case A::Plaza: case A::Playground: case A::Cemetery: case A::Monument: case A::BusDepot: case A::Market: return 0.6f;
+        case A::Park: return def.id == "orchard" || def.id.rfind("pasture_", 0) == 0 ? 0.7f : 0.6f;
+        case A::PowerPlant: case A::ControlTower: case A::Lighthouse: return 0.8f;
+        default: return def.id == "storm_shelter" ? 0.6f : 1.0f;
+    }
+}
+
+namespace { void draw(MeshBuilder& mb, const BuildingDef& def, int32_t seed, const Vec3& foot); }
+
+void build(MeshBuilder& mb, const BuildingDef& def, int32_t seed) {
+    const float k = standing(def), was = scale::gPlot; scale::gPlot = k;
     // Footprint in world units, inset slightly so neighbouring buildings
     // never touch.
-    const Vec3 foot{float(def.sizeX) - 0.14f, 0.0f, float(def.sizeZ) - 0.14f};
+    const Vec3 foot{(float(def.sizeX) - 0.14f) / k, 0.0f, (float(def.sizeZ) - 0.14f) / k};
+    mb.pushMatrix(); mb.scale(k);
+    const int floors = storeys(def); if (floors != def.floors) { BuildingDef taller = def; taller.floors = floors; draw(mb, taller, seed, foot); } else draw(mb, def, seed, foot);
+    mb.popMatrix(); scale::gPlot = was;
+}
+
+namespace {
+void draw(MeshBuilder& mb, const BuildingDef& def, int32_t seed, const Vec3& foot) {
+    Rng rng(seed);
     if (!def.parts.empty()) {
         using S = ModPart::Shape;
         for (const ModPart& p : def.parts) {
@@ -1626,7 +1663,7 @@ void build(MeshBuilder& mb, const BuildingDef& def, int32_t seed) {
         }
         return;
     }
-    if (!def.like.empty()) { BuildingDef look = def; look.id = def.like; look.like.clear(); build(mb, look, seed); return; }
+    if (!def.like.empty()) { BuildingDef look = def; look.id = def.like; look.like.clear(); draw(mb, look, seed, foot); return; }
     if (agemesh::build(mb, def, foot, rng)) return;
     if (def.id == "storm_shelter") {
         // Low, thick and half buried, with a siren on a mast.
@@ -1702,6 +1739,7 @@ void build(MeshBuilder& mb, const BuildingDef& def, int32_t seed) {
         default:                                house(mb, foot, def, rng); break;
     }
 }
+} // namespace
 
 namespace parts {
 void block(MeshBuilder& mb, const Vec3& at, const Vec3& size, int floors, const Color& wall, float density, bool cornice) { windowedBlock(mb, at, size, floors, wall, density, cornice); }
@@ -1709,7 +1747,7 @@ void glassBlock(MeshBuilder& mb, const Vec3& at, const Vec3& size, const Color& 
 void clutter(MeshBuilder& mb, const Vec3& foot, float y, Rng& rng) { rooftopClutter(mb, foot, y, rng); }
 }
 
-float estimateHeight(const BuildingDef& def) {
+static float drawnHeight(const BuildingDef& def) {
     if (const float h = agemesh::height(def.id); h > 0) return h;
     if (!def.parts.empty()) { float top = 0.3f; for (const ModPart& p : def.parts) top = std::max(top, p.at.y + p.size.y); return top; }
     // Rough, but good enough for camera framing and placement previews. The
@@ -1729,8 +1767,10 @@ float estimateHeight(const BuildingDef& def) {
         case BuildingArchetype::Hangar:       return def.id.rfind("runway", 0) == 0 || def.id == "helipad" || def.id == "airport_apron" ? 0.4f : 2.0f;
         default: break;
     }
-    return std::max(1.2f, float(std::max(1, def.floors)) * kFloorHeight + 0.6f);
+    return std::max(1.2f, float(std::max(1, storeys(def))) * kFloorHeight + 0.6f);
 }
+
+float estimateHeight(const BuildingDef& def) { return drawnHeight(def) * standing(def); }
 
 } // namespace cityscape::buildingmesh
 

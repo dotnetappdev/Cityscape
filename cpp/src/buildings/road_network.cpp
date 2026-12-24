@@ -1,3 +1,4 @@
+#include "math/scale.h"
 #include "buildings/road_network.h"
 #include "math/rng.h"
 #include "mesh/nature.h"
@@ -17,7 +18,7 @@ float surfaceWidth(RoadClass rc) {
         case RoadClass::Footpath: return 0.38f;
         case RoadClass::Dirt:     return 0.66f;
         case RoadClass::Street:   return 0.74f;
-        case RoadClass::Avenue:   return 0.86f;
+        case RoadClass::Avenue:   return 0.80f;
         case RoadClass::Highway:  return 0.95f;
         case RoadClass::Bridge:   return 0.80f;
         default:                  return 0.74f;
@@ -436,7 +437,7 @@ float RoadNetwork::walkYAt(float worldX, float worldZ) const {
         const Coord s = gridmath::kNeighbours4[size_t(d)];
         kerb = kerb || ((maskAt(c) & (1u << d)) == 0 && at.x * float(s.x) + at.y * float(s.z) > half);
     }
-    return kerb ? road + 0.07f : road;
+    return kerb ? road + kKerb : road;
 }
 
 float RoadNetwork::neighbourSurfaceY(const WorldGrid& grid, Coord n) const {
@@ -530,7 +531,7 @@ namespace {
 // Enough to read as a curve at the scale a city is viewed from, and cheap
 // enough to put on every bend in a large town.
 constexpr int   kArcSegments = 7;
-constexpr float kKerbHeight  = 0.07f;
+constexpr float kKerbHeight  = RoadNetwork::kKerb;
 // Small enough that traffic swinging wide round it still clears the kerb.
 constexpr float kRoundaboutRadius = RoadNetwork::kRoundaboutRadius;
 }  // namespace
@@ -599,7 +600,7 @@ void RoadNetwork::addRoundaboutIsland(const Vec3& centre, float radius) {
                          0.016f, 14, palette::hex("6FA050"), true);
     builder_.addCylinder({0.0f, kKerbHeight + 0.04f, 0.0f}, 0.024f, 0.019f, 0.17f, 5,
                          palette::hex("5A4632"), false);
-    { Rng leaves(int32_t(radius * 1000.0f) + 17); nature::foliage(builder_, {0.0f, kKerbHeight + 0.3f, 0.0f}, {0.15f, 0.18f, 0.15f}, palette::hex("4A7A40"), leaves, 12, true); }
+    { Rng leaves(int32_t(radius * 1000.0f) + 17); builder_.pushMatrix(); builder_.translate({0.0f, kKerbHeight + 0.24f, 0.0f}); builder_.scale(0.45f); nature::foliage(builder_, {}, {0.26f, 0.30f, 0.26f}, palette::hex("4A7A40"), leaves, 26, true); builder_.popMatrix(); }
     builder_.popMatrix();
 
     // The give-way ring, in world space. Built under the transform above it
@@ -620,6 +621,7 @@ void RoadNetwork::addTrafficSignal(const Vec3& pos, float facing) {
     builder_.pushMatrix();
     builder_.translate(pos.x, ground, pos.z);
     builder_.rotateY(facing);
+    builder_.scale(scale::kStreet);
 
     const Color pole = palette::hex("3B4046");
     builder_.addCylinder(Vec3{}, 0.020f, 0.017f, 0.72f, 8, pole, true);
@@ -678,6 +680,7 @@ void RoadNetwork::addStreetLamp(const Vec3& pos, float facing) {
     builder_.pushMatrix();
     builder_.translate(pos.x, drapeY(pos.x, pos.z), pos.z);
     builder_.rotateY(facing);
+    builder_.scale(scale::kStreet);
     const Color pole = palette::hex("454B52");
     builder_.addCylinder(Vec3{}, 0.02f, 0.013f, 1.0f, 6, pole, true);
     builder_.addCylinder(Vec3{}, 0.032f, 0.026f, 0.13f, 6, pole, true);
@@ -788,7 +791,7 @@ void RoadNetwork::buildBend(Coord c, RoadClass rc, int d0, int d1,
     if (rc != RoadClass::Footpath && rc != RoadClass::Dirt) {
         for (int i = 0; i < 3; ++i) {
             const float t0 = (float(i) + 0.18f) / 3.0f, t1 = (float(i) + 0.82f) / 3.0f;
-            addArcBand(pivot, lerpf(a0, a1, t0), lerpf(a0, a1, t1), 0.475f, 0.525f, 0.012f,
+            addArcBand(pivot, lerpf(a0, a1, t0), lerpf(a0, a1, t1), 0.489f, 0.511f, 0.012f,
                        palette::RoadMarking);
         }
     }
@@ -953,11 +956,11 @@ void RoadNetwork::buildMarkings(Coord c, RoadClass rc, uint8_t mask,
         const Vec3 dir{float(step.x), 0.0f, float(step.z)};
         const Vec3 left{dir.z, 0.0f, -dir.x};
         const Vec3 p = centre + dir * 0.37f;
-        const float in = 0.07f, out = width * 0.47f;
-        addGroundQuad(drape(p + left * in  - dir * 0.03f, kMarkLift),
-                      drape(p + left * out - dir * 0.03f, kMarkLift),
-                      drape(p + left * out + dir * 0.03f, kMarkLift),
-                      drape(p + left * in  + dir * 0.03f, kMarkLift), paint);
+        const float in = 0.035f, out = width * 0.47f;
+        addGroundQuad(drape(p + left * in  - dir * 0.018f, kMarkLift),
+                      drape(p + left * out - dir * 0.018f, kMarkLift),
+                      drape(p + left * out + dir * 0.018f, kMarkLift),
+                      drape(p + left * in  + dir * 0.018f, kMarkLift), paint);
     }
 
     const bool alongX = ew;
@@ -976,27 +979,27 @@ void RoadNetwork::buildMarkings(Coord c, RoadClass rc, uint8_t mask,
         }
     }
     // Dashed centre line along the road's axis.
-    const int dashes = rc == RoadClass::Highway ? 3 : rc == RoadClass::Avenue ? 0 : 2;
+    const int dashes = rc == RoadClass::Highway ? 2 : rc == RoadClass::Avenue ? 0 : 3;
     const float dashLen = 0.9f / (float(std::max(1, dashes)) * 2.0f);
 
     for (int i = 0; i < dashes; ++i) {
         const float offset = -0.45f + (float(i) * 2.0f + 0.5f) * dashLen;
         const Vec3 p = centre + (alongX ? Vec3{offset, 0.0f, 0.0f} : Vec3{0.0f, 0.0f, offset});
-        addDrapedRect(p.x, p.z, alongX ? dashLen : 0.05f, alongX ? 0.05f : dashLen,
+        addDrapedRect(p.x, p.z, alongX ? dashLen : 0.022f, alongX ? 0.022f : dashLen,
                       kMarkLift, paint);
     }
 
     // Avenues get a double solid line; highways get solid edge lines.
     if (rc == RoadClass::Avenue) {
-        for (float side : {-0.04f, 0.04f})
+        for (float side : {-0.020f, 0.020f})
             addDrapedRect(centre.x + (alongX ? 0.0f : side), centre.z + (alongX ? side : 0.0f),
-                          alongX ? 1.0f : 0.03f, alongX ? 0.03f : 1.0f, kMarkLift, paint);
+                          alongX ? 1.0f : 0.016f, alongX ? 0.016f : 1.0f, kMarkLift, paint);
     } else if (rc == RoadClass::Highway) {
         const float edge = width * 0.42f;
         const Vec3 a = centre + (alongX ? Vec3{0.0f, 0.0f,  edge} : Vec3{ edge, 0.0f, 0.0f});
         const Vec3 b = centre + (alongX ? Vec3{0.0f, 0.0f, -edge} : Vec3{-edge, 0.0f, 0.0f});
-        addDrapedRect(a.x, a.z, alongX ? 1.0f : 0.045f, alongX ? 0.045f : 1.0f, kMarkLift, paint);
-        addDrapedRect(b.x, b.z, alongX ? 1.0f : 0.045f, alongX ? 0.045f : 1.0f, kMarkLift, paint);
+        addDrapedRect(a.x, a.z, alongX ? 1.0f : 0.024f, alongX ? 0.024f : 1.0f, kMarkLift, paint);
+        addDrapedRect(b.x, b.z, alongX ? 1.0f : 0.024f, alongX ? 0.024f : 1.0f, kMarkLift, paint);
     }
 }
 
@@ -1044,10 +1047,10 @@ void RoadNetwork::buildBridgeStructure(const WorldGrid& grid, Coord c, float dec
 
     // A parapet wherever the deck does not carry on into another road.
     constexpr float t = 0.07f;
-    if (!hasRoad({c.x + 1, c.z})) addDrapedPrism(x + 1 - t, z, x + 1, z + 1, -0.02f, 0.2f, palette::Concrete);
-    if (!hasRoad({c.x - 1, c.z})) addDrapedPrism(x, z, x + t, z + 1, -0.02f, 0.2f, palette::Concrete);
-    if (!hasRoad({c.x, c.z + 1})) addDrapedPrism(x, z + 1 - t, x + 1, z + 1, -0.02f, 0.2f, palette::Concrete);
-    if (!hasRoad({c.x, c.z - 1})) addDrapedPrism(x, z, x + 1, z + t, -0.02f, 0.2f, palette::Concrete);
+    if (!hasRoad({c.x + 1, c.z})) addDrapedPrism(x + 1 - t, z, x + 1, z + 1, -0.02f, 0.13f, palette::Concrete);
+    if (!hasRoad({c.x - 1, c.z})) addDrapedPrism(x, z, x + t, z + 1, -0.02f, 0.13f, palette::Concrete);
+    if (!hasRoad({c.x, c.z + 1})) addDrapedPrism(x, z + 1 - t, x + 1, z + 1, -0.02f, 0.13f, palette::Concrete);
+    if (!hasRoad({c.x, c.z - 1})) addDrapedPrism(x, z, x + 1, z + t, -0.02f, 0.13f, palette::Concrete);
 
     // A pier every few tiles, down to the bed.
     if (((c.x + c.z) % 3) == 0) {

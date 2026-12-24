@@ -51,6 +51,7 @@
 #include "math/rng.h"
 #include "buildings/placement.h"
 #include "mesh/citizen_mesh.h"
+#include "math/scale.h"
 #include "mesh/building_mesh.h"
 #include "tools/starter.h"
 #include "render/daylight.h"
@@ -611,7 +612,7 @@ int main(int argc, char** argv) {
     camera.setFocus({float(start.x) + 0.5f,
                      grid->sampleHeight(float(start.x) + 0.5f, float(start.z) + 0.5f),
                      float(start.z) + 0.5f});
-    camera.setDistanceLimits(3.0f, 600.0f);
+    camera.setDistanceLimits(1.8f, 600.0f);
     camera.setDistance(camDistance);
     camera.setYaw(camYaw);
     camera.setPitch(camPitch);
@@ -1275,14 +1276,14 @@ int main(int argc, char** argv) {
         const Vec3 steady = camera.focus();
         if (lookFor == "lights") {
             Coord best = Coord::invalid(); float near = 1e9f; const Vec3 mid = camera.focus(); if (lookId < 0) { for (int z = 0; z < grid->depth(); ++z) for (int x = 0; x < grid->width(); ++x) if (roads.isSignalised({x, z})) { const float d = std::hypot(float(x) - mid.x, float(z) - mid.z); if (d < near) { near = d; best = {x, z}; } } if (best.valid()) lookId = best.z * grid->width() + best.x; }
-            if (lookId >= 0) { const float x = float(lookId % grid->width()) + 0.5f, z = float(lookId / grid->width()) + 0.5f, a = lookTurn * kDeg2Rad; const Vec3 aim{x, roads.walkYAt(x, z) + 0.32f, z}, eye = aim + Vec3{std::sin(a) * lookFrom, 0.12f + lookFrom * 0.22f, std::cos(a) * lookFrom}; camera.setFocus(aim); camera.setDistance(6.0f); camera.ride(eye, (aim - eye).normalised(), {0, 1, 0}); }
+            if (lookId >= 0) { const float x = float(lookId % grid->width()) + 0.5f, z = float(lookId / grid->width()) + 0.5f, a = lookTurn * kDeg2Rad; const Vec3 aim{x, roads.walkYAt(x, z) + 0.22f, z}, eye = aim + Vec3{std::sin(a) * lookFrom, 0.12f + lookFrom * 0.22f, std::cos(a) * lookFrom}; camera.setFocus(aim); camera.setDistance(6.0f); camera.ride(eye, (aim - eye).normalised(), {0, 1, 0}); }
         } else if (!lookFor.empty()) {
             // Face to face with somebody of the kind asked for.
             const auto fits = [&](const AgentManager::Person& p) {
                 using namespace citizenmesh; if (!p.valid) return false; const Look& k = p.look;
                 return lookFor == "baby" ? k.arms == Arms::Carry : lookFor == "pram" ? k.arms == Arms::Push : lookFor == "expecting" ? k.expecting : lookFor == "elder" ? k.stage == Stage::Elder : lookFor == "pupil" ? k.stage == Stage::Teen || k.stage == Stage::Child : lookFor == "talk" ? p.mind && p.mind->chatting > 1.5f : lookFor == "woman" ? k.woman && k.stage == Stage::Adult : !k.woman && k.stage == Stage::Adult; };
             if (lookId < 0 || !agents.person(lookId).valid) { lookId = -1; for (int i = 0; i < agents.personCount(); ++i) if (fits(agents.person(i))) { lookId = i; break; } }
-            if (lookId >= 0) { const AgentManager::Person p = agents.person(lookId); const float a = (p.heading + lookTurn) * kDeg2Rad; const Vec3 aim = p.at + Vec3{0, 0.19f + 0.075f * smoothstepf(0.30f, 0.18f, lookFrom), 0}, eye = aim + Vec3{std::sin(a) * lookFrom, 0.05f * smoothstepf(0.15f, 0.35f, lookFrom) + lookFrom * 0.10f, std::cos(a) * lookFrom}; camera.setFocus(p.at); camera.setDistance(6.0f); camera.ride(eye, (aim - eye).normalised(), {0, 1, 0}); }
+            if (lookId >= 0) { const AgentManager::Person p = agents.person(lookId); const float a = (p.heading + lookTurn) * kDeg2Rad; const Vec3 aim = p.at + Vec3{0, 0.114f + 0.045f * smoothstepf(0.18f, 0.108f, lookFrom), 0}, eye = aim + Vec3{std::sin(a) * lookFrom, 0.03f * smoothstepf(0.09f, 0.21f, lookFrom) + lookFrom * 0.10f, std::cos(a) * lookFrom}; camera.setFocus(p.at); camera.setDistance(6.0f); camera.ride(eye, (aim - eye).normalised(), {0, 1, 0}); }
         }
         if (const float quake = gameSpeed > 0.0f ? city.disasters.shake() : 0.0f; quake > 0.01f && rideKind < 0 && !player.on() && !away.on()) { const float c = float(current) * 31.0f, k = quake * std::min(0.45f, camera.distance() * 0.007f); camera.setFocus(steady + Vec3{std::sin(c * 1.3f) * k, std::sin(c * 1.9f + 1.0f) * k * 0.7f, std::sin(c * 1.1f + 2.0f) * k}); }
         if (rideKind >= 0) {
@@ -1592,17 +1593,18 @@ int main(int argc, char** argv) {
             // Traffic lights glow, so they can be read from up here.
             if (city.ages.age >= 2 && camera.distance() < 70.0f) agents.eachLamp(roads, [&](const Vec3& at, float facing, int which) {
                 if (which > 2 || flat2(at - look) > 42.0f) return; static const Color glow[] = {{1.0f, 0.16f, 0.10f, 1}, {1.0f, 0.62f, 0.12f, 1}, {0.14f, 1.0f, 0.42f, 1}};
-                const float a = facing * kDeg2Rad; for (float e : {-1.0f, 1.0f}) particles.sprite(at + Vec3{std::sin(a) * 0.075f * e, 0.688f - 0.088f * float(which), std::cos(a) * 0.075f * e}, 0.105f + 0.0022f * camera.distance(), glow[which].withAlpha(0.55f), 1.0f, -1.0f);
+                const float a = facing * kDeg2Rad; for (float e : {-1.0f, 1.0f}) particles.sprite(at + Vec3{std::sin(a) * 0.075f * e, 0.688f - 0.088f * float(which), std::cos(a) * 0.075f * e} * scale::kStreet, 0.055f + 0.0020f * camera.distance(), glow[which].withAlpha(0.55f), 1.0f, -1.0f);
             });
             // Fires in the early ages: a flicker, a glow and a thread of smoke.
             if (city.ages.age < 2) for (const BuildingInstance& b : registry.buildings()) {
                 if (!b.def || !b.isComplete() || flat2(b.worldCentre - look) > 34.0f) continue;
                 const std::string& id = b.def->id; Vec3 at; float size = 1.0f;
                 if (id == "big_fire") { at = {0, 0.2f, 0}; size = 2.0f; } else if (id == "grow_stone_hut") at = {0.5f, 0.12f, 0.68f}; else if (id == "grow_stone_longhouse") at = {-0.8f, 0.12f, 0.67f}; else if (id == "grow_med_smithy") { at = {0.42f, 0.32f, -0.45f}; size = 0.8f; } else if (id == "painted_cave") at = {0.75f, 0.12f, 0.55f}; else if (id == "grow_stone_flint") at = {-0.35f, 0.12f, 0.5f}; else continue;
+                { const float k = buildingmesh::standing(*b.def); at = at * k; size *= k; }
                 const float a = float(b.rotation) * 90.0f * kDeg2Rad, dark = 1.0f - lit.sky.day, t = float(current) * 5.0f + float(b.id); const Vec3 p = b.worldCentre + Vec3{at.x * std::cos(a) + at.z * std::sin(a), at.y, -at.x * std::sin(a) + at.z * std::cos(a)};
                 const float flick = 0.85f + 0.15f * std::sin(t) * std::sin(t * 1.7f);
                 particles.sprite(p + Vec3{0, 0.04f * size, 0}, 0.34f * size * flick, Color{1.0f, 0.62f, 0.20f, 0.55f + 0.3f * dark}, 1.0f, -1.0f);
-                if (dark > 0.1f) particles.sprite(p + Vec3{0, 0.1f, 0}, 2.6f * size * flick, Color{1.0f, 0.46f, 0.14f, 0.30f * dark}, 1.0f, -1.0f);
+                if (dark > 0.1f) particles.sprite(p + Vec3{0, 0.1f, 0}, 4.0f * size * flick, Color{1.0f, 0.46f, 0.14f, 0.30f * dark}, 1.0f, -1.0f);
                 for (int k = 0; k < 4; ++k) { const float u = std::fmod(float(current) * 0.16f + float(k) * 0.25f + float(b.id) * 0.13f, 1.0f); particles.sprite(p + Vec3{u * 0.5f, 0.2f + u * 1.9f * size, u * 0.2f}, (0.12f + u * 0.5f) * size, Color{0.45f, 0.43f, 0.41f, 0.20f * (1.0f - u)}, 0.0f, float(k)); }
             }
             for (const BuildingInstance& b : registry.buildings()) {
@@ -1610,7 +1612,7 @@ int main(int argc, char** argv) {
                 const float a = float(b.rotation) * 90.0f * kDeg2Rad;
                 const Vec3 fx{std::cos(a), 0.0f, -std::sin(a)}, fz{std::sin(a), 0.0f, std::cos(a)};
                 if (b.onFire) {
-                    const float h = float(std::max(1, b.def->floors)) * 1.05f + 0.35f;
+                    const float h = buildingmesh::estimateHeight(*b.def);
                     particles.fire(b.worldCentre, float(b.sizeX()) * 0.92f, float(b.sizeZ()) * 0.92f, h, b.fireIntensity, b.id);
                     particles.smoke(b.worldCentre + Vec3{0.0f, h, 0.0f}, 0.4f + b.fireIntensity, 5.0f, 1.0f, b.id);
                 }
@@ -1618,17 +1620,17 @@ int main(int argc, char** argv) {
                 if (b.def->id == "power_coal" && b.staffedJobs > 0 && (b.worldCentre - look).length() < 120.0f)
                     for (float side : {-0.3f, 0.3f})
                         particles.smoke(b.worldCentre + fx * (side * float(b.def->sizeX)) + fz * (-0.34f * float(b.def->sizeZ)) +
-                                        Vec3{0.0f, 4.3f, 0.0f}, 0.25f, 3.6f, 0.35f, b.id + int(side * 10.0f));
+                                        Vec3{0.0f, 4.3f * buildingmesh::standing(*b.def), 0.0f}, 0.25f, 3.6f, 0.35f, b.id + int(side * 10.0f));
             }
             for (const Responder& r : sim.emergencies().responders()) {
                 if (r.state == Responder::State::Returning) continue;
                 // Blue lights, one side then the other.
                 const bool left = std::fmod(t * 2.6f + float(r.incident), 1.0f) < 0.5f;
                 const float h = r.heading * kDeg2Rad;
-                const Vec3 side = Vec3{std::cos(h), 0.0f, -std::sin(h)} * (left ? -0.1f : 0.1f);
-                const float roof = r.kind == Trouble::Crime ? 0.42f : 0.62f;
-                particles.sprite(r.position + side + Vec3{0.0f, roof, 0.0f}, 0.16f, Color{0.35f, 0.55f, 1.0f, 1.0f}, 1.0f, -1.0f);
-                particles.sprite(r.position + side + Vec3{0.0f, roof, 0.0f}, 0.75f, Color{0.15f, 0.32f, 1.0f, 0.35f + 0.3f * (1.0f - lit.sky.day)}, 1.0f, -1.0f);
+                const Vec3 side = Vec3{std::cos(h), 0.0f, -std::sin(h)} * (left ? -0.1f : 0.1f) * scale::kStreet;
+                const float roof = (r.kind == Trouble::Crime ? 0.42f : 0.62f) * scale::kStreet;
+                particles.sprite(r.position + side + Vec3{0.0f, roof, 0.0f}, 0.10f, Color{0.35f, 0.55f, 1.0f, 1.0f}, 1.0f, -1.0f);
+                particles.sprite(r.position + side + Vec3{0.0f, roof, 0.0f}, 0.50f, Color{0.15f, 0.32f, 1.0f, 0.35f + 0.3f * (1.0f - lit.sky.day)}, 1.0f, -1.0f);
                 if (r.kind != Trouble::Fire || r.state != Responder::State::Working) continue;
                 for (const Incident& i : sim.emergencies().incidents()) {
                     if (i.id != r.incident) continue;
@@ -1637,7 +1639,7 @@ int main(int argc, char** argv) {
                     const Vec3 road{float(i.road.x) + 0.5f, i.door.y, float(i.road.z) + 0.5f};
                     Vec3 in{i.door.x - road.x, 0.0f, i.door.z - road.z};
                     particles.spray(road + in.normalised() * 0.42f + Vec3{-in.z * 0.2f, 0.24f, in.x * 0.2f},
-                                    b.worldCentre + Vec3{0.0f, float(std::max(1, b.def->floors)) * 0.8f, 0.0f}, r.station);
+                                    b.worldCentre + Vec3{0.0f, buildingmesh::estimateHeight(*b.def) * 0.75f, 0.0f}, r.station);
                 }
             }
             movers.lights(particles, 1.0f - lit.sky.day);
@@ -1947,7 +1949,7 @@ int main(int argc, char** argv) {
             if (act.junction) { roads.setControl(hud.junction().at, hud.junction().control); roads.refresh(*grid); agents.follow(*grid, roads, trafficPlan()); sound.play(Sfx::Road, 0.6f * float(hud.settings().soundPercent) / 100.0f); }
             if (act.disaster >= 0) { if (city.disasters.begin(Calamity(act.disaster), *grid, registry)) { hud.openWindow(Hud::Window::None); if (gameSpeed <= 0.0f || gameSpeed > 1.0f) gameSpeed = 1.0f; const Disasters& d = city.disasters; camera.setFocus(d.kind == Calamity::Tornado ? d.from + d.heading * 18.0f : d.at); camera.setDistance(std::clamp(camera.distance(), 26.0f, 45.0f)); sayDisaster = true; } else hud.notify("There is nowhere here for that to happen", current); }
             if (act.rebuild) { const int back = city.disasters.rebuild(*grid, roads, registry, city.funds); hud.notify(back == 1 ? "One building stands again" : std::to_string(back) + " buildings stand again", current); sound.play(Sfx::Build, 0.8f * float(hud.settings().soundPercent) / 100.0f); }
-            if (act.followPerson) { letGo(); follow.kind = Follow::Person; follow.id = hud.citizenSeed(); camera.setDistance(std::min(camera.distance(), 5.0f)); hud.notify("Following " + hud.citizenName() + ". Press Escape to stop.", current); }
+            if (act.followPerson) { letGo(); follow.kind = Follow::Person; follow.id = hud.citizenSeed(); camera.setDistance(std::min(camera.distance(), 3.2f)); hud.notify("Following " + hud.citizenName() + ". Press Escape to stop.", current); }
             if (act.ride >= 0) { letGo(); rideKind = act.ride; rideAt = act.rideAt; hud.openWindow(Hud::Window::None); hud.notify("Hold tight! Press Escape to get off.", current); }
             if (act.quit) { ui.end(); break; }
             if (act.goTo) { camera.setFocus(act.place); if (camera.distance() > 26.0f) camera.setDistance(26.0f); }

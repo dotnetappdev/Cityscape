@@ -22,6 +22,9 @@ void build(MeshBuilder& mb, const BuildingDef& def, int32_t seed);
 // can reason about how tall a definition will end up.
 inline constexpr float kFloorHeight = 1.05f;
 
+// How far a building is stood down from the size it is drawn at.
+float standing(const BuildingDef& def);
+
 // Approximate finished height, without building the mesh.
 float estimateHeight(const BuildingDef& def);
 

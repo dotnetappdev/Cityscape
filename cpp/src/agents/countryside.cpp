@@ -15,7 +15,7 @@ void limb(MeshBuilder& mb, const Vec3& a, const Vec3& b, float ra, float rb, con
 }
 // Something on four legs, head down to graze or up to look at you.
 void beast(MeshBuilder& mb, float s, const Color& coat, const Color& patch, const Color& face, bool wool, bool grazing, float neck, Rng& rng) {
-    mb.pushMatrix(); mb.scale(s); mb.pushSurface(surfaces::Foliage);
+    mb.pushMatrix(); mb.scale(s * 0.62f); mb.pushSurface(surfaces::Foliage);
     const float belly = wool ? 0.42f : 0.46f;
     for (float x : {-0.12f, 0.12f}) for (float z : {-0.3f, 0.28f}) { limb(mb, {x, belly, z}, {x, 0.2f, z + 0.01f}, 0.055f, 0.034f, wool ? face : coat); limb(mb, {x, 0.21f, z + 0.01f}, {x, 0.0f, z}, 0.032f, 0.036f, wool ? face : palette::shade(coat, 0.2f)); }
     mb.addFacetedSphere({0, 0.6f, 0.0f}, {0.21f, 0.2f, 0.46f}, 8, 14, coat, wool ? 0.03f : 0.0f, wool ? &rng : nullptr);
@@ -37,6 +37,7 @@ void Countryside::initialise(int32_t seed) {
     for (int i = 0; i < 2; ++i) tractor_[i] = batch_.add([&](MeshBuilder& mb) { vehiclemesh::build(mb, VehicleKind::Tractor, 71 + i * 5); });
     combine_ = batch_.add([](MeshBuilder& mb) { mb.scale(0.72f); vehiclemesh::build(mb, VehicleKind::Harvester, 5); });
     plough_ = batch_.add([](MeshBuilder& mb) {
+        mb.scale(scale::kStreet);
         const Color red = palette::hex("B5352F"), steel = palette::hex("9AA1A6");
         mb.pushSurface(surfaces::Paint); mb.addBox({0, 0.17f, -0.62f}, {0.5f, 0.03f, 0.05f}, red); mb.addBox({0, 0.17f, -0.76f}, {0.5f, 0.03f, 0.03f}, red); mb.addBox({0, 0.18f, -0.52f}, {0.04f, 0.03f, 0.24f}, red);
         for (int i = 0; i < 6; ++i) { mb.pushMatrix(); mb.translate({(float(i) - 2.5f) * 0.09f, 0.075f, -0.66f - 0.05f * float(i % 2)}); mb.rotateZ(90.0f); mb.rotateX(18.0f); mb.addCylinder({0, -0.006f, 0}, 0.07f, 0.07f, 0.012f, 14, steel, true, true); mb.popMatrix(); }
@@ -51,7 +52,7 @@ void Countryside::initialise(int32_t seed) {
     sheep_[0] = batch_.add([&](MeshBuilder& mb) { beast(mb, 0.24f, palette::hex("E6DFCF"), white, black, true, true, 0, r); });
     sheep_[1] = batch_.add([&](MeshBuilder& mb) { beast(mb, 0.24f, palette::hex("EAE4D6"), white, palette::hex("D8CDB8"), true, false, 0, r); });
     horse_ = batch_.add([&](MeshBuilder& mb) { beast(mb, 0.40f, palette::hex("6B3F26"), palette::hex("2A1B12"), palette::hex("6B3F26"), false, false, 0.12f, r); });
-    hen_ = batch_.add([](MeshBuilder& mb) { const Color c = palette::hex("B5652F"); mb.addFacetedSphere({0, 0.05f, 0}, {0.026f, 0.026f, 0.036f}, 5, 9, c); mb.addFacetedSphere({0, 0.082f, 0.032f}, Vec3{0.014f}, 4, 7, c); mb.addBox({0, 0.098f, 0.032f}, {0.004f, 0.012f, 0.016f}, palette::hex("C8302A")); mb.addBox({0, 0.081f, 0.049f}, {0.005f, 0.005f, 0.01f}, palette::hex("E2B93B")); mb.addBox({0, 0.075f, -0.034f}, {0.012f, 0.034f, 0.012f}, palette::shade(c, 0.2f)); for (float e : {-0.01f, 0.01f}) mb.addBox({e, 0.014f, 0}, {0.004f, 0.028f, 0.004f}, palette::hex("E2B93B")); });
+    hen_ = batch_.add([](MeshBuilder& mb) { mb.scale(0.6f); const Color c = palette::hex("B5652F"); mb.addFacetedSphere({0, 0.05f, 0}, {0.026f, 0.026f, 0.036f}, 5, 9, c); mb.addFacetedSphere({0, 0.082f, 0.032f}, Vec3{0.014f}, 4, 7, c); mb.addBox({0, 0.098f, 0.032f}, {0.004f, 0.012f, 0.016f}, palette::hex("C8302A")); mb.addBox({0, 0.081f, 0.049f}, {0.005f, 0.005f, 0.01f}, palette::hex("E2B93B")); mb.addBox({0, 0.075f, -0.034f}, {0.012f, 0.034f, 0.012f}, palette::shade(c, 0.2f)); for (float e : {-0.01f, 0.01f}) mb.addBox({e, 0.014f, 0}, {0.004f, 0.028f, 0.004f}, palette::hex("E2B93B")); });
 }
 
 void Countryside::follow(const WorldGrid& grid, const BuildingRegistry& buildings) {
@@ -119,8 +120,8 @@ void Countryside::update(const WorldGrid& grid, const BuildingRegistry& building
         p = p / 5.0f; q = q / 5.0f;
         if ((q - p).length() > 0.02f) m.heading = std::atan2(q.x - p.x, q.z - p.z);
         p.y = grid.sampleHeight(p.x, p.z) + 0.02f; m.at = p;
-        const float a = grid.sampleHeight(p.x + std::sin(m.heading) * 0.3f, p.z + std::cos(m.heading) * 0.3f), b = grid.sampleHeight(p.x - std::sin(m.heading) * 0.3f, p.z - std::cos(m.heading) * 0.3f);
-        const Mat4 t = Mat4::translation(p) * Mat4::rotationY(m.heading) * Mat4::rotationX(-std::atan2(a - b, 0.6f)) * Mat4::scaling({0.8f, 0.8f, 0.8f});
+        const float a = grid.sampleHeight(p.x + std::sin(m.heading) * 0.2f, p.z + std::cos(m.heading) * 0.3f), b = grid.sampleHeight(p.x - std::sin(m.heading) * 0.3f, p.z - std::cos(m.heading) * 0.3f);
+        const Mat4 t = Mat4::translation(p) * Mat4::rotationY(m.heading) * Mat4::rotationX(-std::atan2(a - b, 0.6f)) * Mat4::scaling({0.95f, 0.95f, 0.95f});
         if (harvest && i % 2 == 0) batch_.place(combine_, t);
         else { batch_.place(tractor_[m.kind], t); batch_.place(plough_, t); }
     }

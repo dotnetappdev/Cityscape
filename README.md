@@ -327,6 +327,12 @@ Useful while developing, and for reproducing a particular view.
 | `--pace` | Print how long the game takes a frame, part by part |
 | `--fullscreen`, `--no-vsync` | As they sound |
 
+## Scale
+
+One square of the map is 8.6 metres. A street fills a square: two lanes of 3.2 metres and a pavement either
+side. People, vehicles, street furniture and buildings are all stood down to that from the size they are drawn
+at, in `cpp/src/math/scale.h` and `standing()` in `cpp/src/mesh/building_mesh.cpp`.
+
 ## How it is laid out
 
 ```

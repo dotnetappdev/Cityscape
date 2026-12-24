@@ -39,7 +39,7 @@ float CitySimulation::demandFor(ZoneType zone) const {
 
 void CitySimulation::update(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& buildings,
                             CityState& city, float realSeconds, float speed) {
-    if (cropsStale_) { cropsStale_ = false; farms_.refresh(grid); }
+    if (cropsStale_) cropsStale_ = farms_.refresh(grid, realSeconds > 1.0f ? -1 : 1);     // a field at a time while playing
     if (speed <= 0.0f) return;
 
     const float days = realSeconds / kSecondsPerDay * speed;

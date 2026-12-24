@@ -114,7 +114,7 @@ public:
         return p;
     }
 
-    float nearPlane() const { return riding_ ? 0.05f : distance_ < 9.0f ? 0.2f : 0.5f; }
+    float nearPlane() const { return riding_ ? 0.03f : distance_ < 9.0f ? 0.2f : 0.5f; }
     float farPlane() const { return std::max(1600.0f, distance_ * 8.0f); }
     Mat4 viewProjection() const { return projection() * view(); }
 

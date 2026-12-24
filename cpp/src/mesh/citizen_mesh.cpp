@@ -366,7 +366,15 @@ Dye dress(uint32_t seed, const Color& skinTone, const Color& hairTone, const Col
     return d;
 }
 
-void baby(MeshBuilder& mb, const Dye& dye) {
+static void drawBaby(MeshBuilder& mb, const Dye& dye);
+static void drawPram(MeshBuilder& mb, const Color& hood);
+static void draw(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail, const Kit* kit, const Look* look);
+// Drawn at their own size, and stood down to the city's.
+void baby(MeshBuilder& mb, const Dye& dye) { mb.pushMatrix(); mb.scale(scale::inPlot()); drawBaby(mb, dye); mb.popMatrix(); }
+void pram(MeshBuilder& mb, const Color& hood) { mb.pushMatrix(); mb.scale(scale::inPlot()); drawPram(mb, hood); mb.popMatrix(); }
+void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail, const Kit* kit, const Look* look) { mb.pushMatrix(); mb.scale(scale::inPlot()); draw(mb, role, seed, pose, detail, kit, look); mb.popMatrix(); }
+
+static void drawBaby(MeshBuilder& mb, const Dye& dye) {
     if (humans::ready()) {
         // A real one, on its back, tucked in to the chest.
         using namespace humans; const bool keyed = dye.c[Dye::Skin].packed() == marks().c[Dye::Skin].packed(); const auto mark = [&](int which) { return keyed ? uint8_t(which + 1) : tint(dye.c[which]); };
@@ -395,11 +403,11 @@ void baby(MeshBuilder& mb, const Dye& dye) {
 }
 
 Mat4 cradled(bool woman, float tall) {
-    const float h = kAdultHeight * (woman ? 0.943f : 1.017f) * tall;
+    const float h = kAdultHeight * scale::kStreet * (woman ? 0.943f : 1.017f) * tall;
     return Mat4::translation({0.012f * h, 0.722f * h, 0.128f * h}) * Mat4::rotationY(-0.10f) * Mat4::rotationZ(0.24f) * Mat4::rotationX(-0.38f) * Mat4::scaling({0.66f, 0.66f, 0.66f});
 }
 
-void pram(MeshBuilder& mb, const Color& hood) {
+static void drawPram(MeshBuilder& mb, const Color& hood) {
     const Color frame = palette::hex("3A3E44"), tyre = palette::hex("1C1D20");
     mb.pushSurface(surfaces::Cloth);
     // The cot: a shallow boat, open on top, with a hood at the pushing end.
@@ -505,10 +513,10 @@ void carry(MeshBuilder& mb, const Dressed& is, Rng& rng) {
 
 } // namespace
 
-Vec3 freeHand() { return gHand; }
-void shopping(MeshBuilder& mb) { gSpine = {}; mb.pushSurface(surfaces::Paint); hang(mb, {}, kAdultHeight, palette::hex("E9E4D8"), palette::hex("C8584A")); mb.popSurface(); }
+Vec3 freeHand() { return gHand * scale::kStreet; }
+void shopping(MeshBuilder& mb) { gSpine = {}; mb.pushSurface(surfaces::Paint); hang(mb, {}, kAdultHeight * scale::kStreet, palette::hex("E9E4D8"), palette::hex("C8584A")); mb.popSurface(); }
 
-void build(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail, const Kit* kit, const Look* look) {
+static void draw(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail, const Kit* kit, const Look* look) {
     Rng rng(seed);
     const bool old = gAge < 2 && !kit && role < CitizenRole::Soldier; const CitizenRole trade = role;
     if (old && role != CitizenRole::Child) role = role == CitizenRole::Student ? CitizenRole::Child : CitizenRole::Resident;

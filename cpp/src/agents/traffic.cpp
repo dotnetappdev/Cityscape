@@ -1,4 +1,5 @@
 #include "agents/traffic.h"
+#include "math/scale.h"
 #include "world/gridmath.h"
 
 #include <algorithm>
@@ -9,8 +10,8 @@ namespace {
 
 constexpr float kLane = 0.17f;          // left of the centre line
 constexpr float kIsland = 0.385f;        // how far out traffic circles a roundabout
-constexpr float kGap = 0.13f;           // left between bumpers in a queue
-constexpr float kBrake = 3.2f;
+constexpr float kGap = 0.09f;           // left between bumpers in a queue
+constexpr float kBrake = 2.2f;
 
 Vec3 centreOf(Coord c) { return {float(c.x) + 0.5f, 0.0f, float(c.z) + 0.5f}; }
 Vec3 dirOf(Coord a, Coord b) { return {float(b.x - a.x), 0.0f, float(b.z - a.z)}; }
@@ -146,7 +147,7 @@ void Traffic::follow(const WorldGrid& grid, const RoadNetwork& roads, const Traf
             for (Car& c : cars_) if (c.line == l && !c.leaving) { if (++have > want) c.leaving = true; else if (redrawn) { c.path.clear(); c.leg = c.leg % stops_[size_t(l)].size(); } }
             for (int i = have; i < want; ++i) {
                 Car c; c.id = nextId_++; c.kind = VehicleKind::Bus; c.line = l; c.variant = l % kVariants;
-                c.top = 2.4f; c.length = vehiclemesh::length(c.kind); c.retry = float(i) * 1.5f;
+                c.top = 1.7f; c.length = vehiclemesh::length(c.kind); c.retry = float(i) * 1.5f;
                 c.leg = size_t(i) * stops_[size_t(l)].size() / size_t(want);
                 cars_.push_back(std::move(c));
             }
@@ -168,7 +169,7 @@ void Traffic::follow(const WorldGrid& grid, const RoadNetwork& roads, const Traf
             c.variant = rng_.range(0, kVariants);
             c.towVariant = rng_.range(0, kVariants);
             const bool heavy = vehiclemesh::rawLength(c.kind) > 1.15f;
-            c.top = c.kind == VehicleKind::HorseCart ? rng_.range(0.9f, 1.2f) : c.kind == VehicleKind::Tractor ? 1.5f : heavy ? rng_.range(2.0f, 2.6f) : rng_.range(2.6f, 3.8f);
+            c.top = c.kind == VehicleKind::HorseCart ? rng_.range(0.5f, 0.7f) : c.kind == VehicleKind::Tractor ? 1.0f : heavy ? rng_.range(1.4f, 1.8f) : rng_.range(1.7f, 2.5f);
             c.length = vehiclemesh::length(c.kind);
             c.retry = rng_.range(0.0f, 1.5f);
             cars_.push_back(std::move(c));
@@ -293,7 +294,7 @@ float Traffic::room(const RoadNetwork& roads, size_t self) const {
         const float a = me.heading * kDeg2Rad; const Vec3 f{std::sin(a), 0.0f, std::cos(a)};
         for (const Vec3& w : walkers_) {
             const Vec3 d{w.x - me.at.x, 0.0f, w.z - me.at.z}; const float along = d.x * f.x + d.z * f.z - me.length * 0.5f, across = d.x * f.z - d.z * f.x;
-            if (along > -0.02f && along < 1.3f && std::fabs(across) < 0.27f && std::fabs(w.y - me.at.y) < 0.4f) clear = std::min(clear, along - 0.13f);
+            if (along > -0.02f && along < 1.1f && std::fabs(across) < 0.22f && std::fabs(w.y - me.at.y) < 0.4f) clear = std::min(clear, along - 0.10f);
         }
     }
     const int first = std::clamp(int(std::floor(me.s + 0.5f)), 0, n - 1);
@@ -418,17 +419,17 @@ void Traffic::update(const RoadNetwork& roads, float dt) {
         const int k = std::clamp(int(std::floor(c.s + 0.75f)), 1, int(c.path.size()) - 2);
         const bool bend = c.path.size() > 2 && dirOf(c.path[size_t(k - 1)], c.path[size_t(k)]).x != dirOf(c.path[size_t(k)], c.path[size_t(k + 1)]).x;
         float want = c.top; static_cast<void>(bend);
-        const bool heavy = c.length > 0.7f || c.tows != VehicleKind::Count; const float grip = heavy ? 0.55f : 0.95f, ease = 1.5f;
+        const bool heavy = c.length > 0.7f * scale::kStreet || c.tows != VehicleKind::Count; const float grip = heavy ? 0.42f : 0.70f, ease = 1.1f;
         bool corner = false; for (int i = std::max(1, k - 1); i <= std::min(k + 2, int(c.path.size()) - 2) && !corner; ++i) { const Vec3 in = dirOf(c.path[size_t(i - 1)], c.path[size_t(i)]), out = dirOf(c.path[size_t(i)], c.path[size_t(i + 1)]); corner = in.x != out.x || roads.isRoundabout(c.path[size_t(i)]); }
         if (corner) {
             Vec3 a = ride(roads, c.path, c.s - 0.1f), b = ride(roads, c.path, c.s + 0.1f);
             for (float d = 0.3f; d < 2.0f; d += 0.2f) {
                 const Vec3 e = ride(roads, c.path, c.s + d), p = b - a, q = e - b; const float l = std::max(0.02f, q.length()), turn = std::fabs(std::atan2(p.x * q.z - p.z * q.x, p.x * q.x + p.z * q.z)) / l;
-                const float most = std::max(0.42f, std::sqrt(grip / std::max(0.02f, turn))), off = std::max(0.0f, d - 0.3f); want = std::min(want, std::sqrt(most * most + 2.0f * ease * off)); a = b; b = e;
+                const float most = std::max(0.34f, std::sqrt(grip / std::max(0.02f, turn))), off = std::max(0.0f, d - 0.3f); want = std::min(want, std::sqrt(most * most + 2.0f * ease * off)); a = b; b = e;
             }
         }
         want = std::min(want, std::sqrt(2.0f * kBrake * std::max(0.0f, clear)));
-        const float before = c.speed, pull = (heavy ? 0.7f : 1.25f) * (1.0f - 0.55f * c.speed / std::max(0.5f, c.top));
+        const float before = c.speed, pull = (heavy ? 0.5f : 0.9f) * (1.0f - 0.55f * c.speed / std::max(0.5f, c.top));
         c.push += clampf(clampf((want - c.speed) * 6.0f, -7.0f, pull) - c.push, -30.0f * dt, 5.0f * dt);
         c.speed = std::max(0.0f, want < c.speed ? std::max(want, c.speed + std::min(c.push, 0.0f) * dt) : std::min(want, c.speed + std::max(c.push, 0.0f) * dt)); if (c.speed > std::sqrt(2.0f * kBrake * std::max(0.0f, clear)) * 1.02f) c.speed = std::sqrt(2.0f * kBrake * std::max(0.0f, clear));
         c.nose += (clampf((c.speed - before) / std::max(dt, 1e-3f), -4.0f, 2.0f) * (heavy ? 0.7f : 1.1f) - c.nose) * std::min(1.0f, dt * 5.0f);
@@ -449,7 +450,7 @@ void Traffic::update(const RoadNetwork& roads, float dt) {
         c.at.y = (roads.surfaceYAt(f.x, f.z) + roads.surfaceYAt(b.x, b.z)) * 0.5f;
         const float faced = c.heading; if ((f - b).length() > 0.02f) c.heading = std::atan2(f.x - b.x, f.z - b.z) * kRad2Deg;
         // Front wheels point along the line ahead of them; the body leans away from the turn.
-        const Vec3 g = ride(roads, c.path, c.s + axle + 0.06f), nextTo = g - f; const float fresh = std::fmod(std::atan2(nextTo.x, nextTo.z) * kRad2Deg - c.heading + 900.0f, 360.0f) - 180.0f;
+        const Vec3 g = ride(roads, c.path, c.s + axle + 0.045f), nextTo = g - f; const float fresh = std::fmod(std::atan2(nextTo.x, nextTo.z) * kRad2Deg - c.heading + 900.0f, 360.0f) - 180.0f;
         if (nextTo.length() > 0.01f) c.steer += (clampf(fresh, -38.0f, 38.0f) - c.steer) * std::min(1.0f, dt * 12.0f);
         const float spun = std::fmod(c.heading - faced + 900.0f, 360.0f) - 180.0f, rate = dt > 1e-4f && std::fabs(spun) < 40.0f ? spun * kDeg2Rad / dt : 0.0f;
         c.lean += (clampf(rate * c.speed * (c.kind == VehicleKind::Motorbike ? -16.0f : heavy ? 2.6f : 2.0f), -24.0f, 24.0f) - c.lean) * std::min(1.0f, dt * 5.0f);

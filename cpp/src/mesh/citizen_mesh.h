@@ -9,6 +9,7 @@
 #pragma once
 
 #include <cmath>
+#include "math/scale.h"
 #include "render/mesh.h"
 
 #include <algorithm>
@@ -36,7 +37,7 @@ inline constexpr int kRide = 100, kSit = 120, kSitCheer = 121, kBench = 122, kBe
 inline constexpr int kTalk = 130, kPhone = 131;
 // Ground an adult covers in one full stride.
 inline constexpr Vec3 kHandle{0.0f, 0.186f, -0.118f};       // of a pram
-inline constexpr float kStride = 0.222f, kRunStride = 0.47f;     // ground covered in one full stride, so that feet stay where they are put
+inline constexpr float kStride = 0.222f * scale::kStreet, kRunStride = 0.47f * scale::kStreet;     // ground covered in one full stride, so that feet stay where they are put
 // Two neighbouring poses and how far it is from one to the next.
 struct Step { int a, b; float mix; };
 inline Step step(float strides, bool run) { const float u = (strides - std::floor(strides)) * float(kWalkPoses); const int i = int(u) % kWalkPoses; return {(run ? kRun : 0) + i, (run ? kRun : 0) + (i + 1) % kWalkPoses, u - std::floor(u)}; }

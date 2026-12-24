@@ -11,9 +11,9 @@
 
 namespace cityscape {
 namespace {
-constexpr int   kCells = 10;                 // to a tile, for bumping into things
-constexpr float kStep = 0.14f, kGravity = 4.4f, kBallGravity = 1.9f;
-constexpr float kTops[] = {5.2f, 5.5f, 6.5f, 8.5f, 17.0f};       // tiles a second, by Craft
+constexpr int   kCells = 14;                 // to a tile, for bumping into things
+constexpr float kStep = 0.09f, kGravity = 2.64f, kBallGravity = 1.9f;
+constexpr float kTops[] = {3.6f, 5.5f, 6.5f, 8.5f, 17.0f};       // tiles a second, by Craft
 constexpr float kLift[] = {0, 0, 2.6f, 3.6f, 4.2f};              // speed needed to leave the ground
 
 Vec3  facing(float yaw) { const float a = yaw * kDeg2Rad; return {std::sin(a), 0, std::cos(a)}; }
@@ -83,13 +83,13 @@ const Player::Shell& Player::shell(const BuildingInstance& b) {
     const auto& v = mb.vertices(); const auto& idx = mb.indices(); const float hx = float(b.def->sizeX) * 0.5f, hz = float(b.def->sizeZ) * 0.5f;
     for (size_t i = 0; i + 2 < idx.size(); i += 3) {
         const Vec3 p = v[idx[i]].position, q = v[idx[i + 1]].position, r = v[idx[i + 2]].position;
-        const float size = std::max({(q - p).length(), (r - q).length(), (p - r).length()}); const int k = std::clamp(int(std::ceil(size / 0.07f)), 1, 220);
+        const float size = std::max({(q - p).length(), (r - q).length(), (p - r).length()}); const int k = std::clamp(int(std::ceil(size / 0.05f)), 1, 260);
         for (int a = 0; a <= k; ++a) for (int c = 0; a + c <= k; ++c) {
             const float u = float(a) / float(k), w = float(c) / float(k); const Vec3 at = p * (1 - u - w) + q * u + r * w;
             const int x = int((at.x + hx) * kCells), z = int((at.z + hz) * kCells); if (x < 0 || z < 0 || x >= s.w || z >= s.d) continue;
             const size_t cell = size_t(z * s.w + x); s.high[cell] = std::max(s.high[cell], at.y);
-            if (at.y < kStep) s.low[cell] = std::max(s.low[cell], at.y); else if (at.y < 0.32f) s.wall[cell] = 1;
-            if (at.y > 0.28f && at.y < 0.62f) s.tall[cell] = 1;
+            if (at.y < kStep) s.low[cell] = std::max(s.low[cell], at.y); else if (at.y < 0.19f) s.wall[cell] = 1;
+            if (at.y > 0.17f && at.y < 0.37f) s.tall[cell] = 1;
         }
     }
     shellOf_[b.id] = which; return shells_[b.id] = std::move(s);
@@ -117,7 +117,7 @@ bool Player::blocked(const World& w, const Vec3& p, float feet, float radius) {
         const BuildingInstance* b = w.buildings.at({int(std::floor(q.x)), int(std::floor(q.z))}); if (!b || !b->def) continue;
         const Shell& s = shell(*b); const Vec3 l = toLocal(*b, q); const int x = int((l.x + float(b->def->sizeX) * 0.5f) * kCells), z = int((l.z + float(b->def->sizeZ) * 0.5f) * kCells);
         if (x < 0 || z < 0 || x >= s.w || z >= s.d) continue; const size_t cell = size_t(z * s.w + x); const float base = b->worldCentre.y;
-        if (feet > base + 0.32f ? base + s.high[cell] > feet + kStep : s.wall[cell] != 0) return true;
+        if (feet > base + 0.19f ? base + s.high[cell] > feet + kStep : s.wall[cell] != 0) return true;
     }
     return false;
 }
@@ -210,34 +210,34 @@ void Player::walk(World& w, const Controls& c, float dt) {
     heading_ -= c.turn; pitch_ = clampf(pitch_ + c.look, -60, 50);
     const Vec3 f = facing(heading_), r = rightOf(f); Vec3 go = f * c.ahead + r * c.side; const float n = go.length(); if (n > 1) go = go / n;
     float level = 0; const bool water = wet(w, at_, level); swimming_ = water && at_.y < level + 0.05f && level - w.grid.sampleHeight(at_.x, at_.z) > 0.12f;
-    const bool run = c.run && me.energy > 3 && n > 0.1f; const float want = n > 0.05f ? (swimming_ ? 0.55f : run ? 2.3f : 0.95f) : 0.0f;
+    const bool run = c.run && me.energy > 3 && n > 0.1f; const float want = n > 0.05f ? (swimming_ ? 0.35f : run ? 1.35f : 0.42f) : 0.0f;
     pace_ = glide(pace_, want, 9, dt); me.energy = clampf(me.energy + (run ? -3.2f : n < 0.05f ? 1.6f : 0.4f) * dt, 0, 100);
     if (n > 0.05f) { const float to = std::atan2(go.x, go.z) * kRad2Deg; face_ += wrap(to - face_) * std::min(1.0f, dt * 11); }
     const Vec3 step = (n > 0.05f ? go : facing(face_)) * (pace_ * dt); const Vec3 was = at_;
     // Slide along whatever is in the way.
-    const auto may = [&](const Vec3& p) { return p.x > 1 && p.z > 1 && p.x < float(w.grid.width()) - 1 && p.z < float(w.grid.depth()) - 1 && !blocked(w, p, at_.y, 0.045f) && (swimming_ || !standing_ || ground(w, p, at_.y) < at_.y + 0.22f); };
+    const auto may = [&](const Vec3& p) { return p.x > 1 && p.z > 1 && p.x < float(w.grid.width()) - 1 && p.z < float(w.grid.depth()) - 1 && !blocked(w, p, at_.y, 0.028f) && (swimming_ || !standing_ || ground(w, p, at_.y) < at_.y + 0.14f); };
     if (blocked(w, at_, at_.y, 0.0f)) at_ += step;                   // somehow inside: let them out
     else if (may(at_ + step)) at_ += step; else if (may(at_ + Vec3{step.x, 0, 0})) at_.x += step.x; else if (may(at_ + Vec3{0, 0, step.z})) at_.z += step.z; else pace_ *= 0.4f;
-    if (const Vec3 room = w.agents.makeRoom(at_, 0.06f); may(room)) at_ = room;             // round people, not through them
-    stride_ += flat(at_ - was) / (pace_ > 0.75f ? citizenmesh::kRunStride * (0.8f + pace_ * 0.2f) : citizenmesh::kStride * (0.8f + pace_ * 0.5f));
+    if (const Vec3 room = w.agents.makeRoom(at_, 0.036f); may(room)) at_ = room;             // round people, not through them
+    stride_ += flat(at_ - was) / (pace_ > 0.6f ? citizenmesh::kRunStride * (0.8f + pace_ * 0.33f) : citizenmesh::kStride * (0.8f + pace_ * 0.8f));
     static_cast<void>(c.up);
-    if (swimming_) { at_.y = glide(at_.y, level - 0.17f, 6, dt); vy_ = 0; standing_ = true; me.energy = std::max(0.0f, me.energy - (n > 0.1f ? 0.6f : 0) * dt); }
+    if (swimming_) { at_.y = glide(at_.y, level - 0.10f, 6, dt); vy_ = 0; standing_ = true; me.energy = std::max(0.0f, me.energy - (n > 0.1f ? 0.6f : 0) * dt); }
     else {
         const float floor = ground(w, at_, at_.y);
-        if (standing_ && c.jump) { vy_ = 1.35f; standing_ = false; }
-        if (standing_ && at_.y - floor < 0.16f) { at_.y = glide(at_.y, floor, 18, dt); vy_ = 0; }
-        else { standing_ = false; vy_ -= kGravity * dt; at_.y += vy_ * dt; if (at_.y <= floor) { at_.y = floor; if (vy_ < -3.4f) { me.health -= (-vy_ - 3.4f) * 32; say("That hurt."); cues_.push_back(Cue::Miss); } else if (vy_ < -0.8f) cues_.push_back(Cue::Step); vy_ = 0; standing_ = true; }
-            if (water && at_.y < level) { cues_.push_back(Cue::Splash); at_.y = level - 0.17f; standing_ = true; vy_ = 0; } }
+        if (standing_ && c.jump) { vy_ = 0.81f; standing_ = false; }
+        if (standing_ && at_.y - floor < 0.10f) { at_.y = glide(at_.y, floor, 18, dt); vy_ = 0; }
+        else { standing_ = false; vy_ -= kGravity * dt; at_.y += vy_ * dt; if (at_.y <= floor) { at_.y = floor; if (vy_ < -2.0f) { me.health -= (-vy_ - 2.0f) * 53; say("That hurt."); cues_.push_back(Cue::Miss); } else if (vy_ < -0.48f) cues_.push_back(Cue::Step); vy_ = 0; standing_ = true; }
+            if (water && at_.y < level) { cues_.push_back(Cue::Splash); at_.y = level - 0.10f; standing_ = true; vy_ = 0; } }
         const int beat = int(stride_ * 2); static int last = 0; if (beat != last && pace_ > 0.3f && standing_) cues_.push_back(Cue::Step); last = beat;
     }
     // Traffic brakes for nobody who steps straight out.
-    for (const auto& v : cars_) { const Vec3 d = at_ - v.at; const Vec3 vf = facing(v.heading); const float along = dot(d, vf), across = dot(d, rightOf(vf)); if (v.speed > 0.4f && std::fabs(d.y) < 0.4f && std::fabs(across) < 0.17f && std::fabs(along) < vehiclemesh::length(v.kind) * 0.5f + 0.06f) { const Vec3 out = at_ + rightOf(vf) * (across >= 0 ? 0.22f : -0.22f); if (!blocked(w, out, at_.y, 0.04f)) at_ = out; me.health -= 6; say("Look out for traffic!"); cues_.push_back(Cue::Horn); break; } }
+    for (const auto& v : cars_) { const Vec3 d = at_ - v.at; const Vec3 vf = facing(v.heading); const float along = dot(d, vf), across = dot(d, rightOf(vf)); if (v.speed > 0.4f && std::fabs(d.y) < 0.4f && std::fabs(across) < 0.10f && std::fabs(along) < vehiclemesh::length(v.kind) * 0.5f + 0.06f) { const Vec3 out = at_ + rightOf(vf) * (across >= 0 ? 0.13f : -0.13f); if (!blocked(w, out, at_.y, 0.04f)) at_ = out; me.health -= 6; say("Look out for traffic!"); cues_.push_back(Cue::Horn); break; } }
     // Bad weather for a stroll.
     if (const Disasters& d = w.city.disasters; d.raging() && (d.kind == Calamity::Tornado || d.kind == Calamity::Wildfire) && flat(d.at - at_) < 4.0f) { me.health -= 14 * dt; say("Get away from here!"); }
 
     // What is within reach.
-    const Ride* near = nullptr; float best = 0.75f; for (const Ride& p : parked_) if (const float d = flat(p.at - at_) - (p.craft == Craft::Airliner ? 0.9f : p.craft == Craft::Jet ? 0.5f : 0.2f); d < best && std::fabs(p.at.y - at_.y) < 1.0f) { best = d; near = &p; }
-    uint32_t car = 0; const char* carName = "car"; if (!near) for (const auto& v : cars_) if (const float d = flat(v.at - at_); d < 0.62f && d < best && v.line < 0 && v.kind != VehicleKind::TractorUnit) { best = d; car = v.id; carName = v.kind == VehicleKind::Bus || v.kind == VehicleKind::SchoolBus ? "bus" : v.kind == VehicleKind::Motorbike ? "motorbike" : v.kind == VehicleKind::Tractor ? "tractor" : v.kind == VehicleKind::Car || v.kind == VehicleKind::Hatchback || v.kind == VehicleKind::Estate || v.kind == VehicleKind::Suv || v.kind == VehicleKind::Sports || v.kind == VehicleKind::Taxi || v.kind == VehicleKind::PoliceCar ? "car" : "vehicle"; }
+    const Ride* near = nullptr; float best = 0.5f; for (const Ride& p : parked_) if (const float d = flat(p.at - at_) - (p.craft == Craft::Airliner ? 0.9f : p.craft == Craft::Jet ? 0.5f : 0.1f); d < best && std::fabs(p.at.y - at_.y) < 1.0f) { best = d; near = &p; }
+    uint32_t car = 0; const char* carName = "car"; if (!near) for (const auto& v : cars_) if (const float d = flat(v.at - at_); d < 0.42f && d < best && v.line < 0 && v.kind != VehicleKind::TractorUnit) { best = d; car = v.id; carName = v.kind == VehicleKind::Bus || v.kind == VehicleKind::SchoolBus ? "bus" : v.kind == VehicleKind::Motorbike ? "motorbike" : v.kind == VehicleKind::Tractor ? "tractor" : v.kind == VehicleKind::Car || v.kind == VehicleKind::Hatchback || v.kind == VehicleKind::Estate || v.kind == VehicleKind::Suv || v.kind == VehicleKind::Sports || v.kind == VehicleKind::Taxi || v.kind == VehicleKind::PoliceCar ? "car" : "vehicle"; }
     const BuildingInstance* b = beside(w);
     if (near) { view_.prompt = "E  get in"; if (c.use) { ride_ = *near; parked_.erase(parked_.begin() + (near - parked_.data())); mode_ = ride_.craft == Craft::Car ? Mode::Drive : Mode::Fly; heading_ = ride_.yaw; pitch_ = -8; cues_.push_back(Cue::Door); return; } }
     else if (car) { view_.prompt = std::string("E  borrow this ") + carName; if (c.use) { VehicleKind k; int variant = 0; Vec3 at{}; float yaw = 0; for (const auto& v : cars_) if (v.id == car) { at = v.at; yaw = v.heading; } if (w.agents.takeVehicle(car, k, variant)) { ride_ = {}; ride_.kind = k; ride_.variant = variant; ride_.at = at; ride_.yaw = heading_ = yaw; mode_ = Mode::Drive; pitch_ = -8; cues_.push_back(Cue::Door); say("W and S to drive, A and D to steer, E to get out.", 5); } return; } }
@@ -262,35 +262,35 @@ void Player::drive(World w, VehicleKind kind, int variant) {
 
 void Player::motor(World& w, const Controls& c, float dt) {
     Ride& r = ride_; const bool onRoad = w.roads.hasRoad({int(std::floor(r.at.x)), int(std::floor(r.at.z))});
-    const bool heavy = vehiclemesh::length(r.kind) > 0.7f; const float top = (r.kind == VehicleKind::Sports || r.kind == VehicleKind::Motorbike ? 7.0f : heavy ? 4.2f : kTops[0]) * (onRoad ? 1.0f : 0.5f);
-    const float want = c.ahead > 0 ? top * c.ahead : c.ahead < 0 ? (r.speed > 0.3f ? 0.0f : -1.6f) : 0.0f;
+    const bool heavy = vehiclemesh::length(r.kind) > 0.7f * scale::kStreet; const float top = (r.kind == VehicleKind::Sports || r.kind == VehicleKind::Motorbike ? 4.8f : heavy ? 2.9f : kTops[0]) * (onRoad ? 1.0f : 0.5f);
+    const float want = c.ahead > 0 ? top * c.ahead : c.ahead < 0 ? (r.speed > 0.2f ? 0.0f : -1.0f) : 0.0f;
     r.speed = glide(r.speed, want, c.ahead < 0 && r.speed > 0 ? 4.5f : c.ahead == 0 ? 1.1f : 1.0f, dt); if (c.up || c.held) r.speed = glide(r.speed, 0, 5, dt);
     // The front wheels swing round and the car follows them, less sharply the faster it goes.
-    const float base = vehiclemesh::length(r.kind) * 0.62f, most = std::min(36.0f, std::atan(5.0f * base / std::max(0.3f, r.speed * r.speed)) * kRad2Deg); r.steer = glide(r.steer, c.side * most, std::fabs(c.side) > 0.05f ? 4.5f : 7.0f, dt);
+    const float base = vehiclemesh::length(r.kind) * 0.62f, most = std::min(36.0f, std::atan(3.4f * base / std::max(0.2f, r.speed * r.speed)) * kRad2Deg); r.steer = glide(r.steer, c.side * most, std::fabs(c.side) > 0.05f ? 4.5f : 7.0f, dt);
     const float swing = r.speed * std::tan(r.steer * kDeg2Rad) / base; r.yaw -= swing * kRad2Deg * dt;
     r.roll = glide(r.roll, -swing * r.speed * (r.kind == VehicleKind::Motorbike ? -7.0f : heavy ? 1.5f : 1.1f), 5, dt); r.nose = glide(r.nose, clampf((want - r.speed) * 0.7f, -3.5f, 2.2f) * clampf(std::fabs(r.speed) + std::fabs(want), 0, 1), 4, dt);
     r.rolled += r.speed * dt;
     const Vec3 f = facing(r.yaw); const float half = vehiclemesh::length(r.kind) * 0.5f; Vec3 next = r.at + f * (r.speed * dt); const float ahead = r.speed >= 0 ? half : -half; const Vec3 nose = next + f * ahead;
     float level = 0; bool stop = false;
     if (nose.x < 1 || nose.z < 1 || nose.x > float(w.grid.width()) - 1 || nose.z > float(w.grid.depth()) - 1 || (wet(w, nose, level) && level > w.grid.sampleHeight(nose.x, nose.z) + 0.02f)) stop = true;
-    if (blocked(w, nose, r.at.y, 0.1f) || std::fabs(ground(w, nose, r.at.y + 0.1f) - r.at.y) > 0.55f + std::fabs(r.speed) * 0.02f) stop = true;
-    for (const auto& v : cars_) if (const Vec3 d = v.at - nose; std::fabs(d.y) < 0.5f && flat(d) < 0.2f + vehiclemesh::length(v.kind) * 0.35f && dot(d, f) * ahead > 0) stop = true;
+    if (blocked(w, nose, r.at.y, 0.06f) || std::fabs(ground(w, nose, r.at.y + 0.1f) - r.at.y) > 0.55f + std::fabs(r.speed) * 0.02f) stop = true;
+    for (const auto& v : cars_) if (const Vec3 d = v.at - nose; std::fabs(d.y) < 0.5f && flat(d) < 0.11f + vehiclemesh::length(v.kind) * 0.35f && dot(d, f) * ahead > 0) stop = true;
     // The island in a roundabout is solid. Clip it and the car is turned aside;
     // meet it square on and it stops.
     if (const Coord here{int(std::floor(nose.x)), int(std::floor(nose.z))}; !stop && w.roads.isRoundabout(here)) {
-        const Vec3 mid{float(here.x) + 0.5f, nose.y, float(here.z) + 0.5f}, d = nose - mid; const float room = RoadNetwork::kRoundaboutRadius + 0.10f, off = dot(d, rightOf(f));
+        const Vec3 mid{float(here.x) + 0.5f, nose.y, float(here.z) + 0.5f}, d = nose - mid; const float room = RoadNetwork::kRoundaboutRadius + 0.07f, off = dot(d, rightOf(f));
         if (flat(d) < room) { if (std::fabs(off) < 0.05f) stop = dot(d, f) * ahead < 0; else { next += rightOf(f) * ((off > 0 ? 1.0f : -1.0f) * std::min(room - flat(d), 2.2f * dt)); r.speed = glide(r.speed, 0, 3, dt); } }
     }
     // The car will not run anybody down, however you drive.
-    for (int i = 0; i < w.agents.personCount(); ++i) { const Vec3 d0 = Vec3{0, 0, 0}; (void)d0; const AgentManager::Person p = w.agents.person(i); if (!p.valid) continue; const Vec3 d = p.at - r.at; const float along = dot(d, f) * (r.speed >= 0 ? 1.0f : -1.0f); if (along > 0 && along < half + 0.14f + std::fabs(r.speed) * 0.16f && std::fabs(dot(d, rightOf(f))) < 0.15f) { r.speed = glide(r.speed, 0, 16, dt); if (along < half + 0.12f) stop = true; } }
+    for (int i = 0; i < w.agents.personCount(); ++i) { const Vec3 d0 = Vec3{0, 0, 0}; (void)d0; const AgentManager::Person p = w.agents.person(i); if (!p.valid) continue; const Vec3 d = p.at - r.at; const float along = dot(d, f) * (r.speed >= 0 ? 1.0f : -1.0f); if (along > 0 && along < half + 0.09f + std::fabs(r.speed) * 0.16f && std::fabs(dot(d, rightOf(f))) < 0.10f) { r.speed = glide(r.speed, 0, 16, dt); if (along < half + 0.07f) stop = true; } }
     if (stop) { if (std::fabs(r.speed) > 1.2f) cues_.push_back(Cue::Miss); r.speed *= -0.15f; } else r.at = next;
     const float fy = ground(w, r.at + f * (half * 0.7f), r.at.y + 0.1f), by = ground(w, r.at - f * (half * 0.7f), r.at.y + 0.1f); r.at.y = glide(r.at.y, (fy + by) * 0.5f, 16, dt); r.pitch = glide(r.pitch, std::atan2(fy - by, half * 1.4f) * kRad2Deg, 9, dt);
-    at_ = r.at; rev_ = 0.25f + 0.75f * std::fabs(r.speed) / 6.0f;
+    at_ = r.at; rev_ = 0.25f + 0.75f * std::fabs(r.speed) / 4.1f;
     // The camera swings in behind once you stop looking about.
     heading_ -= c.turn; pitch_ = clampf(pitch_ + c.look, -40, 20); if (sinceTurn_ > 0.8f) { heading_ += wrap(r.yaw - heading_) * std::min(1.0f, dt * 3.2f); pitch_ = glide(pitch_, -9, 2, dt); }
-    view_.vehicle = true; view_.speed = std::fabs(r.speed) * 9.0f; view_.prompt = std::fabs(r.speed) < 0.6f ? "E  get out" : "";
+    view_.vehicle = true; view_.speed = std::fabs(r.speed) * 14.0f; view_.prompt = std::fabs(r.speed) < 0.6f ? "E  get out" : "";
     if (c.jump) cues_.push_back(Cue::Horn);
-    if (c.use && std::fabs(r.speed) < 0.9f) { r.speed = 0; for (float e : {1.0f, -1.0f}) { const Vec3 out = r.at + rightOf(f) * (0.27f * e); if (!blocked(w, out, r.at.y, 0.04f) || e < 0) { at_ = out; break; } } at_.y = ground(w, at_, r.at.y + 0.05f); parked_.push_back(r); if (parked_.size() > 8) parked_.erase(parked_.begin()); mode_ = Mode::Walk; face_ = heading_; vy_ = 0; standing_ = true; cues_.push_back(Cue::Door); }
+    if (c.use && std::fabs(r.speed) < 0.9f) { r.speed = 0; for (float e : {1.0f, -1.0f}) { const Vec3 out = r.at + rightOf(f) * (0.17f * e); if (!blocked(w, out, r.at.y, 0.04f) || e < 0) { at_ = out; break; } } at_.y = ground(w, at_, r.at.y + 0.05f); parked_.push_back(r); if (parked_.size() > 8) parked_.erase(parked_.begin()); mode_ = Mode::Walk; face_ = heading_; vy_ = 0; standing_ = true; cues_.push_back(Cue::Door); }
 }
 
 // --- in the air ---------------------------------------------------------------
@@ -595,8 +595,8 @@ void Player::place(const World& w, float dt) {
         const Mat4 t = Mat4::translation(at_ + Vec3{0, swimming_ ? 0.06f : 0, 0}) * Mat4::rotationY(face_ * kDeg2Rad) * Mat4::rotationX(swimming_ ? 1.15f : 0.0f);
         if (mode_ == Mode::Shift) { const int a = body(citizenmesh::kStand), k = body(citizenmesh::kWork); batch_.place(a, k, 0.5f - 0.5f * std::cos(clock_ * kTwoPi), t); }
         else if (!standing_) batch_.place(body(citizenmesh::kRun + 5), t);
-        else if (pace_ > 0.75f || pace_ < 0.02f) { const citizenmesh::Step q = citizenmesh::step(stride_, true); const int a = body(pace_ < 0.02f ? citizenmesh::kStand : q.a), k = body(pace_ < 0.02f ? citizenmesh::kStand : q.b); batch_.place(a, k, q.mix, t); }
-        else { const citizenmesh::Step q = citizenmesh::step(stride_, false); const float into = smoothstepf(0.02f, 0.14f, pace_); const int still = body(citizenmesh::kStand), a = body(q.a), k = body(q.b); batch_.place(into < 1.0f ? still : a, into < 1.0f ? (q.mix < 0.5f ? a : k) : k, into < 1.0f ? into : q.mix, t); }
+        else if (pace_ > 0.6f || pace_ < 0.012f) { const citizenmesh::Step q = citizenmesh::step(stride_, true); const int a = body(pace_ < 0.012f ? citizenmesh::kStand : q.a), k = body(pace_ < 0.012f ? citizenmesh::kStand : q.b); batch_.place(a, k, q.mix, t); }
+        else { const citizenmesh::Step q = citizenmesh::step(stride_, false); const float into = smoothstepf(0.012f, 0.084f, pace_); const int still = body(citizenmesh::kStand), a = body(q.a), k = body(q.b); batch_.place(into < 1.0f ? still : a, into < 1.0f ? (q.mix < 0.5f ? a : k) : k, into < 1.0f ? into : q.mix, t); }
     }
     if (mode_ != Mode::Sport) { batch_.upload(); return; }
     const BuildingInstance* b = venue(w); if (!b) { batch_.upload(); return; }
@@ -631,21 +631,21 @@ void Player::effects(Particles& p, float night) const {
 void Player::look(Camera& camera, const World& w) {
     if (!on()) return;
     const float a = heading_ * kDeg2Rad, p = pitch_ * kDeg2Rad; const Vec3 ahead{std::sin(a) * std::cos(p), std::sin(p), std::cos(a) * std::cos(p)}, level = facing(heading_); Vec3 eye, way = ahead, up{0, 1, 0};
-    if (mode_ == Mode::Watch) eye = seat_ + Vec3{0, 0.2f, 0} + level * 0.03f;
+    if (mode_ == Mode::Watch) eye = seat_ + Vec3{0, 0.15f, 0} + level * 0.02f;
     else if (mode_ == Mode::Fly) {
         const float size = ride_.craft == Craft::Airliner ? 1.35f : ride_.craft == Craft::Jet ? 1.0f : 0.85f;
         if (first_) { const float q = ride_.pitch * kDeg2Rad; way = facing(ride_.yaw) * std::cos(q) + Vec3{0, std::sin(q), 0}; const Vec3 r = rightOf(facing(ride_.yaw)); up = Vec3{0, std::cos(ride_.roll * kDeg2Rad), 0} + r * std::sin(ride_.roll * kDeg2Rad); eye = ride_.at + Vec3{0, 0.32f * size, 0} + way * 0.2f; }
         else { eye = ride_.at + Vec3{0, 0.35f + 0.42f * size, 0} - ahead * (2.1f * size); if (ride_.airborne && ride_.craft != Craft::Helicopter) { const float q = ride_.roll * 0.25f * kDeg2Rad; up = Vec3{0, std::cos(q), 0} + rightOf(level) * std::sin(q); } }
-    } else if (mode_ == Mode::Drive) { const bool tall = vehiclemesh::length(ride_.kind) > 0.7f; eye = first_ ? ride_.at + Vec3{0, tall ? 0.42f : 0.24f, 0} + facing(ride_.yaw) * 0.08f : ride_.at + Vec3{0, tall ? 0.62f : 0.38f, 0} - ahead * (tall ? 1.75f : 1.15f); }
+    } else if (mode_ == Mode::Drive) { const bool tall = vehiclemesh::length(ride_.kind) > 0.7f * scale::kStreet; eye = first_ ? ride_.at + Vec3{0, tall ? 0.25f : 0.145f, 0} + facing(ride_.yaw) * 0.05f : ride_.at + Vec3{0, tall ? 0.38f : 0.24f, 0} - ahead * (tall ? 1.1f : 0.74f); }
     else if (mode_ == Mode::Sport) { const bool golf = game_ == Game::Golf; const BuildingInstance* b = venue(w); const Vec3 from = b ? toWorld(*b, spot_) : at_; const bool chase = golf && flight_ >= 0; const Vec3 on = chase && b ? toWorld(*b, ball_) : from; const bool bat = game_ == Game::Batting, court = game_ == Game::Rally; eye = on + Vec3{0, golf ? 0.42f : bat ? 0.24f : 0.36f, 0} - level * (golf ? 0.85f : bat ? 0.17f : court ? 0.40f : 0.72f) + rightOf(level) * (bat ? 0.09f : 0.10f); way = facing(heading_) * std::cos(p) + Vec3{0, std::sin(p), 0}; }
-    else if (first_) eye = at_ + Vec3{0, 0.31f, 0} + level * 0.03f;
+    else if (first_) eye = at_ + Vec3{0, 0.186f, 0} + level * 0.018f;
     else {
         // Step in close when there is a wall behind.
-        const Vec3 head = at_ + Vec3{0, 0.36f, 0}; float back = 0.95f;
-        for (float s = 0.12f; s <= 0.95f; s += 0.08f) { const Vec3 q = head - ahead * s; const BuildingInstance* b = w.buildings.at({int(std::floor(q.x)), int(std::floor(q.z))}); if (!b || !b->def) continue; const Shell& sh = shell(*b); const Vec3 l = toLocal(*b, q); const int x = int((l.x + float(b->def->sizeX) * 0.5f) * kCells), z = int((l.z + float(b->def->sizeZ) * 0.5f) * kCells); if (x >= 0 && z >= 0 && x < sh.w && z < sh.d && sh.high[size_t(z * sh.w + x)] > l.y && (l.y > 0.62f || sh.tall[size_t(z * sh.w + x)])) { back = std::max(0.1f, s - 0.1f); break; } }
-        eye = head - ahead * back + rightOf(level) * (0.09f * std::min(1.0f, back)) + Vec3{0, 0.05f, 0};
+        const Vec3 head = at_ + Vec3{0, 0.215f, 0}; float back = 0.60f;
+        for (float s = 0.08f; s <= 0.60f; s += 0.05f) { const Vec3 q = head - ahead * s; const BuildingInstance* b = w.buildings.at({int(std::floor(q.x)), int(std::floor(q.z))}); if (!b || !b->def) continue; const Shell& sh = shell(*b); const Vec3 l = toLocal(*b, q); const int x = int((l.x + float(b->def->sizeX) * 0.5f) * kCells), z = int((l.z + float(b->def->sizeZ) * 0.5f) * kCells); if (x >= 0 && z >= 0 && x < sh.w && z < sh.d && sh.high[size_t(z * sh.w + x)] > l.y && (l.y > 0.62f || sh.tall[size_t(z * sh.w + x)])) { back = std::max(0.1f, s - 0.1f); break; } }
+        eye = head - ahead * back + rightOf(level) * (0.055f * std::min(1.0f, back)) + Vec3{0, 0.03f, 0};
     }
-    if (mode_ != Mode::Watch) { float lowest = eye.y; const Coord c{int(std::floor(eye.x)), int(std::floor(eye.z))}; if (w.grid.inBounds(c)) { lowest = w.grid.sampleHeight(eye.x, eye.z) + 0.07f; float level_ = 0; if (wet(w, eye, level_)) lowest = std::max(lowest, level_ + 0.06f); } else lowest = 0.1f; eye.y = std::max(eye.y, lowest); }
+    if (mode_ != Mode::Watch) { float lowest = eye.y; const Coord c{int(std::floor(eye.x)), int(std::floor(eye.z))}; if (w.grid.inBounds(c)) { lowest = w.grid.sampleHeight(eye.x, eye.z) + 0.045f; float level_ = 0; if (wet(w, eye, level_)) lowest = std::max(lowest, level_ + 0.06f); } else lowest = 0.1f; eye.y = std::max(eye.y, lowest); }
     camera.setFocus(at_); camera.setDistance(16.0f); camera.ride(eye, way, up);
 }
 

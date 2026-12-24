@@ -29,6 +29,7 @@ class RoadNetwork {
 public:
     static constexpr int   kChunkSize  = 24;
     static constexpr float kSurfaceLift = 0.045f;
+    static constexpr float kKerb = 0.036f;             // how far the pavement stands up
 
     void initialise(const WorldGrid& grid);
     // Streets with a painted cycle lane, one byte a tile. Rebuilds what changed.

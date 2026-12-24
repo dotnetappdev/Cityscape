@@ -1,17 +1,17 @@
 a1 5 20.4 --age 0 --settle 6 --film-shot 0 101 121 9 9 200 0.3 --film-shot 5 101 121 15 14 218 0.8
 a2 2.5 17.6 --age 0 --film-shot 0 101 131 11 14 250 0.3 --film-shot 2.5 101 131 8.5 13 266 0.3
 a3 2.5 9.5 --age 1 --film-shot 0 89.5 137.5 15 15 250 0.8 --film-shot 2.5 89.5 137.5 11.5 18 268 0.8
-a4 2.5 11 --age 1 --settle 10 --film-shot 0 101.5 132.5 3.6 13 20 0.1 --film-shot 2.5 101.5 132.5 2.7 11 36 0.1
+a4 2.5 11 --age 1 --settle 10 --film-shot 0 101.5 132.5 2.6 13 20 0 --film-shot 2.5 101.5 132.5 2.0 11 36 0
 a5 2.5 8 --age 2 --settle 4 --film-shot 0 123 136 13 17 60 0.8 --film-shot 2.5 123 136 11 16 76 0.8
 a6 2.5 11 --age 2 --settle 14 --film-shot 0 89 119.5 9 20 150 0 --film-shot 2.5 89 119.5 7 18 168 0
 b1 5 10 --age 3 --settle 12 --film-shot 0 104 128 20 15 10 0 --film-shot 5 108 124 44 24 62 0
 b2 2.5 14 --age 3 --settle 10 --film-shot 0 119 75 13 17 300 0 --film-shot 2.5 119 71 10.5 14 286 0
-c1 2.5 11 --age 3 --look-at baby 0.28 12
-c2 2.5 15.5 --age 3 --look-at pupil 0.36 20
-c3 2.5 12 --age 3 --settle 7 --film-shot 0 104.6 110.4 2.9 17 26 0 --film-shot 2.5 104.6 110.7 2.5 15 36 0
+c1 2.5 11 --age 3 --look-at baby 0.18 12
+c2 2.5 15.5 --age 3 --look-at pupil 0.24 20
+c3 2.5 12 --age 3 --settle 7 --film-shot 0 104.6 110.5 2.3 17 26 0 --film-shot 2.5 104.6 110.6 1.9 15 36 0
 c4 2.5 15 --age 3 --settle 8 --film-shot 0 113.5 99.5 3.4 24 28 0 --film-shot 2.5 113.5 99.5 2.6 20 44 0
 c5 2.5 19.6 --age 3 --settle 3 --ride-clock 30 --film-shot 0 141 101 10 15 112 0.6 --film-shot 2.5 141 101 8 13 130 1.0
-d1 2.5 17 --age 3 --play car --play-keys 0 w --play-keys 1.8 w,d --play-keys 1.88 w
+d1 2.5 17 --age 3 --play car --play-keys 0 w
 d2 2.5 15 --age 3 --play heli --play-keys 0 space --play-keys 0.8 space,w
 d3 2.5 14 --age 3 --play jet --play-keys 0 w --play-keys 4.3 w,space
 e1 2.5 14 --age 3 --disaster tornado --disaster-time 9 --film-shot 0 101 109 11 20 110 1.6 --film-shot 2.5 101 110 8.5 16 124 2.0

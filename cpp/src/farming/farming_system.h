@@ -43,7 +43,7 @@ public:
     // True where a crop is growing on this tile.
     bool isSown(Coord c) const;
 
-    static constexpr int kChunkSize = 24;
+    static constexpr int kChunkSize = 10;
 
     void initialise(const WorldGrid& grid, int32_t seed);
 
@@ -69,7 +69,8 @@ public:
     int   cultivatedTiles() const;
     float projectedDailyFood(const WorldGrid& grid) const;
 
-    void refresh(const WorldGrid& grid);
+    // Redraws what has grown, up to `most` blocks of it. True if there is more to do.
+    bool refresh(const WorldGrid& grid, int most = -1);
     void draw() const;
 
     static float seasonGrowthFactor(Season season);

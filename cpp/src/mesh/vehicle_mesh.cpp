@@ -1,3 +1,4 @@
+#include "math/scale.h"
 #include "mesh/vehicle_mesh.h"
 
 #include <algorithm>
@@ -540,7 +541,7 @@ void harvester(MeshBuilder& mb, Rng& rng) {
 } // namespace
 
 // How much smaller traffic is drawn than it is modelled.
-constexpr float kVehicleScale = 0.68f;
+constexpr float kVehicleScale = 0.68f * scale::kStreet;
 
 namespace {
 void wheelAt(MeshBuilder& mb, float x, float z, float r, const Color& rim) {
@@ -589,7 +590,7 @@ void build(MeshBuilder& mb, VehicleKind kind, int32_t seed, int detail) {
     // full size and then stood down to the scale traffic actually looks right
     // at against buildings and a kerb.
     mb.pushMatrix();
-    mb.scale(kVehicleScale);
+    mb.scale(0.68f * scale::inPlot());
     // Car bodywork is clear-coated: smoother than a wall, and it catches a
     // highlight, which is most of what makes traffic read as traffic.
     mb.pushSurface(surfaces::Paint);

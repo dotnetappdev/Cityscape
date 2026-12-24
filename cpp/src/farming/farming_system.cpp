@@ -247,12 +247,14 @@ float FarmingSystem::projectedDailyFood(const WorldGrid& grid) const {
     return total;
 }
 
-void FarmingSystem::refresh(const WorldGrid& grid) {
+bool FarmingSystem::refresh(const WorldGrid& grid, int most) {
     for (size_t i = 0; i < chunkDirty_.size(); ++i)
         if (chunkDirty_[i]) {
+            if (most-- == 0) return true;
             rebuildChunk(grid, int(i));
             chunkDirty_[i] = 0;
         }
+    return false;
 }
 
 void FarmingSystem::rebuildChunk(const WorldGrid& grid, int chunkIndex) {
@@ -286,7 +288,7 @@ void FarmingSystem::rebuildChunk(const WorldGrid& grid, int chunkIndex) {
 }
 
 void FarmingSystem::draw() const {
-    for (const Mesh& m : chunks_) m.draw();
+    for (const Mesh& m : chunks_) m.drawIfSeen();
 }
 
 } // namespace cityscape

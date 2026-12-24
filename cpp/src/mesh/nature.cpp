@@ -1,3 +1,4 @@
+#include "math/scale.h"
 #include "mesh/nature.h"
 
 #include <array>
@@ -43,6 +44,8 @@ Vec3 trunk(MeshBuilder& mb, Rng& rng, float r, float height, const Color& bark, 
     limb(mb, mid, top, r * 0.92f, r * 0.7f, bark, sides);
     return top;
 }
+
+struct Stood { MeshBuilder& mb; Stood(MeshBuilder& m, float k) : mb(m) { mb.pushMatrix(); mb.scale(k); } ~Stood() { mb.popMatrix(); } };
 
 void buildOak(MeshBuilder& mb, Rng& rng, float season01) {
     const float height = rng.range(2.7f, 4.3f), r = rng.range(0.1f, 0.16f), spread = height * 0.27f;
@@ -247,6 +250,7 @@ Color seasonalLeaf(float season01, Rng& rng) {
 }
 
 void buildTree(MeshBuilder& mb, TreeKind kind, int32_t seed, float season01) {
+    const Stood stood(mb, cityscape::scale::kTree);
     // Leaves scatter light rather than reflecting it; without this a canopy
     // reads as painted plastic under a low sun.
     mb.pushSurface(surfaces::Foliage);
@@ -266,6 +270,7 @@ void buildTree(MeshBuilder& mb, TreeKind kind, int32_t seed, float season01) {
 
 // Low scrub used to dress parks, verges and untended farmland.
 void buildBush(MeshBuilder& mb, int32_t seed) {
+    const Stood stood(mb, cityscape::scale::kTree);
     Rng rng(seed);
     const Color c = palette::jitter(palette::BushGreen, rng, 0.08f);
 
@@ -279,6 +284,7 @@ void buildBush(MeshBuilder& mb, int32_t seed) {
 
 // Boulders. Also used as the quarry's visible stone.
 void buildRock(MeshBuilder& mb, int32_t seed, float scale) {
+    const Stood stood(mb, cityscape::scale::kTree);
     Rng rng(seed);
     const Color c = palette::jitter(palette::Rock, rng, 0.1f);
 
@@ -301,6 +307,7 @@ void buildRock(MeshBuilder& mb, int32_t seed, float scale) {
 
 // A clump of wildflowers -- cheap scenery that sells the meadows.
 void buildFlowerPatch(MeshBuilder& mb, int32_t seed) {
+    const Stood stood(mb, cityscape::scale::kStreet);
     Rng rng(seed);
     const Color stem = palette::hex("5A8C3F");
     const Color petals[] = {palette::FlowerPink, palette::FlowerYellow,
