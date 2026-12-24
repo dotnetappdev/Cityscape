@@ -11,7 +11,7 @@ c2 2.5 15.5 --age 3 --look-at pupil 0.36 20
 c3 2.5 12 --age 3 --settle 7 --film-shot 0 104.6 110.4 2.9 17 26 0 --film-shot 2.5 104.6 110.7 2.5 15 36 0
 c4 2.5 15 --age 3 --settle 8 --film-shot 0 113.5 99.5 3.4 24 28 0 --film-shot 2.5 113.5 99.5 2.6 20 44 0
 c5 2.5 19.6 --age 3 --settle 3 --ride-clock 30 --film-shot 0 141 101 10 15 112 0.6 --film-shot 2.5 141 101 8 13 130 1.0
-d1 2.5 17 --age 3 --play car --play-keys 0 w --play-keys 0.95 w,d --play-keys 1.07 w --play-keys 1.25 w,a --play-keys 1.37 w
+d1 2.5 17 --age 3 --play car --play-keys 0 w --play-keys 1.8 w,d --play-keys 1.88 w
 d2 2.5 15 --age 3 --play heli --play-keys 0 space --play-keys 0.8 space,w
 d3 2.5 14 --age 3 --play jet --play-keys 0 w --play-keys 4.3 w,space
 e1 2.5 14 --age 3 --disaster tornado --disaster-time 9 --film-shot 0 101 109 11 20 110 1.6 --film-shot 2.5 101 110 8.5 16 124 2.0

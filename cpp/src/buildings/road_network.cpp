@@ -532,7 +532,7 @@ namespace {
 constexpr int   kArcSegments = 7;
 constexpr float kKerbHeight  = 0.07f;
 // Small enough that traffic swinging wide round it still clears the kerb.
-constexpr float kRoundaboutRadius = 0.17f;
+constexpr float kRoundaboutRadius = RoadNetwork::kRoundaboutRadius;
 }  // namespace
 
 Vec3 RoadNetwork::arcPoint(const Vec3& pivot, float angle, float radius, float lift) const {

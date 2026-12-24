@@ -54,6 +54,7 @@ public:
     // Traffic circulates round these instead of stopping at lights, so the
     // agents need to know as well as the mesh builder.
     bool isRoundabout(Coord c) const;
+    static constexpr float kRoundaboutRadius = 0.17f;
     // What the player has asked for at a junction, if anything.
     enum class Junction : uint8_t { Automatic = 0, Lights, Roundabout, GiveWay };
     struct Control { Junction kind = Junction::Automatic; int favour = 0, length = 0; };    // favour: 1 east-west, 2 north-south. length: 1 quick, 2 long

@@ -275,6 +275,12 @@ void Player::motor(World& w, const Controls& c, float dt) {
     if (nose.x < 1 || nose.z < 1 || nose.x > float(w.grid.width()) - 1 || nose.z > float(w.grid.depth()) - 1 || (wet(w, nose, level) && level > w.grid.sampleHeight(nose.x, nose.z) + 0.02f)) stop = true;
     if (blocked(w, nose, r.at.y, 0.1f) || std::fabs(ground(w, nose, r.at.y + 0.1f) - r.at.y) > 0.55f + std::fabs(r.speed) * 0.02f) stop = true;
     for (const auto& v : cars_) if (const Vec3 d = v.at - nose; std::fabs(d.y) < 0.5f && flat(d) < 0.2f + vehiclemesh::length(v.kind) * 0.35f && dot(d, f) * ahead > 0) stop = true;
+    // The island in a roundabout is solid. Clip it and the car is turned aside;
+    // meet it square on and it stops.
+    if (const Coord here{int(std::floor(nose.x)), int(std::floor(nose.z))}; !stop && w.roads.isRoundabout(here)) {
+        const Vec3 mid{float(here.x) + 0.5f, nose.y, float(here.z) + 0.5f}, d = nose - mid; const float room = RoadNetwork::kRoundaboutRadius + 0.10f, off = dot(d, rightOf(f));
+        if (flat(d) < room) { if (std::fabs(off) < 0.05f) stop = dot(d, f) * ahead < 0; else { next += rightOf(f) * ((off > 0 ? 1.0f : -1.0f) * std::min(room - flat(d), 2.2f * dt)); r.speed = glide(r.speed, 0, 3, dt); } }
+    }
     // The car will not run anybody down, however you drive.
     for (int i = 0; i < w.agents.personCount(); ++i) { const Vec3 d0 = Vec3{0, 0, 0}; (void)d0; const AgentManager::Person p = w.agents.person(i); if (!p.valid) continue; const Vec3 d = p.at - r.at; const float along = dot(d, f) * (r.speed >= 0 ? 1.0f : -1.0f); if (along > 0 && along < half + 0.14f + std::fabs(r.speed) * 0.16f && std::fabs(dot(d, rightOf(f))) < 0.15f) { r.speed = glide(r.speed, 0, 16, dt); if (along < half + 0.12f) stop = true; } }
     if (stop) { if (std::fabs(r.speed) > 1.2f) cues_.push_back(Cue::Miss); r.speed *= -0.15f; } else r.at = next;
