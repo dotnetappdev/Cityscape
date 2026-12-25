@@ -28,6 +28,8 @@ on your own graphics card.
 | ![The Machine Age](docs/images/machine-age.jpg)<br>The Machine Age | ![The Tech Age](docs/images/tech-age.jpg)<br>The Tech Age |
 | ![The Space Age](docs/images/space-age.jpg)<br>The Space Age | ![Ages and what the next one needs](docs/images/ages.jpg)<br>Ages and what the next one needs |
 | ![Landing on the Moon](docs/images/moon-landing.jpg)<br>Landing on the Moon | ![The Moon base](docs/images/moon-base.jpg)<br>The Moon base |
+| ![No two towers alike](docs/images/skyline.jpg)<br>No two towers alike | ![The skyline at night](docs/images/skyline-night.jpg)<br>The skyline at night |
+| ![More than one way to build things](docs/images/many-ways.jpg)<br>More than one way to build things | ![The Space Age town](docs/images/space-street.jpg)<br>The Space Age town |
 | ![Every vehicle](docs/images/vehicles.jpg)<br>Every vehicle | ![Cars left at the kerb](docs/images/parked-cars.jpg)<br>Cars left at the kerb |
 | ![Mars](docs/images/mars.jpg)<br>Mars | ![A Stone Age village](docs/images/stone-street.jpg)<br>A Stone Age village |
 | ![A stone circle](docs/images/stone-circle.jpg)<br>A stone circle | ![Cooking fires at dusk](docs/images/stone-fire.jpg)<br>Cooking fires at dusk |
@@ -299,6 +301,7 @@ Useful while developing, and for reproducing a particular view.
 | `--layers MASK` | Draw only some layers: 1 ground, 2 roads, 4 buildings, 8 scenery, 16 water |
 | `--showcase NAME` | Render one catalogue: `trees`, `buildings`, `rocks`, `flowers`, `people`, `vehicles`, `audit` |
 | `--showcase vehicle:0,7,16` | The vehicles with those numbers close up, front and back |
+| `--showcase ways:church` | Every way of building one thing, side by side |
 | `--warmup N`, `--simtest N` | Run N days before drawing, or run N days and print a report |
 | `--ui NAME` | Open `budget`, `settings`, `shop` or a toolbox key |
 | `--text-size N`, `--high-contrast`, `--colour-safe` | Accessibility settings |

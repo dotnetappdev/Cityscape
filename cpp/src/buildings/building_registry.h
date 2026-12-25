@@ -107,6 +107,8 @@ public:
     void markDirty(Coord c);
     // Re-levels plots whose street has been regraded.
     void reseat(WorldGrid& grid);
+    // A seed whose building looks least like the ones already standing round about.
+    int32_t freshSeed(const BuildingDef& def, Coord origin, int32_t seed) const;
     int32_t place(WorldGrid& grid, const BuildingDef& def, Coord origin, int rotation,
                   int32_t seed, bool levelGround = true);
 

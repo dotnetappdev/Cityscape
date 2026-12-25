@@ -3,6 +3,7 @@
 #include "world/gridmath.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace cityscape {
 
@@ -156,6 +157,17 @@ void BuildingRegistry::reseat(WorldGrid& grid) {
         b.worldCentre.y = target;
         markDirty(b.origin);
     }
+}
+
+int32_t BuildingRegistry::freshSeed(const BuildingDef& def, Coord origin, int32_t seed) const {
+    const int ways = buildingmesh::styles(def); if (ways < 2) return seed;
+    int32_t best = seed; float least = 1e9f;
+    for (int t = 0; t < ways * 3; ++t) {
+        const int32_t s = int32_t((uint32_t(seed) + uint32_t(t) * 7919u) & 0x7FFFFFFFu); const int look = buildingmesh::lookOf(def, s); float same = 0.0f;
+        for (const BuildingInstance& b : instances_) if (b.def && buildingmesh::styles(*b.def) > 1 && buildingmesh::lookOf(*b.def, b.seed) == look) { const float dx = float(b.origin.x - origin.x), dz = float(b.origin.z - origin.z); same += 1.0f / (4.0f + std::sqrt(dx * dx + dz * dz)); }
+        if (same < least - 1e-6f) { least = same; best = s; }
+    }
+    return best;
 }
 
 int32_t BuildingRegistry::place(WorldGrid& grid, const BuildingDef& def, Coord origin,

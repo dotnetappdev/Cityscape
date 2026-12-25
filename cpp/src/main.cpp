@@ -405,7 +405,7 @@ int main(int argc, char** argv) {
         showcaseCamera.setDistanceLimits(0.2f, 900.0f);
         // Frame the whole scene, including its depth, rather than assuming a
         // single row along X.
-        showcaseCamera.setFocus({sceneWidth * 0.5f, showcaseName == "portraits" ? 0.275f : showcaseName.rfind("vehicle:", 0) == 0 ? 0.08f : showcaseName == "people" || showcaseName == "doing" || showcaseName == "moving" || showcaseName == "stages" || showcaseName == "variety" ? 0.17f : 1.0f, sceneDepth * 0.5f});
+        showcaseCamera.setFocus({sceneWidth * 0.5f, showcaseName == "portraits" ? 0.275f : showcaseName.rfind("ways:", 0) == 0 && buildingdb::get(showcaseName.substr(5)) ? buildingmesh::estimateHeight(*buildingdb::get(showcaseName.substr(5))) * 0.5f : showcaseName.rfind("vehicle:", 0) == 0 ? 0.08f : showcaseName == "people" || showcaseName == "doing" || showcaseName == "moving" || showcaseName == "stages" || showcaseName == "variety" ? 0.17f : 1.0f, sceneDepth * 0.5f});
         showcaseCamera.setDistance(camDistance > 0.0f
                                    ? camDistance
                                    : std::max(sceneWidth, sceneDepth) * 0.9f + 4.0f);

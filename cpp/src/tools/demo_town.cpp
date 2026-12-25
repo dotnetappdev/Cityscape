@@ -77,7 +77,7 @@ bool tryPlace(WorldGrid& grid, BuildingRegistry& registry, const BuildingDef& de
         if (!anyFacing && def.requiresRoad && !frontsRoad(grid, def, origin, rotation)) continue;
         if (registry.validate(def, origin, rotation) != PlacementResult::Ok) continue;
         if (registry.place(grid, def, origin, rotation,
-                           int32_t(rng.nextUInt() & 0x7FFFFFFF)) >= 0) {
+                           registry.freshSeed(def, origin, int32_t(rng.nextUInt() & 0x7FFFFFFF))) >= 0) {
             ++placed;
             return true;
         }

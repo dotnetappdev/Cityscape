@@ -236,7 +236,7 @@ void PlacementController::update(const InputState& input, const Camera& camera,
     if (result == PlacementResult::Ok && input.pressed(MouseButton::Left)) {
         const int32_t seed = int32_t(uint32_t(hover_.tile.x) * 73856093u ^
                                      uint32_t(hover_.tile.z) * 19349663u);
-        if (registry.place(grid, *tool_, hover_.tile, rotation_, seed) >= 0) {
+        if (registry.place(grid, *tool_, hover_.tile, rotation_, registry.freshSeed(*tool_, hover_.tile, seed)) >= 0) {
             city.funds -= tool_->cost;
             city.xp    += tool_->xpReward;
             registry.refresh(grid);

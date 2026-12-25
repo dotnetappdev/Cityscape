@@ -320,6 +320,12 @@ bool build(const std::string& name, MeshBuilder& mb, float& widthOut, float& dep
         mb.popMatrix();
         return true;
     }
+    if (name.rfind("ways:", 0) == 0) {
+        // Every way of building one thing, side by side.
+        const BuildingDef* def = buildingdb::get(name.substr(5)); if (!def) return false; const int ways = buildingmesh::styles(*def), row = ways > 6 ? (ways + 1) / 2 : ways; const float cell = float(std::max(def->sizeX, def->sizeZ)) * 1.12f;
+        for (int w = 0; w < ways; ++w) { int32_t seed = 5500; while (buildingmesh::styleOf(*def, seed) != w) ++seed; mb.pushMatrix(); mb.translate((float(w % row) + 0.5f) * cell, 0.0f, (0.5f + float(w / row)) * cell); buildingmesh::build(mb, *def, seed); mb.popMatrix(); }
+        widthOut = float(row) * cell; depthOut = cell * float((ways + row - 1) / row); mb.addFlatQuad({widthOut * 0.5f, -0.01f, depthOut * 0.5f}, widthOut + 1.0f, depthOut + 1.0f, palette::hex("7B9E5C")); return true;
+    }
     if (name.rfind("def:", 0) == 0) {
         const std::string id = name.substr(4);
         const BuildingDef* def = buildingdb::get(id);

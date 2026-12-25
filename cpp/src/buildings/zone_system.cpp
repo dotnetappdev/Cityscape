@@ -165,7 +165,7 @@ bool ZoneSystem::tryGrowAt(WorldGrid& grid, BuildingRegistry& buildings,
             continue;
 
         const int32_t id = buildings.place(grid, *chosen, tryOrigin, rotation,
-                                           rng_.range(0, 100000));
+                                           buildings.freshSeed(*chosen, tryOrigin, rng_.range(0, 100000)));
         if (id < 0) continue;
         ++totalGrown_;
         if (onGrown) onGrown(buildings.buildings()[size_t(id)]);
