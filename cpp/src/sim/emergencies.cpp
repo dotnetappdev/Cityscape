@@ -119,6 +119,7 @@ bool Emergencies::dispatch(const RoadNetwork& roads, const BuildingRegistry& bui
         r.kind = call.kind;
         r.station = near[i].second->id;
         r.incident = call.id;
+        r.id = nextCrew_++;
         if (!pathfinder_.find(roads, near[i].second->frontDoor, call.road, false, r.path)) continue;
         r.position = {float(r.path[0].x) + 0.5f, 0.0f, float(r.path[0].z) + 0.5f};
         responders_.push_back(std::move(r));
@@ -126,6 +127,30 @@ bool Emergencies::dispatch(const RoadNetwork& roads, const BuildingRegistry& bui
         return true;
     }
     return false;
+}
+
+// Home again: on the way they are facing if a street leads round, and only
+// where it does not by turning in the road.
+void Emergencies::homeward(const RoadNetwork& roads, Responder& r) {
+    r.state = Responder::State::Returning; r.arrived = false; ++r.trip;
+    const size_t here = std::min(size_t(r.along + 0.5f), r.path.size() - 1);
+    if (here > 0) {
+        const Coord from = r.path[here], back = r.path[here - 1], home = r.path.front(); std::vector<Coord> best;
+        for (const Coord& step : gridmath::kNeighbours4) {
+            const Coord n = from + step; std::vector<Coord> round;
+            if (n == back || !roads.isDrivable(n) || !pathfinder_.find(roads, n, home, false, round) || round.size() < 2 || round[1] == from || round.size() > 90) continue;
+            if (best.empty() || round.size() < best.size()) best = std::move(round);
+        }
+        if (!best.empty()) {
+            // A few tiles of where they have been, so the line they are on does not shift.
+            const size_t keep = std::min<size_t>(here, 3); r.along -= float(here - keep);
+            r.path = std::vector<Coord>(r.path.begin() + std::ptrdiff_t(here - keep), r.path.begin() + std::ptrdiff_t(here + 1)); r.path.insert(r.path.end(), best.begin(), best.end());
+            return;
+        }
+    }
+    r.path.resize(here + 1);
+    std::reverse(r.path.begin(), r.path.end());
+    r.along = 0.0f;
 }
 
 void Emergencies::burnDown(WorldGrid& grid, BuildingRegistry& buildings, BuildingInstance& b) {
@@ -145,6 +170,7 @@ void Emergencies::burnDown(WorldGrid& grid, BuildingRegistry& buildings, Buildin
 void Emergencies::update(WorldGrid& grid, const RoadNetwork& roads, BuildingRegistry& buildings,
                          const CoverageFields& fields, CityState& city, float hours) {
     if (hours <= 0.0f) return;
+    hours_ += hours;
     strike(buildings, buildings, fields, city, hours);
 
     for (float& u : city.unanswered) u = std::max(0.0f, u - hours * 0.02f);
@@ -155,12 +181,7 @@ void Emergencies::update(WorldGrid& grid, const RoadNetwork& roads, BuildingRegi
         u = helped ? std::max(0.0f, u - 0.1f) : std::min(1.0f, u + 0.34f);
         for (Responder& r : responders_)
             if (r.incident == call.id && r.state != Responder::State::Returning) {
-                // Turn round where they are and drive home.
-                const size_t here = std::min(size_t(r.along), r.path.size() - 1);
-                r.path.resize(here + 1);
-                std::reverse(r.path.begin(), r.path.end());
-                r.along = 0.0f;
-                r.state = Responder::State::Returning;
+                homeward(roads, r);
             }
     };
 
@@ -218,24 +239,26 @@ void Emergencies::update(WorldGrid& grid, const RoadNetwork& roads, BuildingRegi
     // Drive.
     for (Responder& r : responders_) {
         const float end = float(r.path.size()) - 1.0f;
-        if (r.state != Responder::State::Working) {
+        if (r.state != Responder::State::Working && !r.driven) {
             const float pace = r.state == Responder::State::Going ? 1.0f : 0.6f;
             r.along = std::min(end, r.along + hours * kTilesPerHour * pace);
         }
         // Near the middle of the road, past whatever is pulled over.
-        const Vec3 f = Traffic::lanePoint(roads, r.path, std::min(end, r.along + 0.3f), 0.09f);
-        const Vec3 b = Traffic::lanePoint(roads, r.path, std::max(0.0f, r.along - 0.3f), 0.09f);
-        r.position = (f + b) * 0.5f;
-        r.position.y = (roads.surfaceYAt(f.x, f.z) + roads.surfaceYAt(b.x, b.z)) * 0.5f;
-        if ((f - b).length() > 0.05f) r.heading = std::atan2(f.x - b.x, f.z - b.z) * kRad2Deg;
+        if (!r.driven) {
+            const Vec3 f = Traffic::lanePoint(roads, r.path, std::min(end, r.along + 0.3f), 0.09f);
+            const Vec3 b = Traffic::lanePoint(roads, r.path, std::max(0.0f, r.along - 0.3f), 0.09f);
+            r.position = (f + b) * 0.5f;
+            r.position.y = (roads.surfaceYAt(f.x, f.z) + roads.surfaceYAt(b.x, b.z)) * 0.5f;
+            if ((f - b).length() > 0.05f) r.heading = std::atan2(f.x - b.x, f.z - b.z) * kRad2Deg;
+        }
 
-        if (r.along >= end && r.state == Responder::State::Going) {
+        if ((r.along >= end - 0.06f || r.arrived) && r.state == Responder::State::Going) {
             r.state = Responder::State::Working;
             if (Incident* call = find(r.incident)) ++call->onScene;
         }
     }
     responders_.erase(std::remove_if(responders_.begin(), responders_.end(), [](const Responder& r) {
-        return r.state == Responder::State::Returning && r.along >= float(r.path.size()) - 1.0f; }), responders_.end());
+        return r.state == Responder::State::Returning && r.along >= float(r.path.size()) - 1.06f; }), responders_.end());
     incidents_.erase(std::remove_if(incidents_.begin(), incidents_.end(), [](const Incident& i) { return i.over; }), incidents_.end());
     buildings.refresh(grid);
 }

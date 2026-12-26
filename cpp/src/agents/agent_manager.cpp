@@ -232,14 +232,34 @@ AgentManager::Person AgentManager::person(int index) const {
     return p;
 }
 
+// Hands the crews to the traffic to drive, unless time is flying: then they
+// keep to the city's clock and nobody could see the road anyway.
+void AgentManager::sendCrews(float dt) {
+    if (!emergencies_) return;
+    behind_ = std::max(0.0f, behind_ + emergencies_->takeHours() * 7.5f - dt); hurried_ = std::max(0.0f, hurried_ - dt);
+    if (behind_ > 1.5f) { behind_ = 0.0f; hurried_ = 3.0f; }
+    std::vector<Traffic::Crew> out;
+    for (Responder& r : emergencies_->crews()) {
+        r.driven = hurried_ <= 0.0f && r.path.size() >= 2; if (!r.driven) continue;
+        out.push_back({r.id, r.trip, r.kind == Trouble::Crime ? VehicleKind::PoliceCar : r.kind == Trouble::Fire ? VehicleKind::FireEngine : VehicleKind::Ambulance,
+                       r.state == Responder::State::Going ? Traffic::Duty::Going : r.state == Responder::State::Working ? Traffic::Duty::Working : Traffic::Duty::Returning, &r.path, r.along, r.heading, r.position});
+    }
+    traffic_.setCrews(out);
+}
+void AgentManager::crewsBack() {
+    if (!emergencies_) return;
+    for (Responder& r : emergencies_->crews()) { Traffic::Crew c; c.id = r.id; if (r.driven && traffic_.whereIs(c)) { r.along = c.along; r.position = c.at; r.heading = c.heading; r.arrived = c.there && r.state == Responder::State::Going; } }
+}
+
 void AgentManager::addCrews(const RoadNetwork& roads) {
     if (!emergencies_) return;
     for (const Responder& r : emergencies_->responders()) {
         const VehicleKind kind = r.kind == Trouble::Crime ? VehicleKind::PoliceCar
                                : r.kind == Trouble::Fire  ? VehicleKind::FireEngine : VehicleKind::Ambulance;
-        appendTransformed(templates_[size_t(int(kind) * Traffic::kVariants)],
-                          Mat4::translation(r.position) * Mat4::rotationY(r.heading * kDeg2Rad));
-        addBeam(roads, r.position, r.heading, vehiclemesh::length(kind));
+        if (!r.driven) {
+            appendTransformed(templates_[size_t(int(kind) * Traffic::kVariants)], Mat4::translation(r.position) * Mat4::rotationY(r.heading * kDeg2Rad));
+            addBeam(roads, r.position, r.heading, vehiclemesh::length(kind));
+        }
         if (r.state != Responder::State::Working) continue;
         const Incident* call = nullptr;
         for (const Incident& i : emergencies_->incidents()) if (i.id == r.incident) call = &i;
@@ -252,7 +272,7 @@ void AgentManager::addCrews(const RoadNetwork& roads) {
         in = in.normalised();
         const Vec3 side{in.z, 0.0f, -in.x};
         for (int k = 0; k < 2; ++k) {
-            Vec3 p = road + in * (r.kind == Trouble::Fire ? 0.36f : 0.46f) + side * (k == 0 ? -0.24f : 0.2f);
+            Vec3 p = road + in * 0.465f + side * (k == 0 ? -0.24f : 0.2f);
             p.y = roads.walkYAt(p.x, p.z);
             const float facing = std::atan2(in.x, in.z) * kRad2Deg + (k == 0 ? 14.0f : -12.0f);
             // One gets on with it while the other looks on, turn about.
@@ -489,7 +509,9 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
     // Shapes nobody has needed for a while are dropped, a few seconds apart.
     if (++frame_ % 240 == 0 && people_.size() > 900) for (auto it = people_.begin(); it != people_.end();) it = frame_ - it->second.used > 200 ? people_.erase(it) : std::next(it);
 
+    sendCrews(dt);
     traffic_.update(roads, dt);
+    crewsBack();
     traffic_.each(roads, [&](VehicleKind kind, int variant, const Vec3& at, float heading, float pitch, float size, bool leads, const Traffic::Motion& how) {
         const Mat4 flat = Mat4::translation(at) * Mat4::rotationY(heading * kDeg2Rad) * Mat4::rotationX(-pitch * kDeg2Rad);
         const Mat4 t = flat * Mat4::rotationX(-how.nose * kDeg2Rad) * Mat4::rotationZ(how.lean * kDeg2Rad) * Mat4::scaling({size, size, size});

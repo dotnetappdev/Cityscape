@@ -116,7 +116,7 @@ bool StreetLife::route(const RoadNetwork& roads, Bike& b) {
     return false;
 }
 
-void StreetLife::update(const RoadNetwork& roads, float signals, const Vec3& eye, float dt) {
+void StreetLife::update(const RoadNetwork& roads, const Traffic& traffic, const Vec3& eye, float dt) {
     if (batch_.empty()) {
         const char* paints[] = {"C8372D", "2B62A8", "1F2326", "2E8B57", "E8E4DA", "E0A021", "6B4E9B", "3D9DB5"};
         for (int l = 0; l < kLooks; ++l)
@@ -141,7 +141,8 @@ void StreetLife::update(const RoadNetwork& roads, float signals, const Vec3& eye
         float want = b.top * 0.68f;
         const Coord a = b.path[size_t(here)], n = b.path[size_t(next)];
         const float line = float(next) - 0.62f - b.s;
-        if (next > here && line > -0.02f && line < 0.4f && ((roads.isSignalised(n) && Traffic::lightAt(roads, n, a.x == n.x, signals) != Traffic::Light::Green) || roads.isCrossingShut(n))) want = 0.0f;
+        if (next > here && line > -0.02f && line < 0.4f && ((roads.isSignalised(n) && traffic.signal(roads, n, a.x == n.x) != Traffic::Light::Green) || roads.isCrossingShut(n))) want = 0.0f;
+        if (traffic.kerbTaken(b.at, b.heading)) want = 0.0f;
         // Hang back behind anyone slower.
         for (const Bike& o : bikes_) {
             const float h = b.heading * kDeg2Rad; const Vec3 d{o.at.x - b.at.x, 0, o.at.z - b.at.z}; const float ahead = d.x * std::sin(h) + d.z * std::cos(h);

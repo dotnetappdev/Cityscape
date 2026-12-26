@@ -200,6 +200,7 @@ int main(int argc, char** argv) {
     bool roadMap = false;
     int  superSample = 1;
     std::string forcedWeather;
+    float callsEvery = 0.0f;      // while settling, somebody rings for help this often
     std::vector<Trouble> forcedTrouble;     // start one of these near the camera
     std::string forcedUi;            // open a panel for a render test
     int  forcedText = 0;
@@ -264,6 +265,7 @@ int main(int argc, char** argv) {
             const std::string k = argv[++i];
             forcedTrouble.push_back(k == "fire" ? Trouble::Fire : k == "crime" ? Trouble::Crime : Trouble::Medical);
         }
+        else if (!std::strcmp(a, "--calls") && i + 1 < argc) callsEvery = float(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--roadmap")) roadMap = true;
         else if (!std::strcmp(a, "--ui") && i + 1 < argc) forcedUi = argv[++i];
         else if (!std::strcmp(a, "--text-size") && i + 1 < argc) forcedText = std::atoi(argv[++i]);
@@ -831,18 +833,19 @@ int main(int argc, char** argv) {
         movers.follow(*grid, roads, registry);
         boats.follow(*grid, registry); street.follow(*grid, roads, city.districts, city.lines, city.population);
         farms.follow(*grid, registry);
-        double peopleMs = 0, bumps = 0, jams = 0, strays = 0, over = 0; float slide = 0.0f; int overlaps = 0, stuck = 0, frames = 0;
+        double peopleMs = 0, bumps = 0, jams = 0, strays = 0, over = 0; float slide = 0.0f; int overlaps = 0, stuck = 0, frames = 0, clashes = 0, drawn = 0, outOn = 0;
         for (float t = 0.0f; t < settleSeconds; t += 0.05f) {
+            if (callsEvery > 0.0f && int(t / callsEvery) != int((t + 0.05f) / callsEvery)) { const int k = int(t / callsEvery); for (int tries = 0; tries < 40; ++tries) { const size_t at = size_t(k * 7919 + tries * 104729) % registry.buildings().size(); if (registry.buildings()[at].def && registry.buildings()[at].occupants + registry.buildings()[at].staffedJobs > 0 && sim.emergencies().begin(Trouble(k % 3), registry, int32_t(at))) break; } }
             sim.update(*grid, roads, registry, city, 0.05f, 1.0f);
             movers.update(*grid, roads, registry, sim.emergencies(), 0.05f);
             boats.update(*grid, 0.05f, 0.5f);
             agents.setViewer(camera.eye()); agents.setView(camera.viewProjection());
             agents.setDay(city.hour, weather.state().precipitation > 0.25f, city.disasters.active() && city.disasters.kind != Calamity::Wildfire);
             { const auto from = std::chrono::steady_clock::now(); agents.update(*grid, roads, 0.05f); peopleMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count(); }
-            if (city.ages.age >= 3) street.update(roads, agents.traffic().clock(), camera.eye(), 0.05f);
+            if (city.ages.age >= 3) street.update(roads, agents.traffic(), camera.eye(), 0.05f);
             if (int(t) != int(t + 0.05f)) agents.traffic().report(roads);
             slide = std::max(slide, agents.traffic().worstSlide()); bumps += agents.overlapping(); jams += agents.jammed(); strays += agents.strays(); over += agents.crossing();
-            overlaps += agents.traffic().overlapping(); stuck += agents.traffic().standing(); ++frames;
+            clashes += agents.traffic().crewClashes(); drawn += agents.traffic().drawnIn(); outOn += int(sim.emergencies().responders().size()); overlaps += agents.traffic().overlapping(); stuck += agents.traffic().standing(); ++frames;
         }
         // The busiest bit of pavement, for pointing a test camera at.
         Vec3 busiest{}; int most = 0;
@@ -866,6 +869,8 @@ int main(int argc, char** argv) {
         std::printf("transport: %d trains, %d stations, %d runways, %d helicopters\n", movers.trains().count(), movers.trains().stations(), movers.runways(), movers.helicopters());
         std::printf("traffic  : %d vehicles, worst slide %.0f degrees, %.2f overlaps and %.1f stuck at a time\n",
                     agents.vehicleCount(), double(slide), double(overlaps) / std::max(1, frames), double(stuck) / std::max(1, frames));
+        if (outOn > 0) std::printf("sirens   : %.1f crews out, touching another vehicle %.2f%% of the time, forced through %d times, %.1f drivers drawn in, %d calls answered and %d missed\n", double(outOn) / std::max(1, frames), 100.0 * double(clashes) / double(outOn), agents.traffic().crewsForced(), double(drawn) / std::max(1, frames),
+                                   sim.emergencies().answered(Trouble::Crime) + sim.emergencies().answered(Trouble::Fire) + sim.emergencies().answered(Trouble::Medical), sim.emergencies().missed(Trouble::Crime) + sim.emergencies().missed(Trouble::Fire) + sim.emergencies().missed(Trouble::Medical));
     }
 
     // --- opening cities ---
@@ -1243,7 +1248,7 @@ int main(int argc, char** argv) {
                 boats.update(*grid, span / float(pieces), std::min(1.0f, weather.state().wind.length() * 0.8f)); lap("boats");
                 agents.setLive((shotPath.empty() && !filmPictures) || pretendLive); agents.setViewer(camera.eye()); agents.setView(camera.viewProjection()); agents.setPlayer(player.at(), player.on() && player.mode() == Player::Mode::Walk);
                 agents.update(*grid, roads, span / float(pieces)); lap("people and cars");
-                if (city.ages.age >= 3) street.update(roads, agents.traffic().clock(), camera.eye(), span / float(pieces)); lap("street");
+                if (city.ages.age >= 3) street.update(roads, agents.traffic(), camera.eye(), span / float(pieces)); lap("street");
             }
             static float sinceReport = 0.0f;
             if ((sinceReport += span) > 1.0f) { sinceReport = 0.0f; agents.traffic().report(roads); }

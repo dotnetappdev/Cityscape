@@ -53,7 +53,7 @@ public:
     // Where the people on the street live, so each speaks for a real home.
     void setHomes(const BuildingRegistry& registry, const Families& families, double day);
     // Crews and their vehicles are drawn with the rest of the traffic.
-    void setEmergencies(const class Emergencies* e) { emergencies_ = e; }
+    void setEmergencies(class Emergencies* e) { emergencies_ = e; }
     struct Person { int32_t home = -1; uint32_t seed = 0; Vec3 at{}; const char* job = ""; bool valid = false, inside = false; const Mind* mind = nullptr; std::string name, work, family, looks; int age = 0, flat = 0; citizenmesh::Look look; float heading = 0; };
     // Where the camera is, so people near it get the detailed models.
     // In a game being played, only so many new bodies are modelled in one frame.
@@ -174,7 +174,10 @@ private:
     Spots places_;
     float hour_ = 12.0f, sinceMeeting_ = 0.0f; bool wet_ = false, alarm_ = false, scatter_ = false; int chats_ = 0;
     std::vector<int32_t> homes_;
-    const class Emergencies* emergencies_ = nullptr;
+    class Emergencies* emergencies_ = nullptr;
+    float behind_ = 0.0f, hurried_ = 0.0f;       // how far the city's clock has run ahead of the streets
+    void sendCrews(float dt);
+    void crewsBack();
     void addCrews(const RoadNetwork& roads);
     Template bagTemplate_, lampTemplates_[5];
     Traffic  traffic_;

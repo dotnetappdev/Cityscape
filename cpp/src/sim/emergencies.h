@@ -47,6 +47,9 @@ struct Responder {
     float   along = 0.0f;        // tiles travelled down the path
     Vec3    position{};
     float   heading = 0.0f;
+    uint32_t id = 0, trip = 0;   // `trip` goes up whenever the route is a new one
+    bool    arrived = false;     // as near as it can get, behind another crew
+    bool    driven = false;      // the traffic is moving it, through the other vehicles
 };
 
 class Emergencies {
@@ -63,6 +66,9 @@ public:
 
     const std::vector<Incident>&  incidents()  const { return incidents_; }
     const std::vector<Responder>& responders() const { return responders_; }
+    // For the traffic, which drives them while the clock runs slowly enough to watch.
+    std::vector<Responder>& crews() { return responders_; }
+    float takeHours() { const float h = hours_; hours_ = 0.0f; return h; }
     int answered(Trouble k) const { return answered_[int(k)]; }
     int missed(Trouble k)   const { return missed_[int(k)]; }
 
@@ -72,6 +78,9 @@ private:
     bool dispatch(const RoadNetwork& roads, const BuildingRegistry& buildings, Incident& call);
     void burnDown(WorldGrid& grid, BuildingRegistry& buildings, BuildingInstance& b);
     Incident* find(int id);
+    void homeward(const RoadNetwork& roads, Responder& r);
+    float hours_ = 0.0f;
+    uint32_t nextCrew_ = 1;
 
     Pathfinder pathfinder_;
     Rng rng_{1};

@@ -60,8 +60,20 @@ public:
     std::vector<Sighting> sightings() const;
     bool isStop(Coord c) const { for (const auto& line : stops_) for (const Coord& s : line) if (s == c) return true; return false; }
     // Takes one off the road, for the player to drive. False if it has gone.
-    bool take(uint32_t id, VehicleKind& kind, int& variant) { for (size_t i = 0; i < cars_.size(); ++i) if (cars_[i].id == id) { kind = cars_[i].kind; variant = cars_[i].variant; cars_.erase(cars_.begin() + std::ptrdiff_t(i)); byTile_.clear(); return true; } return false; }
+    bool take(uint32_t id, VehicleKind& kind, int& variant) { for (size_t i = 0; i < cars_.size(); ++i) if (cars_[i].id == id && cars_[i].crew == 0) { kind = cars_[i].kind; variant = cars_[i].variant; cars_.erase(cars_.begin() + std::ptrdiff_t(i)); byTile_.clear(); return true; } return false; }
     float clock() const { return clock_; }
+    // Police, fire and ambulance crews out on the road. They are driven here among
+    // everybody else, and told where they have got to afterwards.
+    enum class Duty : uint8_t { None, Going, Working, Returning };
+    struct Crew { uint32_t id = 0, trip = 0; VehicleKind kind = VehicleKind::PoliceCar; Duty duty = Duty::Going; const std::vector<Coord>* path = nullptr; float along = 0, heading = 0; Vec3 at{}; bool there = false; };
+    void setCrews(const std::vector<Crew>& crews);
+    bool whereIs(Crew& crew) const;
+    // Whether something drawn in to the kerb is just ahead of a bicycle.
+    bool kerbTaken(const Vec3& at, float heading) const;
+    // For tests: crews touching another vehicle now, times one had to force a way, and drivers drawn in to let one by.
+    int  crewClashes() const;
+    int  crewsForced() const { return forced_; }
+    int  drawnIn() const;
     int  lorriesWhereBanned() const;
     int  count() const { return int(cars_.size()); }
     // For tests: the largest angle between where any vehicle points and where
@@ -78,7 +90,9 @@ public:
     enum class Light { Red, RedAmber, Green, Amber };
 public:
     // Whether the cars on this arm of a junction are being held, so people may cross it.
-    bool heldAt(const RoadNetwork& roads, Coord junction, bool northSouth) const { return lightAt(roads, junction, northSouth, clock_) == Light::Red; }
+    bool heldAt(const RoadNetwork& roads, Coord junction, bool northSouth) const { return signal(roads, junction, northSouth) == Light::Red; }
+    // What the lights show, with the way cleared for anybody coming with a siren.
+    Light signal(const RoadNetwork& roads, Coord junction, bool northSouth) const;
     // People part of the way over a crossing. Everything stops for them.
     void setWalkers(std::vector<Vec3> at) { walkers_ = std::move(at); }
 private:
@@ -101,7 +115,23 @@ private:
         uint32_t id = 0;
         int   line = -1; size_t leg = 0;    // on one of the player's bus lines, heading for stop `leg`
         float dwell = 0.0f;
+        bool     there = false;
+        uint32_t crew = 0, trip = 0; Duty duty = Duty::None;
+        // How far over from the lane, towards the kerb: the front wheels, the back ones, and whatever is towed.
+        float aside = 0.0f, trail = 0.0f, tow = 0.0f, barge = 0.0f;
     };
+    // Which tiles a siren is about to come down, and how far along its route each is.
+    struct Siren { size_t car = 0; std::unordered_map<int64_t, int> tiles; };
+    struct Cleared { bool northSouth = false; float age = 0.0f, seen = 0.0f; };
+    std::vector<Siren> sirens_;
+    std::unordered_map<int64_t, Cleared> cleared_;
+    int forced_ = 0;
+    struct Manners { float aside = 0.0f; bool stop = false, ease = false, round = false; };
+    Manners manners(const RoadNetwork& roads, size_t self) const;
+    void  hear(const RoadNetwork& roads, float dt);
+    float gapFor(const RoadNetwork& roads, size_t self, float aside) const;
+    static float halfWidth(const Car& c) { return c.length > 0.72f || c.tows != VehicleKind::Count ? 0.146f : 0.106f; }
+    static Vec3 wheels(const RoadNetwork& roads, const std::vector<Coord>& path, float s, float aside);
     bool  nextLeg(const RoadNetwork& roads, Car& car);
     static bool isLorry(VehicleKind k) { return k == VehicleKind::BoxTruck || k == VehicleKind::Truck || k == VehicleKind::Tipper || k == VehicleKind::Tanker || k == VehicleKind::TractorUnit; }
     std::vector<std::vector<Coord>> stops_ = std::vector<std::vector<Coord>>(BusLines::kMost);
@@ -111,7 +141,7 @@ private:
 
     bool  route(const RoadNetwork& roads, Car& car, bool fresh);
     void  detour(const RoadNetwork& roads, Car& car);
-    float room(const RoadNetwork& roads, size_t self) const;     // clear road ahead, in tiles
+    float room(const RoadNetwork& roads, size_t self, bool round = false) const;     // clear road ahead, in tiles
     Car   make(const TrafficPlan& plan);
     static int64_t key(Coord c) { return (int64_t(c.x) << 32) ^ uint32_t(c.z); }
 

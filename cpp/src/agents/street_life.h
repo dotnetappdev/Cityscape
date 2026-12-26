@@ -13,11 +13,13 @@
 
 namespace cityscape {
 
+class Traffic;
+
 class StreetLife {
 public:
     void initialise(const WorldGrid& grid, int32_t seed);
     void follow(const WorldGrid& grid, const RoadNetwork& roads, const Districts& districts, const BusLines& lines, int people);
-    void update(const RoadNetwork& roads, float signals, const Vec3& eye, float dt);
+    void update(const RoadNetwork& roads, const Traffic& traffic, const Vec3& eye, float dt);
     void draw() const { batch_.draw(); }
     // The routes themselves, as ribbons down the streets.
     void buildRoutes(const RoadNetwork& roads, const BusLines& lines);
