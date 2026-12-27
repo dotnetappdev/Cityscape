@@ -85,13 +85,13 @@ void StreetLife::follow(const WorldGrid& grid, const RoadNetwork& roads, const D
         for (size_t i = 0; i < line.stops.size(); ++i) {
             const Coord c = line.stops[i];
             if (!roads.isDrivable(c)) continue;
-            // On the side the bus pulls up, which is its left.
+            // On the side the bus pulls up, which is its right.
             Vec3 way{0, 0, 1};
             const uint8_t m = roads.maskAt(c); if (m & 3u) way = {1, 0, 0};
             if (line.stops.size() > 1) { const Coord from = line.stops[(i + line.stops.size() - 1) % line.stops.size()]; if (finder_.find(roads, from, c, false, path) && path.size() > 1) { const Coord p = path[path.size() - 2]; way = {float(c.x - p.x), 0, float(c.z - p.z)}; } }
-            const Vec3 left{way.z, 0, -way.x};
-            Vec3 at = c.centre() + left * (half(roads.classAt(c)) + 0.075f) - way * 0.1f; at.y = roads.walkYAt(at.x, at.z);
-            stops_.push_back({at, std::atan2(-left.x, -left.z), l, i < line.waiting.size() ? line.waiting[i] : 0});
+            const Vec3 kerb{-way.z, 0, way.x};
+            Vec3 at = c.centre() + kerb * (half(roads.classAt(c)) + 0.075f) - way * 0.1f; at.y = roads.walkYAt(at.x, at.z);
+            stops_.push_back({at, std::atan2(-kerb.x, -kerb.z), l, i < line.waiting.size() ? line.waiting[i] : 0});
         }
     }
 }

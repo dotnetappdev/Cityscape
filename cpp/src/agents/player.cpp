@@ -260,7 +260,7 @@ void Player::drive(World w, VehicleKind kind, int variant) {
     // Not at a dead end, though: point it the way out.
     const auto clear = [&](float y) { int n = 0; for (int i = 1; i <= 3; ++i) { const Vec3 p = best + facing(y) * float(i); if (!w.roads.hasRoad({int(std::floor(p.x)), int(std::floor(p.z))})) break; ++n; } return n; };
     if (clear(yaw) < 2 && clear(yaw + 180) > clear(yaw)) yaw += 180;
-    ride_ = {}; ride_.kind = kind; ride_.variant = variant; ride_.yaw = heading_ = yaw; ride_.at = best - rightOf(facing(yaw)) * 0.17f; ride_.at.y = w.roads.surfaceYAt(best.x, best.z); at_ = ride_.at; mode_ = Mode::Drive; pitch_ = -8;
+    ride_ = {}; ride_.kind = kind; ride_.variant = variant; ride_.yaw = heading_ = yaw; ride_.at = best + rightOf(facing(yaw)) * 0.17f; ride_.at.y = w.roads.surfaceYAt(best.x, best.z); at_ = ride_.at; mode_ = Mode::Drive; pitch_ = -8;
     cues_.push_back(Cue::Door); say("W and S to drive, A and D to steer, E to get out.", 5);
 }
 
@@ -302,7 +302,7 @@ void Player::motor(World& w, const Controls& c, float dt) {
     view_.vehicle = true; view_.speed = std::fabs(r.speed) * 14.0f; view_.prompt = std::fabs(r.speed) < 0.6f && !(call_ && r.siren) ? "E  get out" : "";
     if (service != Trouble::Count) { view_.hint = std::string(r.siren ? "Q siren off" : "Q siren") + "   Space brake and horn   V view   E get out"; if (view_.prompt.empty() == false && !r.siren) view_.prompt = "Q  siren     E  get out"; }
     if (c.jump) cues_.push_back(Cue::Horn);
-    if (c.use && std::fabs(r.speed) < 0.9f) { r.speed = 0; for (float e : {1.0f, -1.0f}) { const Vec3 out = r.at + rightOf(f) * (0.17f * e); if (!blocked(w, out, r.at.y, 0.04f) || e < 0) { at_ = out; break; } } at_.y = ground(w, at_, r.at.y + 0.05f); parked_.push_back(r); if (parked_.size() > 8) parked_.erase(parked_.begin()); mode_ = Mode::Walk; face_ = heading_; vy_ = 0; standing_ = true; cues_.push_back(Cue::Door); }
+    if (c.use && std::fabs(r.speed) < 0.9f) { r.speed = 0; for (float e : {-1.0f, 1.0f}) { const Vec3 out = r.at + rightOf(f) * (0.17f * e); if (!blocked(w, out, r.at.y, 0.04f) || e > 0) { at_ = out; break; } } at_.y = ground(w, at_, r.at.y + 0.05f); parked_.push_back(r); if (parked_.size() > 8) parked_.erase(parked_.begin()); mode_ = Mode::Walk; face_ = heading_; vy_ = 0; standing_ = true; cues_.push_back(Cue::Door); }
 }
 
 // --- in the air ---------------------------------------------------------------

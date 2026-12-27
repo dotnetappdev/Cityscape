@@ -42,7 +42,7 @@ Vec3 tileCentre(Coord c, float y) {
 } // namespace
 
 void RoadNetwork::initialise(const WorldGrid& grid) {
-    cycle_.clear(); control_.clear();
+    cycle_.clear(); control_.clear(); fire_.clear();
     grid_  = &grid;
     width_ = grid.width();
     depth_ = grid.depth();
@@ -471,10 +471,10 @@ void RoadNetwork::rebuildChunk(const WorldGrid& grid, int chunkIndex) {
         }
 
     // Everything was laid as tarmac; sort out which bits are something else.
-    const uint32_t paint = palette::RoadMarking.packed(), slab = palette::Pavement.packed(), kerb = palette::KerbFace.packed();
+    const uint32_t paint = palette::RoadMarking.packed(), slab = palette::Pavement.packed(), kerb = palette::KerbFace.packed(), yellow = palette::RoadYellow.packed(), red = palette::FireKerb.packed();
     builder_.resurface([&](uint32_t colour, const Surface& s) {
         if (s.material != surfaces::AsphaltTex) return s;
-        return colour == paint ? surfaces::RoadPaint : colour == slab || colour == kerb ? surfaces::Paving : s;
+        return colour == paint || colour == yellow ? surfaces::RoadPaint : colour == slab || colour == kerb || colour == red ? surfaces::Paving : s;
     });
     builder_.toMesh(chunks_[size_t(chunkIndex)]);
 }
@@ -490,12 +490,8 @@ bool RoadNetwork::isRoundabout(Coord c) const {
     if (ways < 4) return false;
     if (const Junction j = controlAt(c).kind; j != Junction::Automatic) return j == Junction::Roundabout;
 
-    // Every crossroads would be too many. Avenues always get one, because
-    // that is where the traffic is; streets get roughly one in three, picked
-    // from the position so the answer never changes under the same map.
-    if (rc == RoadClass::Avenue) return true;
-    const uint32_t h = (uint32_t(c.x) * 2654435761u) ^ (uint32_t(c.z) * 2246822519u);
-    return ((h >> 11) % 3u) == 0u;
+    // Lights are the rule here. A roundabout is something you ask for.
+    return false;
 }
 
 bool RoadNetwork::isSignalised(Coord c) const {
@@ -503,7 +499,7 @@ bool RoadNetwork::isSignalised(Coord c) const {
     const RoadClass rc = classAt(c);
     if (const Junction j = controlAt(c).kind; j != Junction::Automatic) return j == Junction::Lights && (rc == RoadClass::Street || rc == RoadClass::Avenue) && waysAt(c) >= 3;
     return (rc == RoadClass::Street || rc == RoadClass::Avenue) && maskAt(c) == 0xF &&
-           !isRoundabout(c);
+           !isRoundabout(c) && !isAllWayStop(c);
 }
 
 uint8_t RoadNetwork::maskAt(Coord c) const {
@@ -615,33 +611,93 @@ void RoadNetwork::addRoundaboutIsland(const Vec3& centre, float radius) {
     }
 }
 
-void RoadNetwork::addTrafficSignal(const Vec3& pos, float facing) {
+// Letters three wide and five high, a bit for each square, top row first.
+static uint16_t glyphOf(char c) {
+    switch (c) {
+        case 'A': return 0b010'101'111'101'101; case 'B': return 0b110'101'110'101'110; case 'C': return 0b011'100'100'100'011; case 'D': return 0b110'101'101'101'110;
+        case 'E': return 0b111'100'110'100'111; case 'F': return 0b111'100'110'100'100; case 'G': return 0b011'100'101'101'011; case 'H': return 0b101'101'111'101'101;
+        case 'I': return 0b111'010'010'010'111; case 'K': return 0b101'101'110'101'101; case 'L': return 0b100'100'100'100'111; case 'M': return 0b101'111'111'101'101;
+        case 'N': return 0b111'101'101'101'101; case 'O': return 0b111'101'101'101'111; case 'P': return 0b111'101'111'100'100; case 'R': return 0b110'101'110'101'101;
+        case 'S': return 0b111'100'111'001'111; case 'T': return 0b111'010'010'010'010; case 'U': return 0b101'101'101'101'111; case 'V': return 0b101'101'101'101'010;
+        case 'W': return 0b101'101'111'111'101; case 'Y': return 0b101'101'010'010'010; default: return 0;
+    }
+}
+// Every bar of the letters, as a run of squares: from (x0, y0) to (x1, y1), measured from the bottom left in letter squares.
+static void strokes(const std::string& text, const std::function<void(float, float, float, float)>& bar) {
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == 'N') { const float x = float(i) * 4.0f; bar(x, 0, x + 0.85f, 5); bar(x + 2.15f, 0, x + 3, 5); for (int k = 0; k < 4; ++k) bar(x + 0.7f + 0.4f * float(k), 3.3f - 1.05f * float(k), x + 1.12f + 0.4f * float(k), 4.9f - 1.05f * float(k)); continue; }
+        const uint16_t g = glyphOf(text[i]); const auto on = [&](int x, int y) { return x >= 0 && x < 3 && y >= 0 && y < 5 && (g >> ((4 - y) * 3 + 2 - x) & 1); }; const float at = float(i) * 4.0f;
+        for (int x = 0; x < 3; ++x) for (int y = 0; y < 5;) { if (!on(x, y)) { ++y; continue; } int e = y; while (on(x, e)) ++e; if (e - y > 1) bar(at + float(x), 5.0f - float(e), at + float(x) + 1.0f, 5.0f - float(y)); y = e; }
+        for (int y = 0; y < 5; ++y) for (int x = 0; x < 3; ++x) if (on(x, y) && !on(x, y - 1) && !on(x, y + 1)) bar(at + float(x), 4.0f - float(y), at + float(x) + 1.0f, 5.0f - float(y));
+    }
+}
+
+void RoadNetwork::stencil(const std::string& text, const Vec3& middle, const Vec3& along, const Vec3& up, const Color& col) {
+    const float wide = float(text.size()) * 4.0f - 1.0f;
+    strokes(text, [&](float x0, float y0, float x1, float y1) {
+        const auto at = [&](float x, float y) { return drape(middle + along * ((x - wide * 0.5f) / wide) + up * (y / 5.0f - 0.5f), 0.0135f); };
+        addGroundQuad(at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1), col);
+    });
+}
+
+// A post on the far corner with an arm out over the road, the lights hung from it
+// in yellow cases, and the name of the street you are crossing.
+void RoadNetwork::addTrafficSignal(const Vec3& pos, float facing, const std::string& street) {
     const float ground = drapeY(pos.x, pos.z, kKerbHeight);
 
     builder_.pushMatrix();
     builder_.translate(pos.x, ground, pos.z);
     builder_.rotateY(facing);
-    builder_.scale(scale::kStreet);
 
-    const Color pole = palette::hex("3B4046");
-    builder_.addCylinder(Vec3{}, 0.020f, 0.017f, 0.72f, 8, pole, true);
+    const Color pole = palette::hex("8B9196"), house = palette::hex("E0A41E"), black = palette::hex("15181B");
+    const float mast = kMastHead.y + 0.60f * scale::kStreet + 0.115f;
+    builder_.addCylinder(Vec3{}, 0.020f, 0.016f, 0.035f, 8, pole, true);
+    builder_.addCylinder(Vec3{}, 0.013f, 0.009f, mast + 0.02f, 8, pole, true);
+    builder_.addBox({kMastHead.x * 0.55f, mast, 0.0f}, {-kMastHead.x * 1.12f, 0.011f, 0.011f}, pole);
 
-    // Two heads on a white-edged board, one for traffic coming in and one for
-    // whoever is looking from the far side. The lit lamps are drawn over the
-    // unlit ones as they change.
-    for (int back = 0; back < 2; ++back) {
-        builder_.pushMatrix(); if (back) builder_.rotateY(180.0f);
-        builder_.addBox({0.0f, 0.60f, 0.026f}, {0.128f, 0.300f, 0.008f}, palette::hex("E9EBEC"));
-        builder_.addBox({0.0f, 0.60f, 0.040f}, {0.112f, 0.284f, 0.036f}, palette::hex("15181B"));
+    const auto head = [&](const Vec3& at, bool hung) {
+        builder_.pushMatrix(); builder_.translate(at); builder_.scale(scale::kStreet);
+        if (hung) builder_.addBox({0.0f, 0.770f, 0.0f}, {0.014f, 0.10f, 0.014f}, pole);
+        builder_.addBox({0.0f, 0.60f, 0.026f}, {0.128f, 0.300f, 0.008f}, black);
+        builder_.addBox({0.0f, 0.60f, 0.018f}, {0.104f, 0.276f, 0.040f}, house);
         for (float y : {0.688f, 0.600f, 0.512f}) {
-            builder_.addPanel({0.0f, y, 0.0590f}, 0.060f, 0.060f, palette::hex("2A2E33"));
-            builder_.addBox({0.0f, y + 0.037f, 0.074f}, {0.072f, 0.007f, 0.034f}, palette::hex("0D0F11"));      // a hood
+            builder_.addBox({0.0f, y, 0.044f}, {0.100f, 0.084f, 0.028f}, house);
+            builder_.addPanel({0.0f, y, 0.0590f}, 0.070f, 0.070f, palette::hex("23272B"));
+            builder_.addBox({0.0f, y + 0.037f, 0.074f}, {0.072f, 0.007f, 0.034f}, black);      // a hood
         }
         builder_.popMatrix();
+    };
+    head(kMastHead, true); head(kPostHead, false);
+
+    // The green blade, read by whoever is waiting.
+    if (!street.empty()) {
+        const float k = 0.0078f, wide = (float(street.size()) * 4.0f - 1.0f) * k, x = kMastHead.x * 0.46f, y = mast - 0.038f;
+        builder_.addBox({x, y, 0.004f}, {wide + 0.026f, 0.058f, 0.006f}, palette::hex("1C6B3F"));
+        strokes(street, [&](float x0, float y0, float x1, float y1) { builder_.addPanel({x - wide * 0.5f + (x0 + x1) * 0.5f * k, y + ((y0 + y1) * 0.5f - 2.5f) * k, 0.0078f}, (x1 - x0) * k, (y1 - y0) * k, palette::hex("F4F5F2")); });
     }
     // The box for people on foot, lower down and facing across the road.
-    for (float e : {-1.0f, 1.0f}) builder_.addBox({e * 0.032f, 0.345f, 0.0f}, {0.022f, 0.105f, 0.055f}, palette::hex("15181B"));
+    builder_.scale(scale::kStreet);
+    for (float e : {-1.0f, 1.0f}) builder_.addBox({e * 0.032f, 0.345f, 0.0f}, {0.022f, 0.105f, 0.055f}, black);
 
+    builder_.popMatrix();
+}
+
+void RoadNetwork::addStopSign(const Vec3& pos, float facing) {
+    builder_.pushMatrix(); builder_.translate(pos.x, drapeY(pos.x, pos.z, kKerbHeight), pos.z); builder_.rotateY(facing);
+    const Color post = palette::hex("8B9196"), red = palette::hex("B41F1A"), white = palette::hex("F1F1EC"); const float y = 0.285f;
+    builder_.addCylinder(Vec3{}, 0.0055f, 0.0055f, 0.33f, 6, post, true);
+    const auto eight = [&](float r, float z, const Color& c, bool back) { const auto at = [&](int i) { const float a = (float(i) + 0.5f) * kTwoPi / 8.0f; return Vec3{std::cos(a) * r, y + std::sin(a) * r, z}; }; for (int i = 0; i < 8; ++i) if (back) builder_.addTriangle({0, y, z}, at(i + 1), at(i), c); else builder_.addTriangle({0, y, z}, at(i), at(i + 1), c); };
+    eight(0.052f, 0.0075f, white, false); eight(0.047f, 0.0085f, red, false); eight(0.052f, 0.0060f, post, true);
+    const float k = 0.0046f; strokes("STOP", [&](float x0, float y0, float x1, float y1) { builder_.addPanel({((x0 + x1) * 0.5f - 7.5f) * k, y + ((y0 + y1) * 0.5f - 2.5f) * k * 1.2f, 0.0096f}, (x1 - x0) * k, (y1 - y0) * k * 1.2f, white); });
+    builder_.popMatrix();
+}
+
+void RoadNetwork::addHydrant(const Vec3& pos, float facing) {
+    builder_.pushMatrix(); builder_.translate(pos.x, drapeY(pos.x, pos.z, kKerbHeight), pos.z); builder_.rotateY(facing);
+    const Color red = palette::hex("C42A20"), cap = palette::hex("E8E6DE");
+    builder_.addCylinder(Vec3{}, 0.0175f, 0.0175f, 0.008f, 10, red, true); builder_.addCylinder({0, 0.008f, 0}, 0.0115f, 0.0110f, 0.062f, 10, red, true); builder_.addCylinder({0, 0.068f, 0}, 0.0145f, 0.0140f, 0.007f, 10, red, true);
+    builder_.addCylinder({0, 0.075f, 0}, 0.0120f, 0.0045f, 0.014f, 10, cap, true); builder_.addCylinder({0, 0.088f, 0}, 0.0035f, 0.0035f, 0.006f, 6, cap, true);
+    for (float e : {-1.0f, 1.0f}) builder_.addBox({e * 0.0145f, 0.050f, 0}, {0.010f, 0.012f, 0.012f}, cap); builder_.addBox({0, 0.046f, 0.0145f}, {0.017f, 0.017f, 0.010f}, cap);
     builder_.popMatrix();
 }
 
@@ -670,11 +726,46 @@ static uint32_t scatterOf(Coord c, uint32_t salt) { uint32_t h = uint32_t(c.x) *
 bool RoadNetwork::treeAt(Coord c, int side, Vec3& base) const {
     if (age_ < 2 || !inBounds(c) || !plainStretch(*this, classAt(c), maskAt(c)) || scatterOf(c, 11u + uint32_t(side)) % 100u >= 62u) return false;
     const bool alongX = maskAt(c) == 0x3; const float e = side ? 1.0f : -1.0f; const Vec3 ahead = alongX ? Vec3{1, 0, 0} : Vec3{0, 0, 1}, out = alongX ? Vec3{0, 0, e} : Vec3{e, 0, 0};
+    if (Vec3 hydrant; hydrantAt(c, side, hydrant)) return false;
     // Not where it would hide the lights, and not on top of a lamp post.
     for (int s : {-1, 1}) if (const Coord n{c.x + int(ahead.x) * s, c.z + int(ahead.z) * s}; !inBounds(n) || isJunction(n)) return false;
     Vec3 lamp; float facing; if (lampAt(c, lamp, facing) && dot(lamp - tileCentre(c, 0.0f), out) > 0.0f) return false;
     base = tileCentre(c, 0.0f) + out * 0.480f + ahead * (float(scatterOf(c, 5u + uint32_t(side)) % 100u) * 0.0024f - 0.12f); base.y = walkYAt(base.x, base.z);
     return true;
+}
+
+bool RoadNetwork::hydrantAt(Coord c, int side, Vec3& base) const {
+    if (age_ < 2 || !inBounds(c) || !plainStretch(*this, classAt(c), maskAt(c))) return false;
+    const uint32_t h = scatterOf(c, 41u); if (h % 9u != 0u || int(h >> 9 & 1u) != side) return false;
+    const bool alongX = maskAt(c) == 0x3; const float e = side ? 1.0f : -1.0f;
+    for (int s : {-1, 1}) if (const Coord n{c.x + (alongX ? s : 0), c.z + (alongX ? 0 : s)}; !inBounds(n) || isJunction(n)) return false;
+    base = tileCentre(c, 0.0f) + (alongX ? Vec3{0.22f, 0, e} * 1.0f : Vec3{e, 0, 0.22f}); const float out = halfWidthAt(c) + 0.026f; if (alongX) base.z = float(c.z) + 0.5f + e * out; else base.x = float(c.x) + 0.5f + e * out;
+    base.y = walkYAt(base.x, base.z); return true;
+}
+
+bool RoadNetwork::isAllWayStop(Coord c) const {
+    if (age_ < 2 || !inBounds(c) || rails_.has(c)) return false;
+    if (const Junction j = controlAt(c).kind; j != Junction::Automatic) return j == Junction::GiveWay && waysAt(c) >= 3;
+    // Where two quiet streets cross, some corners make do with signs.
+    if (classAt(c) != RoadClass::Street || maskAt(c) != 0xF || scatterOf(c, 53u) % 4u != 0u) return false;
+    for (const Coord& s : gridmath::kNeighbours4) if (classAt(c + s) != RoadClass::Street || isJunction(c + s)) return false;
+    return true;
+}
+
+bool RoadNetwork::stopSignAt(Coord c, int d, Vec3& base, float& facing) const {
+    // At a T, the stem stops. Ask for stop signs at a junction, and everybody does.
+    const bool all = isAllWayStop(c); if (age_ < 2 || !inBounds(c) || (all ? waysAt(c) < 3 : waysAt(c) != 3) || isSignalised(c) || rails_.has(c)) return false;
+    const RoadClass rc = classAt(c); if (rc != RoadClass::Street && rc != RoadClass::Avenue) return false;
+    const uint8_t m = maskAt(c); if (!(m & (1u << d)) || (!all && (m & (1u << (d ^ 1))))) return false;       // only the stem has nothing opposite
+    const Coord step = gridmath::kNeighbours4[size_t(d)]; if (classAt(c + step) == RoadClass::Dirt || isJunction(c + step)) return false;
+    const Vec3 out{float(step.x), 0.0f, float(step.z)}, right{out.z, 0.0f, -out.x};
+    base = tileCentre(c, 0.0f) + out * 0.468f + right * 0.450f; base.y = walkYAt(base.x, base.z); facing = std::atan2(out.x, out.z) * kRad2Deg; return true;
+}
+
+void RoadNetwork::setFireLanes(const std::vector<uint8_t>& sides) {
+    if (sides == fire_) return;
+    for (size_t i = 0; i < class_.size(); ++i) if ((i < sides.size() ? sides[i] : 0) != (i < fire_.size() ? fire_[i] : 0)) markDirty({int(i) % width_, int(i) / width_});
+    fire_ = sides;
 }
 
 int RoadNetwork::parkSide(Coord c) const {
@@ -691,8 +782,11 @@ bool RoadNetwork::bayAt(Coord c, int bay, Vec3& at, float& heading) const {
     const bool alongX = maskAt(c) == 0x3; const Vec3 ahead = alongX ? Vec3{1, 0, 0} : Vec3{0, 0, 1}, out = alongX ? Vec3{0, 0, float(side)} : Vec3{float(side), 0, 0};
     const bool even = ((alongX ? c.x : c.z) & 1) == 0; if (bay == 1 && !even) return false; const int s = bay == 0 && even ? -1 : 1;
     if (parkSide({c.x + int(ahead.x) * s, c.z + int(ahead.z) * s}) != side) return false;
+    // Never in a fire lane, or beside a hydrant.
+    const auto kept = [&](Coord n) { Vec3 h; return isFireLane(n, (alongX ? 2 : 0) + (side > 0 ? 0 : 1)) || hydrantAt(n, side > 0 ? 1 : 0, h); };
+    if (kept(c) || (bay == 1 && kept({c.x + int(ahead.x), c.z + int(ahead.z)}))) return false;
     at = tileCentre(c, 0.0f) + ahead * (bay == 1 ? 0.5f : even ? -0.1667f : 0.1667f) + out * (halfWidthAt(c) - 0.108f); at.y = surfaceYAt(at.x, at.z);
-    const Vec3 way = Vec3{out.z, 0, -out.x} * -1.0f; heading = std::atan2(way.x, way.z) * kRad2Deg;
+    const Vec3 way{out.z, 0, -out.x}; heading = std::atan2(way.x, way.z) * kRad2Deg;
     return true;
 }
 
@@ -702,8 +796,8 @@ bool RoadNetwork::signalAt(Coord c, int d, Vec3& base, float& facing) const {
     if (!isSignalised(c) || (maskAt(c) & (1u << d)) == 0) return false;
     const Coord step = gridmath::kNeighbours4[size_t(d)];
     const Vec3 out{float(step.x), 0.0f, float(step.z)};
-    const Vec3 left{-out.z, 0.0f, out.x};          // of somebody driving in
-    base = tileCentre(c, 0.0f) + out * 0.455f + left * 0.455f;
+    const Vec3 right{out.z, 0.0f, -out.x};         // of somebody driving in
+    base = tileCentre(c, 0.0f) - out * 0.455f + right * 0.455f;
     base.y = walkYAt(base.x, base.z);
     facing = std::atan2(out.x, out.z) * kRad2Deg;
     return true;
@@ -742,7 +836,7 @@ void RoadNetwork::addPavedCorner(const Vec3& pivot, float a0, float a1, float ra
 }
 
 void RoadNetwork::addKerbStrip(const Vec3& from, const Vec3& to, const Vec3& inward,
-                               float kerbW) {
+                               float kerbW, bool red) {
     if (kerbW <= 0.02f) return;
     constexpr int kSteps = 4;
     const Vec3 half = inward * (kerbW * 0.5f);
@@ -758,12 +852,14 @@ void RoadNetwork::addKerbStrip(const Vec3& from, const Vec3& to, const Vec3& inw
         // The top of the kerb.
         addGroundQuad(at(t0, -1.0f, kKerbHeight), at(t0, 1.0f, kKerbHeight),
                       at(t1, 1.0f, kKerbHeight), at(t1, -1.0f, kKerbHeight), palette::Pavement);
+        const Color face = red ? palette::FireKerb : palette::KerbFace;
+        if (red) addGroundQuad(at(t0, 1.0f - 0.034f / kerbW, kKerbHeight + 0.0015f), at(t0, 1.0f, kKerbHeight + 0.0015f), at(t1, 1.0f, kKerbHeight + 0.0015f), at(t1, 1.0f - 0.034f / kerbW, kKerbHeight + 0.0015f), face);
         // The face the road sees. Both windings, because which way round it
         // ends up depends on which edge of the tile this run is on.
         const Vec3 a = at(t0, 1.0f, 0.0f), b = at(t1, 1.0f, 0.0f);
         const Vec3 c = at(t1, 1.0f, kKerbHeight), d = at(t0, 1.0f, kKerbHeight);
-        builder_.addQuad(a, b, c, d, palette::KerbFace);
-        builder_.addQuad(d, c, b, a, palette::KerbFace);
+        builder_.addQuad(a, b, c, d, face);
+        builder_.addQuad(d, c, b, a, face);
     }
 }
 
@@ -822,11 +918,7 @@ void RoadNetwork::buildBend(Coord c, RoadClass rc, int d0, int d1,
     if (hasCycleLane(c)) for (float r : {0.5f - half + 0.066f, 0.5f + half - 0.066f}) addArcBand(pivot, a0, a1, r - 0.056f, r + 0.056f, 0.010f, palette::hex("3A7A52"));
     // Lane markings follow the curve rather than cutting the corner.
     if (rc != RoadClass::Footpath && rc != RoadClass::Dirt) {
-        for (int i = 0; i < 3; ++i) {
-            const float t0 = (float(i) + 0.18f) / 3.0f, t1 = (float(i) + 0.82f) / 3.0f;
-            addArcBand(pivot, lerpf(a0, a1, t0), lerpf(a0, a1, t1), 0.489f, 0.511f, 0.012f,
-                       palette::RoadMarking);
-        }
+        for (float r : {0.4725f, 0.5125f}) addArcBand(pivot, a0, a1, r, r + 0.015f, 0.012f, palette::RoadYellow);
     }
 
     if (rc != RoadClass::Dirt && rc != RoadClass::Footpath && rc != RoadClass::Highway) {
@@ -926,16 +1018,20 @@ void RoadNetwork::buildTile(const WorldGrid& grid, Coord c, RoadClass rc,
     if (signalised)
         for (int d = 0; d < 4; ++d) {
             Vec3 at; float facing;
-            if (signalAt(c, d, at, facing)) addTrafficSignal(at, facing);
+            if (!signalAt(c, d, at, facing)) continue;
+            // Streets are named one way across the map and avenues the other.
+            static const char* kStreets[] = {"MAIN ST", "OAK ST", "ELM ST", "PARK ST", "LAKE ST", "HILL ST", "MAPLE ST", "MILL ST", "GRANT ST", "CEDAR ST", "RIVER ST", "UNION ST"};
+            static const char* kAvenues[] = {"FIRST AVE", "PINE AVE", "GRAND AVE", "BAY AVE", "STATE AVE", "LINDEN AVE", "MARKET AVE", "SUNSET AVE", "OCEAN AVE", "FULTON AVE", "TRAIL AVE", "CENTER AVE"};
+            addTrafficSignal(at, facing, d < 2 ? kAvenues[size_t(c.x * 5 + 3) % 12] : kStreets[size_t(c.z * 5 + 1) % 12]);
         }
+    for (int d = 0; d < 4; ++d) { Vec3 at; float facing; if (stopSignAt(c, d, at, facing)) addStopSign(at, facing); }
     if (rc != RoadClass::Dirt && rc != RoadClass::Footpath && age_ >= 2 && waysAt(c) >= 3)
         for (int d = 0; d < 4; ++d) {
-            // Somewhere to cross each arm: a zebra, or two rows of studs at lights.
-            if (!(mask & (1u << d)) || classAt(c + gridmath::kNeighbours4[size_t(d)]) == RoadClass::Dirt) continue;
+            // Somewhere to cross each arm: broad white bars, the way the traffic runs.
+            if (!(mask & (1u << d)) || classAt(c + gridmath::kNeighbours4[size_t(d)]) == RoadClass::Dirt || isJunction(c + gridmath::kNeighbours4[size_t(d)])) continue;
             const Coord s = gridmath::kNeighbours4[size_t(d)]; const Vec3 out{float(s.x), 0, float(s.z)}, over{-out.z, 0, out.x}; const float reach = width * 0.5f - 0.03f;
             const auto bar = [&](float from, float to, float a, float b) { addGroundQuad(drape(centre + out * from + over * a, 0.013f), drape(centre + out * from + over * b, 0.013f), drape(centre + out * to + over * b, 0.013f), drape(centre + out * to + over * a, 0.013f), palette::RoadMarking); };
-            if (signalised) { const int n = 9; for (int i = 0; i < n; ++i) { const float at = lerpf(-reach, reach, (float(i) + 0.5f) / float(n)); bar(0.355f, 0.372f, at - 0.022f, at + 0.022f); bar(0.483f, 0.498f, at - 0.022f, at + 0.022f); } }
-            else { const int n = 7; for (int i = 0; i < n; ++i) { const float at = lerpf(-reach, reach, (float(i) + 0.5f) / float(n)); bar(0.365f, 0.495f, at - 0.030f, at + 0.030f); } }
+            { const int n = 8; for (int i = 0; i < n; ++i) { const float at = lerpf(-reach, reach, (float(i) + 0.5f) / float(n)); bar(0.365f, 0.495f, at - 0.025f, at + 0.025f); } }
         }
     if (!island) buildMarkings(c, rc, mask, centre, width);
     buildKerbs(c, rc, mask, centre, width, y);
@@ -985,10 +1081,10 @@ void RoadNetwork::buildMarkings(Coord c, RoadClass rc, uint8_t mask,
         const Coord n = c + step;
         if ((mask & (1u << d)) == 0 || waysAt(n) < 3 || isRoundabout(n)) continue;
         if (classAt(n) == RoadClass::Dirt) continue;
-        // Across the left-hand lane only: the side traffic arrives on.
+        // Across the right-hand lane only: the side traffic arrives on.
         const Vec3 dir{float(step.x), 0.0f, float(step.z)};
-        const Vec3 left{dir.z, 0.0f, -dir.x};
-        const Vec3 p = centre + dir * 0.37f;
+        const Vec3 left{-dir.z, 0.0f, dir.x};
+        const Vec3 p = centre + dir * 0.40f;
         const float in = 0.035f, out = width * 0.47f;
         addGroundQuad(drape(p + left * in  - dir * 0.018f, kMarkLift),
                       drape(p + left * out - dir * 0.018f, kMarkLift),
@@ -1011,23 +1107,34 @@ void RoadNetwork::buildMarkings(Coord c, RoadClass rc, uint8_t mask,
             }
         }
     }
-    // Dashed centre line along the road's axis.
-    const int dashes = rc == RoadClass::Highway ? 2 : rc == RoadClass::Avenue ? 0 : 3;
+    // A fire lane: a red line out from the kerb, and what it says inside it.
+    if (mask == 0x3 || mask == 0xC) for (int k = 0; k < 2; ++k) {
+        const int d = (alongX ? 2 : 0) + k; if (!isFireLane(c, d) || hasCycleLane(c)) continue;
+        const Coord s = gridmath::kNeighbours4[size_t(d)]; const Vec3 out{float(s.x), 0, float(s.z)}; const Vec3 line = centre + out * (width * 0.5f - 0.112f);
+        addDrapedRect(line.x, line.z, alongX ? 1.0f : 0.014f, alongX ? 0.014f : 1.0f, kMarkLift, palette::FireKerb);
+        // Read from the road, looking at the kerb.
+        const Vec3 read{-out.z, 0, out.x}; const bool even = ((alongX ? c.x : c.z) & 1) == 0;
+        stencil(even ? "FIRE LANE" : "NO PARKING", centre + out * (width * 0.5f - 0.056f), read * (even ? 0.66f : 0.74f), out * 0.066f, paint);
+    }
+    bool nearLights = false; for (int d = 0; d < 4; ++d) if (mask & (1u << d)) nearLights = nearLights || waysAt(c + gridmath::kNeighbours4[size_t(d)]) >= 3;
+    // Yellow down the middle: broken where you may pass, a solid pair where you may not.
+    const int dashes = rc == RoadClass::Highway || rc == RoadClass::Avenue || nearLights ? 0 : 2;
     const float dashLen = 0.9f / (float(std::max(1, dashes)) * 2.0f);
 
     if (parkSide(c) == 0) for (int i = 0; i < dashes; ++i) {
         const float offset = -0.45f + (float(i) * 2.0f + 0.5f) * dashLen;
         const Vec3 p = centre + (alongX ? Vec3{offset, 0.0f, 0.0f} : Vec3{0.0f, 0.0f, offset});
         addDrapedRect(p.x, p.z, alongX ? dashLen : 0.022f, alongX ? 0.022f : dashLen,
-                      kMarkLift, paint);
+                      kMarkLift, palette::RoadYellow);
     }
 
-    // Avenues get a double solid line; highways get solid edge lines.
-    if (rc == RoadClass::Avenue) {
+    // Avenues and highways get the pair all the way; highways get white edges too.
+    if (rc == RoadClass::Avenue || rc == RoadClass::Highway || (nearLights && parkSide(c) == 0)) {
         for (float side : {-0.020f, 0.020f})
             addDrapedRect(centre.x + (alongX ? 0.0f : side), centre.z + (alongX ? side : 0.0f),
-                          alongX ? 1.0f : 0.016f, alongX ? 0.016f : 1.0f, kMarkLift, paint);
-    } else if (rc == RoadClass::Highway) {
+                          alongX ? 1.0f : 0.015f, alongX ? 0.015f : 1.0f, kMarkLift, palette::RoadYellow);
+    }
+    if (rc == RoadClass::Highway) {
         const float edge = width * 0.42f;
         const Vec3 a = centre + (alongX ? Vec3{0.0f, 0.0f,  edge} : Vec3{ edge, 0.0f, 0.0f});
         const Vec3 b = centre + (alongX ? Vec3{0.0f, 0.0f, -edge} : Vec3{-edge, 0.0f, 0.0f});
@@ -1052,7 +1159,9 @@ void RoadNetwork::buildKerbs(Coord c, RoadClass rc, uint8_t mask,
         const Vec3 along{-dir.z, 0.0f, dir.x};
         const Vec3 line = centre + dir * (half + kerbW * 0.5f);
         // Run the full width of the tile so it meets its neighbours' kerbs.
-        addKerbStrip(line - along * 0.5f, line + along * 0.5f, dir * -1.0f, kerbW);
+        Vec3 h; const bool lane = isFireLane(c, d), hydrant = hydrantAt(c, d % 2 == 0 ? 1 : 0, h) && ((mask == 0x3) == (d >= 2));
+        addKerbStrip(line - along * 0.5f, line + along * 0.5f, dir * -1.0f, kerbW, lane || hydrant);
+        if (hydrant) addHydrant(h, std::atan2(-dir.x, -dir.z) * kRad2Deg);
     }
 }
 

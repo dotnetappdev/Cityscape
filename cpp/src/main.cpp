@@ -519,20 +519,14 @@ int main(int argc, char** argv) {
                 if (n > bestDensity) { bestDensity = n; heart = {x, z}; }
             }
         if (roadMap) {
-            // An ASCII map of the connection masks, because guessing what a
-            // road tile thinks it is from a screenshot does not work.
-            const int cx = 155, cz = 99;
-            for (int z = cz - 6; z <= cz + 6; ++z) {
-                for (int x = cx - 10; x <= cx + 10; ++x) {
-                    if (roads.classAt({x, z}) == RoadClass::None) { std::printf("."); continue; }
-                    const uint8_t m = roads.maskAt({x, z});
-                    const char* kClass = " fdSAHB";
-                    std::printf("%c%s", kClass[int(roads.classAt({x, z}))],
-                                roads.isRoundabout({x, z}) ? "@" :
-                                (m == 0xF ? "+" : "-"));
-                }
-                std::printf("\n");
+            // Where the street furniture went, so there is somewhere to point a camera.
+            int signs = 0, hydrants = 0; Vec3 at; float facing;
+            for (int z = 0; z < grid->depth(); ++z) for (int x = 0; x < grid->width(); ++x) {
+                for (int d = 0; d < 4; ++d) if (roads.stopSignAt({x, z}, d, at, facing)) { ++signs; if (signs % 6 == 1) std::printf("stop sign: %.1f %.1f faces %.0f\n", at.x, at.z, facing); }
+                for (int k = 0; k < 2; ++k) if (roads.hydrantAt({x, z}, k, at)) { ++hydrants; if (hydrants % 6 == 1) std::printf("hydrant  : %.1f %.1f\n", at.x, at.z); }
             }
+            std::printf("furniture: %d stop signs, %d hydrants\n", signs, hydrants);
+            for (const BuildingInstance& b : registry.buildings()) if (b.def && (b.def->id.rfind("fire_", 0) == 0 || b.def->id.rfind("police_", 0) == 0 || b.def->id.rfind("school", 0) == 0 || b.def->id == "hospital")) std::printf("%-15s: %d %d turned %d\n", b.def->id.c_str(), b.frontDoor.x, b.frontDoor.z, int(b.rotation));
         }
         std::printf("fields   : %d tiles sown", sownTiles);
         if (heart.valid())
@@ -1262,7 +1256,15 @@ int main(int argc, char** argv) {
                 looked = current;
                 std::vector<uint8_t> lanes(city.districts.of.size(), 0);
                 for (size_t i = 0; i < lanes.size(); ++i) { const int d = int(city.districts.of[i]) - 1; lanes[i] = d >= 0 && city.districts.list[d].has(Policy::CycleLanes); }
-                roads.setCycleLanes(lanes); roads.refresh(*grid);
+                // Outside anywhere people might need getting out of in a hurry, the kerb is a fire lane.
+                std::vector<uint8_t> clear(lanes.size(), 0);
+                if (clear.size() == size_t(grid->width()) * size_t(grid->depth())) for (const BuildingInstance& b : registry.buildings()) {
+                    if (!b.def || !b.isComplete()) continue; const std::string& id = b.def->id;
+                    if (!(b.def->category == BuildCategory::Education || id.rfind("fire_", 0) == 0 || id.rfind("police_", 0) == 0 || id == "hospital" || id == "clinic" || id == "town_hall" || (b.def->isGrowable && buildingmesh::estimateHeight(*b.def) > 3.2f))) continue;
+                    const int turn = ((int(b.rotation) % 4) + 4) % 4; const Coord out = turn == 0 ? Coord{0, 1} : turn == 1 ? Coord{1, 0} : turn == 2 ? Coord{0, -1} : Coord{-1, 0}; const int side = out.x > 0 ? 1 : out.x < 0 ? 0 : out.z > 0 ? 3 : 2;
+                    for (int z = 0; z < b.sizeZ(); ++z) for (int x = 0; x < b.sizeX(); ++x) if (const Coord on{b.origin.x + x + out.x, b.origin.z + z + out.z}; grid->inBounds(on) && roads.hasRoad(on)) clear[size_t(on.z * grid->width() + on.x)] |= uint8_t(1u << side);
+                }
+                roads.setFireLanes(clear); roads.setCycleLanes(lanes); roads.refresh(*grid);
                 const int now = city.lines.version * 8 + city.lines.drawing;
                 if (now != rows) { rows = now; agents.follow(*grid, roads, trafficPlan()); street.follow(*grid, roads, city.districts, city.lines, city.population); street.buildRoutes(roads, city.lines); }
             }
@@ -1600,7 +1602,7 @@ int main(int argc, char** argv) {
             // Traffic lights glow, so they can be read from up here.
             if (city.ages.age >= 2 && camera.distance() < 70.0f) agents.eachLamp(roads, [&](const Vec3& at, float facing, int which) {
                 if (which > 2 || flat2(at - look) > 42.0f) return; static const Color glow[] = {{1.0f, 0.16f, 0.10f, 1}, {1.0f, 0.62f, 0.12f, 1}, {0.14f, 1.0f, 0.42f, 1}};
-                const float a = facing * kDeg2Rad; for (float e : {-1.0f, 1.0f}) particles.sprite(at + Vec3{std::sin(a) * 0.075f * e, 0.688f - 0.088f * float(which), std::cos(a) * 0.075f * e} * scale::kStreet, 0.055f + 0.0020f * camera.distance(), glow[which].withAlpha(0.55f), 1.0f, -1.0f);
+                const float a = facing * kDeg2Rad; particles.sprite(at + Vec3{std::sin(a) * 0.075f, 0.688f - 0.088f * float(which), std::cos(a) * 0.075f} * scale::kStreet, 0.055f + 0.0020f * camera.distance(), glow[which].withAlpha(0.55f), 1.0f, -1.0f);
             });
             // Fires in the early ages: a flicker, a glow and a thread of smoke.
             if (city.ages.age < 2) for (const BuildingInstance& b : registry.buildings()) {
@@ -1632,19 +1634,19 @@ int main(int argc, char** argv) {
             if (!inMenu) for (const Player::Beacon& b : player.beacons(world())) {
                 const float h = b.heading * kDeg2Rad; const Vec3 f{std::sin(h), 0.0f, std::cos(h)};
                 if (b.hose) { particles.spray(b.at + f * 0.1f + Vec3{0.0f, 0.40f, 0.0f}, b.to, 77); continue; }
-                const Vec3 side = Vec3{f.z, 0.0f, -f.x} * (std::fmod(t * 2.6f, 1.0f) < 0.5f ? -0.06f : 0.06f); const float roof = b.kind == Trouble::Crime ? 0.183f : b.kind == Trouble::Fire ? 0.352f : 0.324f;
-                particles.sprite(b.at + side + Vec3{0.0f, roof, 0.0f}, 0.10f, Color{0.35f, 0.55f, 1.0f, 1.0f}, 1.0f, -1.0f);
-                particles.sprite(b.at + side + Vec3{0.0f, roof, 0.0f}, 0.50f, Color{0.15f, 0.32f, 1.0f, 0.35f + 0.3f * (1.0f - lit.sky.day)}, 1.0f, -1.0f);
+                const bool flash = std::fmod(t * 2.6f, 1.0f) < 0.5f; const Vec3 side = Vec3{f.z, 0.0f, -f.x} * (flash ? -0.06f : 0.06f); const float roof = b.kind == Trouble::Crime ? 0.183f : b.kind == Trouble::Fire ? 0.352f : 0.324f;
+                particles.sprite(b.at + side + Vec3{0.0f, roof, 0.0f}, 0.10f, flash ? Color{1.0f, 0.22f, 0.16f, 1.0f} : Color{0.35f, 0.55f, 1.0f, 1.0f}, 1.0f, -1.0f);
+                particles.sprite(b.at + side + Vec3{0.0f, roof, 0.0f}, 0.50f, flash ? Color{1.0f, 0.12f, 0.08f, 0.35f + 0.3f * (1.0f - lit.sky.day)} : Color{0.15f, 0.32f, 1.0f, 0.35f + 0.3f * (1.0f - lit.sky.day)}, 1.0f, -1.0f);
             }
             for (const Responder& r : sim.emergencies().responders()) {
                 if (r.state == Responder::State::Returning) continue;
-                // Blue lights, one side then the other.
+                // Red one side, then blue the other.
                 const bool left = std::fmod(t * 2.6f + float(r.incident), 1.0f) < 0.5f;
                 const float h = r.heading * kDeg2Rad;
-                const Vec3 side = Vec3{std::cos(h), 0.0f, -std::sin(h)} * (left ? -0.06f : 0.06f);
+                const Vec3 side = Vec3{std::cos(h), 0.0f, -std::sin(h)} * (left ? -0.06f : 0.06f); const bool flash = left;
                 const float roof = r.kind == Trouble::Crime ? 0.183f : r.kind == Trouble::Fire ? 0.352f : 0.324f;
-                particles.sprite(r.position + side + Vec3{0.0f, roof, 0.0f}, 0.10f, Color{0.35f, 0.55f, 1.0f, 1.0f}, 1.0f, -1.0f);
-                particles.sprite(r.position + side + Vec3{0.0f, roof, 0.0f}, 0.50f, Color{0.15f, 0.32f, 1.0f, 0.35f + 0.3f * (1.0f - lit.sky.day)}, 1.0f, -1.0f);
+                particles.sprite(r.position + side + Vec3{0.0f, roof, 0.0f}, 0.10f, flash ? Color{1.0f, 0.22f, 0.16f, 1.0f} : Color{0.35f, 0.55f, 1.0f, 1.0f}, 1.0f, -1.0f);
+                particles.sprite(r.position + side + Vec3{0.0f, roof, 0.0f}, 0.50f, flash ? Color{1.0f, 0.12f, 0.08f, 0.35f + 0.3f * (1.0f - lit.sky.day)} : Color{0.15f, 0.32f, 1.0f, 0.35f + 0.3f * (1.0f - lit.sky.day)}, 1.0f, -1.0f);
                 if (r.kind != Trouble::Fire || r.state != Responder::State::Working) continue;
                 for (const Incident& i : sim.emergencies().incidents()) {
                     if (i.id != r.incident) continue;

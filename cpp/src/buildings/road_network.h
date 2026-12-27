@@ -108,8 +108,19 @@ public:
     static constexpr int kBays = 2;
     bool  bayAt(Coord c, int bay, Vec3& at, float& heading) const;
     float halfWidthAt(Coord c) const;                    // of the carriageway, kerb to centre
+    // Kerbs kept clear for the fire engine, one bit a side in the order of the four
+    // neighbours. Painted red, and nobody parks there.
+    void  setFireLanes(const std::vector<uint8_t>& sides);
+    bool  isFireLane(Coord c, int d) const { return age_ >= 2 && !fire_.empty() && inBounds(c) && (fire_[size_t(index(c))] >> d & 1u); }
+    // A fire hydrant at the kerb; `side` is 0 or 1, as for trees.
+    bool  hydrantAt(Coord c, int side, Vec3& base) const;
+    // The octagon that faces whoever comes up the stem of a T.
+    bool  isAllWayStop(Coord c) const;
+    bool  stopSignAt(Coord c, int d, Vec3& base, float& facing) const;
+    // The heads of a signal, from the foot of its post: over the lane, and on the post.
+    static constexpr Vec3 kMastHead{-0.285f, 0.31f, 0.0f}, kPostHead{0.0f, 0.02f, 0.0f};
     // The signal that faces traffic arriving along arm `d` of a junction: on
-    // the driver's left, just past the stop line.
+    // the far corner, with an arm out over the lane.
     bool  signalAt(Coord c, int d, Vec3& base, float& facing) const;
     float surfaceY(Coord c) const;
     // Dirt tracks and cobbles have no lamps, lights or roundabouts.
@@ -166,11 +177,15 @@ private:
     // A kerb that follows the ground along a straight run. A flat slab on a
     // slope is half buried at one end and hanging at the other, which is what
     // broke the pavement into pieces.
-    void  addKerbStrip(const Vec3& from, const Vec3& to, const Vec3& inward, float kerbW);
+    void  addKerbStrip(const Vec3& from, const Vec3& to, const Vec3& inward, float kerbW, bool red = false);
     // The island in the middle of a roundabout, kerbed and planted.
     void  addRoundaboutIsland(const Vec3& centre, float radius);
     // A signal head on a pole, facing the given heading in degrees.
-    void  addTrafficSignal(const Vec3& pos, float facing);
+    void  addTrafficSignal(const Vec3& pos, float facing, const std::string& street);
+    void  addStopSign(const Vec3& pos, float facing);
+    void  addHydrant(const Vec3& pos, float facing);
+    // Letters laid on the road. `along` runs the way they are read, `up` to their tops; both in metres of map.
+    void  stencil(const std::string& text, const Vec3& middle, const Vec3& along, const Vec3& up, const Color& col);
     void  addStreetLamp(const Vec3& pos, float facing);
     // A junction's rounded corner, paved all the way in.
     void  addPavedCorner(const Vec3& pivot, float a0, float a1, float radius);
@@ -196,7 +211,7 @@ private:
     float deckYAt(Coord c, float x, float z) const;
     void  addDrapedPrism(float x0, float z0, float x1, float z1, float lo, float hi,
                          const Color& col);
-    std::vector<uint8_t>   cycle_, control_;
+    std::vector<uint8_t>   cycle_, control_, fire_;
     std::vector<uint8_t>   mask_;
     std::vector<float>     wear_;      // 0-1, rises with traffic, drives the worn look
     std::vector<float>     traffic_;   // smoothed volume per tile, for the overlay

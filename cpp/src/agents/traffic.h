@@ -120,6 +120,7 @@ private:
         int   line = -1; size_t leg = 0;    // on one of the player's bus lines, heading for stop `leg`
         float dwell = 0.0f;
         bool     there = false;
+        Coord    halted = Coord::invalid();     // the stop sign it has already stopped for
         uint32_t crew = 0, trip = 0; Duty duty = Duty::None;
         // How far over from the lane, towards the kerb: the front wheels, the back ones, and whatever is towed.
         float aside = 0.0f, trail = 0.0f, tow = 0.0f, barge = 0.0f;

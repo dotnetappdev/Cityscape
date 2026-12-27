@@ -13,7 +13,7 @@
 namespace cityscape {
 namespace {
 
-// Vehicles drive on the left of the centre line, pedestrians keep to the kerb.
+// Vehicles drive on the right of the centre line, pedestrians keep to the kerb.
 constexpr float kVehicleLane    = 0.17f;
 constexpr float kPedestrianLane = 0.44f;
 constexpr float kS = scale::kStreet;
@@ -79,11 +79,11 @@ void AgentManager::initialise(const WorldGrid& grid, const RoadNetwork& roads, i
 
     builder.clear(); citizenmesh::shopping(builder);
     bagTemplate_ = {builder.vertices(), builder.indices()};
-    // Lamps for both faces of a signal, and the two little men.
+    // Lamps for the face of a signal, and the two little men.
     const Color lens[] = {palette::hex("FF3B2B"), palette::hex("FFB52E"), palette::hex("3CF08A")};
     for (int i = 0; i < 5; ++i) {
         builder.clear();
-        for (int back = 0; back < 2; ++back) {
+        for (int back = 0; back < (i < 3 ? 1 : 2); ++back) {
             builder.pushMatrix(); builder.scale(scale::kStreet); builder.rotateY((i < 3 ? 0.0f : 90.0f) + float(back) * 180.0f);
             if (i < 3) {
                 const float y = 0.688f - 0.088f * float(i); const auto at = [&](int q) { const float a = float(q) / 12.0f * kTwoPi; return Vec3{std::cos(a) * 0.031f, y + std::sin(a) * 0.031f, 0.0605f}; };
@@ -796,7 +796,7 @@ void AgentManager::parkCars(const WorldGrid& grid, const RoadNetwork& roads, con
             if (was != bays_.end() && was->second.seen && std::fabs(was->second.at.y - b.at.y) < 0.01f) { now[id] = was->second; continue; }
             const uint32_t turn = uint32_t(clock_ / 75.0f + float(own % 64u) / 64.0f), h = mix(own + turn * 40503u); const float r = float(h % 1000u) * 0.001f, q = float((h >> 10) % 1000u) * 0.001f;
             // Fewer beside empty ground than outside somebody's door.
-            const float a = b.heading * kDeg2Rad; const Vec3 left{std::cos(a), 0, -std::sin(a)}, f{std::sin(a), 0, std::cos(a)}; const Coord by{int(std::floor(b.at.x + left.x * 0.5f)), int(std::floor(b.at.z + left.z * 0.5f))};
+            const float a = b.heading * kDeg2Rad; const Vec3 kerb{-std::cos(a), 0, std::sin(a)}, f{std::sin(a), 0, std::cos(a)}; const Coord by{int(std::floor(b.at.x + kerb.x * 0.5f)), int(std::floor(b.at.z + kerb.z * 0.5f))};
             b.full = r < (grid.inBounds(by) && grid.at(by).isOccupied() ? 0.72f : 0.40f); b.variant = uint8_t((h >> 20) % uint32_t(Traffic::kVariants));
             b.kind = age == 2 ? VehicleKind::VintageCar : age >= 4 && q > 0.55f ? VehicleKind::HoverCar : q < 0.17f ? VehicleKind::Hatchback : q < 0.29f ? VehicleKind::Car : q < 0.37f ? VehicleKind::Estate : q < 0.48f ? VehicleKind::Suv : q < 0.51f ? VehicleKind::Sports : q < 0.57f ? VehicleKind::Van : q < 0.61f ? VehicleKind::Pickup : q < 0.78f ? VehicleKind::Hatchback : q < 0.90f ? VehicleKind::Car : VehicleKind::Suv;
             const float l = vehiclemesh::length(b.kind) * 0.32f; b.pitch = std::atan2(roads.surfaceYAt(b.at.x + f.x * l, b.at.z + f.z * l) - roads.surfaceYAt(b.at.x - f.x * l, b.at.z - f.z * l), 2.0f * l) * kRad2Deg;

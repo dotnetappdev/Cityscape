@@ -1292,7 +1292,7 @@ void Hud::drawJunction(Frame& f) {
     f.close(x + w - 44, y + 12);
     f.text(x + 16, y + 54, 13, junction_.jam > 0.6f ? t.bad : t.dim, junction_.jam > 0.6f ? "Badly jammed" : junction_.jam > 0.3f ? "Busy, but moving" : "Flowing well");
     RoadNetwork::Control c = junction_.control; const RoadNetwork::Control was = c;
-    const struct { J k; const char* n; } kinds[] = {{J::Automatic, "Automatic"}, {J::Lights, "Traffic lights"}, {J::Roundabout, "Roundabout"}, {J::GiveWay, "Give way"}};
+    const struct { J k; const char* n; } kinds[] = {{J::Automatic, "Automatic"}, {J::Lights, "Traffic lights"}, {J::Roundabout, "Roundabout"}, {J::GiveWay, "Stop signs"}};
     for (int i = 0; i < 4; ++i) { const bool can = kinds[i].k != J::Roundabout || junction_.ways == 4; if (f.button(x + 14 + float(i % 2) * 152, y + 74 + float(i / 2) * 42, 148, 36, kinds[i].n, c.kind == kinds[i].k, can, 13)) c.kind = kinds[i].k; }
     static const char* say[] = {"The city decides what suits it.", "Best where two busy roads cross.", "Keeps moving. Good for steady traffic.", "Fine for quiet streets."};
     f.text(x + 16, y + 176, 13, t.dim, junction_.ways < 4 && c.kind == J::Automatic ? "Three ways in, so no roundabout here." : say[int(c.kind)]);

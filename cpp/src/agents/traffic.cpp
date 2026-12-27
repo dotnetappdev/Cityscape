@@ -8,14 +8,15 @@
 namespace cityscape {
 namespace {
 
-constexpr float kLane = 0.17f;          // left of the centre line
+constexpr float kLane = 0.17f;          // right of the centre line
 constexpr float kIsland = 0.385f;        // how far out traffic circles a roundabout
 constexpr float kGap = 0.09f;           // left between bumpers in a queue
 constexpr float kBrake = 2.2f;
 
 Vec3 centreOf(Coord c) { return {float(c.x) + 0.5f, 0.0f, float(c.z) + 0.5f}; }
 Vec3 dirOf(Coord a, Coord b) { return {float(b.x - a.x), 0.0f, float(b.z - a.z)}; }
-Vec3 leftOf(const Vec3& d) { return {d.z, 0.0f, -d.x}; }
+// Towards the near kerb, which is on the right: everything here follows from this line.
+Vec3 kerbOf(const Vec3& d) { return {-d.z, 0.0f, d.x}; }
 float dot2(const Vec3& a, const Vec3& b) { return a.x * b.x + a.z * b.z; }
 int waysOf(uint8_t m) { return int(m & 1u) + int((m >> 1) & 1u) + int((m >> 2) & 1u) + int((m >> 3) & 1u); }
 
@@ -29,7 +30,7 @@ static float axleOn(const RoadNetwork& roads, const std::vector<Coord>& path, fl
     for (int i = std::max(1, k - 1); i <= std::min(k + 1, int(path.size()) - 2); ++i) {
         if (!roads.isRoundabout(path[size_t(i)])) continue;
         const Vec3 in = dirOf(path[size_t(i - 1)], path[size_t(i)]), out = dirOf(path[size_t(i)], path[size_t(i + 1)]);
-        const float side = dot2(leftOf(in), out); if (side > 0.5f) continue;
+        const float side = dot2(kerbOf(in), out); if (side > 0.5f) continue;
         const float target = side < -0.5f ? 0.40f : 0.62f, off = std::fabs(s - float(i));
         shrink = std::min(shrink, lerpf(target, 1.0f, smoothstepf(0.35f, 0.8f, off)));
     }
@@ -51,16 +52,16 @@ Vec3 Traffic::lanePoint(const RoadNetwork& roads, const std::vector<Coord>& path
     const Vec3 in  = k > 0     ? dirOf(path[size_t(k - 1)], path[size_t(k)]) : dirOf(path[0], path[1]);
     const Vec3 out = k < n - 1 ? dirOf(path[size_t(k)], path[size_t(k + 1)]) : in;
     const Vec3 c = centreOf(path[size_t(k)]);
-    const Vec3 enter = c - in * 0.5f + leftOf(in) * lane, leave = c + out * 0.5f + leftOf(out) * lane;
+    const Vec3 enter = c - in * 0.5f + kerbOf(in) * lane, leave = c + out * 0.5f + kerbOf(out) * lane;
     const float turn = in.x * out.z - in.z * out.x;       // not zero on a corner
 
-    // First exit off a roundabout is just a left turn.
-    if (roads.isRoundabout(path[size_t(k)]) && dot2(leftOf(in), out) < 0.5f) {
-        // Clockwise from where we came in to where we go out, seen from above.
+    // First exit off a roundabout is just a right turn.
+    if (roads.isRoundabout(path[size_t(k)]) && dot2(kerbOf(in), out) < 0.5f) {
+        // Anticlockwise from where we came in to where we go out, seen from above.
         const Vec3 a = enter - c, b = leave - c;
         float a0 = std::atan2(a.z, a.x), a1 = std::atan2(b.z, b.x);
-        // Which way round is clockwise follows from which side we drive on.
-        while (a1 < a0) a1 += kTwoPi;
+        // Which way round follows from which side we drive on.
+        while (a1 > a0) a1 -= kTwoPi;
         const float u = clampf((t - 0.18f) / 0.64f, 0.0f, 1.0f);
         const float ang = lerpf(a0, a1, u);
         const Vec3 ring = c + Vec3{std::cos(ang), 0.0f, std::sin(ang)} * kIsland;
@@ -74,10 +75,10 @@ Vec3 Traffic::lanePoint(const RoadNetwork& roads, const std::vector<Coord>& path
         const auto same = [&](int j) { const Coord by{here.x + int(std::lround(in.x)) * j, here.z + int(std::lround(in.z)) * j}; return roads.parkSide(by) == kept ? 1.0f : 0.0f; };
         const float over = t < 0.5f ? lerpf(same(-1), 1.0f, smoothstepf(0.0f, 0.5f, t)) : lerpf(1.0f, same(1), smoothstepf(0.5f, 1.0f, t));
         const Vec3 away = std::fabs(in.x) > 0.5f ? Vec3{0, 0, -float(kept)} : Vec3{-float(kept), 0, 0};
-        return c + in * (t - 0.5f) + leftOf(in) * lerpf(lane, clampf(lane, -0.128f, 0.128f), over) + away * (0.105f * over);
+        return c + in * (t - 0.5f) + kerbOf(in) * lerpf(lane, clampf(lane, -0.128f, 0.128f), over) + away * (0.105f * over);
     }
     // A curve that leaves along `in` and arrives along `out`.
-    const Vec3 corner = c + leftOf(in) * lane + leftOf(out) * lane;
+    const Vec3 corner = c + kerbOf(in) * lane + kerbOf(out) * lane;
     const Vec3 p = enter + (corner - enter) * t, q = corner + (leave - corner) * t;
     return p + (q - p) * t;
 }
@@ -295,7 +296,7 @@ void Traffic::report(RoadNetwork& roads) const {
 
 Vec3 Traffic::wheels(const RoadNetwork& roads, const std::vector<Coord>& path, float s, float aside) {
     const Vec3 p = ride(roads, path, s); if (std::fabs(aside) < 0.001f) return p;
-    return p + leftOf((ride(roads, path, s + 0.06f) - ride(roads, path, s - 0.06f)).normalised()) * aside;
+    return p + kerbOf((ride(roads, path, s + 0.06f) - ride(roads, path, s - 0.06f)).normalised()) * aside;
 }
 
 void Traffic::setCrews(const std::vector<Crew>& crews) {
@@ -374,7 +375,7 @@ Traffic::Manners Traffic::manners(const RoadNetwork& roads, size_t self) const {
     const Vec3 in = k > 0 ? dirOf(me.path[size_t(k - 1)], here) : dirOf(me.path[0], me.path[1]), out = k < n - 1 ? dirOf(here, me.path[size_t(k + 1)]) : in;
     const auto plain = [&](Coord c) { return waysOf(roads.maskAt(c)) < 3 && !roads.isRoundabout(c) && !roads.rails().has(c); };
     const bool straight = dot2(in, out) > 0.5f && plain(here); const float hw = halfWidth(me), kerb = roads.halfWidthAt(here) - hw + (hw > 0.12f ? 0.07f : 0.04f);    // two wheels up on the pavement
-    const int kept = roads.parkSide(here); const Vec3 left = leftOf(in); const bool parkedOnMine = kept != 0 && (std::fabs(in.x) > 0.5f ? left.z : left.x) * float(kept) > 0.0f;
+    const int kept = roads.parkSide(here); const Vec3 left = kerbOf(in); const bool parkedOnMine = kept != 0 && (std::fabs(in.x) > 0.5f ? left.z : left.x) * float(kept) > 0.0f;
     const float over = kept == 0 ? kerb - kLane : parkedOnMine ? 0.0f : kerb - 0.233f;
 
     if (me.duty == Duty::Going || me.duty == Duty::Working) {
@@ -451,7 +452,7 @@ float Traffic::gapFor(const RoadNetwork& roads, size_t self, float target) const
             const Car& o = cars_[size_t(i)]; if (size_t(i) == self || o.size < 0.3f) continue;
             float best = 1.0e9f, at = 0.0f; Vec3 near{}, way{}; for (int q = 0; q <= 10; ++q) { const float s = float(k) - 0.5f + float(q) * 0.1f; const Vec3 p = lanePoint(roads, me.path, s); const float d = (p.x - o.at.x) * (p.x - o.at.x) + (p.z - o.at.z) * (p.z - o.at.z); if (d < best) { best = d; at = s; near = p; } }
             way = (lanePoint(roads, me.path, at + 0.05f) - lanePoint(roads, me.path, at - 0.05f)).normalised(); at += dot2(o.at - near, way);
-            const float a = o.heading * kDeg2Rad; const Vec3 od{std::sin(a), 0, std::cos(a)}; const float c = std::fabs(dot2(od, way)), s = std::sqrt(std::max(0.0f, 1.0f - c * c)), lateral = dot2(o.at - near, leftOf(way)), long_ = c * o.length * 0.5f + s * halfWidth(o), wide = c * halfWidth(o) + s * o.length * 0.5f;
+            const float a = o.heading * kDeg2Rad; const Vec3 od{std::sin(a), 0, std::cos(a)}; const float c = std::fabs(dot2(od, way)), s = std::sqrt(std::max(0.0f, 1.0f - c * c)), lateral = dot2(o.at - near, kerbOf(way)), long_ = c * o.length * 0.5f + s * halfWidth(o), wide = c * halfWidth(o) + s * o.length * 0.5f;
             const float off = at - me.s; if (off < long_ * 0.6f || best > 0.7f) continue;                 // alongside already
             if (dot2(od, way) < -0.4f && std::fabs(target) < 0.04f && std::fabs(me.aside) < 0.05f) continue;     // each in their own lane
             const float mine = clampf(target, me.aside - off * 0.45f, me.aside + off * 0.45f); if (std::fabs(lateral - mine) > hw + wide - 0.02f) continue;
@@ -473,7 +474,7 @@ int Traffic::crewClashes() const {
     for (const Car& c : cars_) if (c.crew != 0 && c.size > 0.9f) for (const Car& o : cars_) {
         if (&o == &c || o.path.size() < 2 || o.size < 0.9f || (o.crew != 0 && o.crew < c.crew)) continue;
         const float a = c.heading * kDeg2Rad, b = o.heading * kDeg2Rad; const Vec3 f{std::sin(a), 0, std::cos(a)}, g{std::sin(b), 0, std::cos(b)}, d = o.at - c.at; const float k = std::fabs(dot2(f, g)), s = std::sqrt(std::max(0.0f, 1 - k * k));
-        const bool hit = std::fabs(dot2(d, f)) < c.length * 0.5f + k * o.length * 0.5f + s * halfWidth(o) - 0.04f && std::fabs(dot2(d, leftOf(f))) < halfWidth(c) + k * halfWidth(o) + s * o.length * 0.5f - 0.04f; n += hit;
+        const bool hit = std::fabs(dot2(d, f)) < c.length * 0.5f + k * o.length * 0.5f + s * halfWidth(o) - 0.04f && std::fabs(dot2(d, kerbOf(f))) < halfWidth(c) + k * halfWidth(o) + s * o.length * 0.5f - 0.04f; n += hit;
     }
     return n;
 }
@@ -525,11 +526,11 @@ float Traffic::room(const RoadNetwork& roads, size_t self, bool round) const {
                     const Vec3 od{std::sin(a), 0.0f, std::cos(a)};
                     if (island) {
                         // Give way to anyone about to come past the entry.
-                        const Vec3 enter = centreOf(c) - in * 0.5f + leftOf(in) * kLane;
+                        const Vec3 enter = centreOf(c) - in * 0.5f + kerbOf(in) * kLane;
                         const Vec3 d{o.at.x - enter.x, 0.0f, o.at.z - enter.z};
                         if (d.length() < 0.5f && dot2(od, in) < 0.8f) hold = true;
                     } else if (std::fabs(dot2(od, in)) < 0.75f) hold = true;      // crossing us
-                    else if (dot2(od, in) < 0.0f && in.x * out.z - in.z * out.x != 0.0f && dot2(leftOf(in), out) < 0.0f)
+                    else if (dot2(od, in) < 0.0f && in.x * out.z - in.z * out.x != 0.0f && dot2(kerbOf(in), out) < 0.0f)
                         hold = true;                           // turning across what is coming
                 }
             // Do not enter if there is nowhere to go on the far side.
@@ -545,6 +546,12 @@ float Traffic::room(const RoadNetwork& roads, size_t self, bool round) const {
                         if (along - tail < me.length * 0.6f) hold = true;
                     }
             }
+            // At an all-way stop, whoever has been there longest goes first.
+            if (!hold && me.halted == c && roads.isAllWayStop(c)) for (size_t j = 0; j < cars_.size(); ++j) if (const Car& o = cars_[j]; j != self && o.halted == c && o.path.size() >= 2 && o.s < float(o.path.size()) - 1.0f && o.path[size_t(std::clamp(int(std::floor(o.s + 0.5f)), 0, int(o.path.size()) - 1))] != c) {
+                const float a = o.heading * kDeg2Rad; const Vec3 od{std::sin(a), 0.0f, std::cos(a)}; if (std::fabs(dot2(od, in)) < 0.75f && (o.waiting > me.waiting || (o.waiting == me.waiting && j < self))) hold = true;
+            }
+            // A stop sign means stop, even with nobody about.
+            if (!hold && me.halted != c && k > 0 && me.speed < 9.0f) { Vec3 post; float facing; const Coord from = me.path[size_t(k - 1)]; for (int d = 0; d < 4; ++d) if (c + gridmath::kNeighbours4[size_t(d)] == from && roads.stopSignAt(c, d, post, facing)) { clear = std::min(clear, line - front); hold = true; } if (hold) break; }
             if (hold && (!patient || me.waiting < 5.0f + float(self % 5))) { clear = std::min(clear, line - front); break; }
         }
 
@@ -561,7 +568,7 @@ float Traffic::room(const RoadNetwork& roads, size_t self, bool round) const {
             float best = 1.0e9f, at = 0.0f;
             for (int q = 0; q <= 8; ++q) {
                 const float s = float(k) - 0.5f + float(q) / 8.0f;
-                const Vec3 p = lanePoint(roads, me.path, s) + leftOf(od) * std::max(0.0f, o.aside);     // drawn in, it is still in front
+                const Vec3 p = lanePoint(roads, me.path, s) + kerbOf(od) * std::max(0.0f, o.aside);     // drawn in, it is still in front
                 const float d = (p.x - o.at.x) * (p.x - o.at.x) + (p.z - o.at.z) * (p.z - o.at.z);
                 if (d < best) { best = d; at = s; }
             }
@@ -623,6 +630,8 @@ void Traffic::update(const RoadNetwork& roads, float dt) {
             if (c.s > end - 0.7f) { c.path.clear(); c.retry = rng_.range(0.2f, 1.5f); continue; }
         }
 
+        // Stopped at a stop sign: now it may go when the way is clear.
+        { const int k = std::clamp(int(std::floor(c.s + 0.5f)), 0, int(c.path.size()) - 1); if (k + 1 < int(c.path.size()) && c.speed < 0.07f && float(k) + 0.5f - 0.115f - c.s - c.length * 0.5f < 0.16f) c.halted = c.path[size_t(k + 1)]; else if (c.path[size_t(k)] == c.halted && c.s > float(k)) c.halted = Coord::invalid(); }
         const Manners m = manners(roads, i); bool heard = false; for (const Siren& w : sirens_) heard = heard || (w.car != i && (cars_[w.car].at - c.at).length() < 3.5f); if (c.crew != 0) heard = false;
         float clear = room(roads, i, m.round); const bool siren = c.duty == Duty::Going;
         if (siren || m.round || c.aside < -0.03f) clear = std::min(clear, gapFor(roads, i, m.aside));
@@ -715,9 +724,9 @@ void Traffic::eachLamp(const RoadNetwork& roads, const std::function<void(const 
             Vec3 at; float facing;
             if (!roads.signalAt(c, d, at, facing)) continue;
             const Light l = signal(roads, c, d >= 2);
-            if (l == Light::Red || l == Light::RedAmber) emit(at, facing, 0);
-            if (l == Light::Amber || l == Light::RedAmber) emit(at, facing, 1);
-            if (l == Light::Green) emit(at, facing, 2);
+            // Red goes straight to green over here. One head over the lane, one on the post.
+            const int lit = l == Light::Green ? 2 : l == Light::Amber ? 1 : 0; const float a = facing * kDeg2Rad;
+            for (const Vec3& h : {RoadNetwork::kMastHead, RoadNetwork::kPostHead}) emit(at + Vec3{h.x * std::cos(a) + h.z * std::sin(a), h.y, -h.x * std::sin(a) + h.z * std::cos(a)}, facing, lit);
             emit(at, facing, l == Light::Red ? 4 : 3);          // the red and green man
         }
 }

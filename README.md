@@ -56,6 +56,8 @@ on your own graphics card.
 | ![The airport](docs/images/runway.jpg)<br>The airport | ![The air base](docs/images/air-base.jpg)<br>The air base |
 | ![The railway](docs/images/railway.jpg)<br>The railway | ![A city street](docs/images/street.jpg)<br>A city street |
 | ![Farms and orchards](docs/images/farms.jpg)<br>Farms and orchards | ![Rain](docs/images/rain.jpg)<br>Rain |
+| ![A fire lane outside the fire station](docs/images/fire-lane.jpg)<br>A fire lane outside the fire station | ![Traffic lights on arms over the road](docs/images/american-junction.jpg)<br>Lights over the road |
+| ![An all-way stop](docs/images/stop-signs.jpg)<br>An all-way stop | ![Driving the fire engine](docs/images/siren-drive.jpg)<br>Driving the fire engine, siren on |
 | ![Water pipes](docs/images/water-pipes.jpg)<br>Water pipes | ![Sewers](docs/images/sewers.jpg)<br>Sewers |
 | ![Power cables](docs/images/power.jpg)<br>Power cables | ![Fire cover](docs/images/fire-cover.jpg)<br>Fire cover |
 | ![Disaster switches](docs/images/disasters.jpg)<br>Disaster switches | ![Junction control](docs/images/junction.jpg)<br>Junction control |
@@ -154,7 +156,7 @@ seconds at normal speed. The speeds are pause, 1x, 3x and 10x.
 - **Bus lines** (`L`). Pick Draw a new line and click streets in turn. Click the
   first stop again to finish.
 - **Junctions.** Click one with no tool in hand to make it traffic lights, a
-  roundabout or a give way, and to change how long the lights stay green.
+  roundabout or stop signs, and to change how long the lights stay green.
 - **Disasters** (`X`): tornado, earthquake, flood, meteor, lightning and wildfire. Each has its own on and off switch.
   A storm shelter gives more warning and keeps people safer. One button rebuilds
   what was lost at half price. Set them to Never if you would rather not.
@@ -216,6 +218,7 @@ Press `F`, or click somebody and choose *Be them*. `Esc` makes you the mayor aga
 | `C` | Have a car brought to you |
 | `1` to `6` | Pick from the list when you are indoors |
 | In a car | `W` `S` to drive, `A` `D` to steer, `Space` for the horn and brake |
+| In a fire engine, police car or ambulance | The same, and `Q` for the siren. Traffic pulls over and the lights turn green. Go into a fire, police or medical building to take one out, then follow the arrow to a call and stop outside |
 | In a plane | `W` `S` throttle, `A` `D` turn, `Space` or the mouse to pull up, `Shift` to push down |
 | In a helicopter | `Space` up, `Shift` down, `W` `A` `S` `D` to fly |
 | In sport | Aim with the mouse or `A` `D`, hold `Space` for power, let go |
@@ -322,7 +325,7 @@ Useful while developing, and for reproducing a particular view.
 | `--incident NAME` | Set off a `fire`, `crime` or `medical` call |
 | `--age N` | The age to start in, 0 for the Stone Age to 4 for the Space Age |
 | `--play moon`, `--play mars` | Go straight there. Add `--play-near land`, `walk`, `base` or `rover` |
-| `--play WHAT` | Begin in the street: `walk`, `car`, `heli`, `light`, `airliner`, `jet`, `work`, `penalties`, `ice`, `hoops`, `fieldgoals`, `batting`, `golf` or `rally` |
+| `--play WHAT` | Begin in the street: `walk`, `car`, `fire`, `police`, `ambulance`, `heli`, `light`, `airliner`, `jet`, `work`, `penalties`, `ice`, `hoops`, `fieldgoals`, `batting`, `golf` or `rally` |
 | `--play-near ID`, `--play-keys T KEYS` | Start at a building; hold these keys from T seconds, such as `w,shift` |
 | `--disasters-only N` | Allow only one kind of disaster, 0 to 5 |
 | `--disaster NAME`, `--disaster-time S` | Begin with a `tornado`, `earthquake`, `flood`, `meteor`, `lightning` or `wildfire`, S seconds in |
