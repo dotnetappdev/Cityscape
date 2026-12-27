@@ -25,7 +25,7 @@ void Emergencies::initialise(const WorldGrid& grid, int32_t seed) {
     pathfinder_.initialise(grid.width(), grid.depth());
     rng_.reseed(seed);
     incidents_.clear();
-    responders_.clear();
+    responders_.clear(); credit_.clear(); volunteer_ = {};
     nextId_ = 1;
     for (int k = 0; k < int(Trouble::Count); ++k) answered_[k] = missed_[k] = 0;
 }
@@ -95,7 +95,7 @@ void Emergencies::strike(const BuildingRegistry& buildings, BuildingRegistry& ta
     }
 }
 
-bool Emergencies::dispatch(const RoadNetwork& roads, const BuildingRegistry& buildings, Incident& call) {
+void Emergencies::reach(const RoadNetwork& roads, const BuildingRegistry& buildings, Incident& call) const {
     // A pump house faces the water. Crews pull up on whatever road it has.
     if (!roads.hasRoad(call.road)) {
         const BuildingInstance& b = buildings.buildings()[size_t(call.building)];
@@ -104,6 +104,22 @@ bool Emergencies::dispatch(const RoadNetwork& roads, const BuildingRegistry& bui
         call.door = {clampf(road.x, float(b.origin.x), float(b.origin.x + b.sizeX())), b.worldCentre.y,
                      clampf(road.z, float(b.origin.z), float(b.origin.z + b.sizeZ()))};
     }
+}
+
+bool Emergencies::withYou(const Incident& call) const {
+    if (!volunteer_.on || !volunteer_.stopped || volunteer_.kind != call.kind) return false;
+    const auto near = [&](float x, float z) { return std::hypot(volunteer_.at.x - x, volunteer_.at.z - z) < 1.35f; };
+    return near(float(call.road.x) + 0.5f, float(call.road.z) + 0.5f) || near(call.door.x, call.door.z);
+}
+
+int Emergencies::claim(Trouble kind, const Vec3& from) {
+    Incident* best = nullptr; float least = 1e9f;
+    for (Incident& i : incidents_) if (!i.over && i.kind == kind) { const float d = std::hypot(i.door.x - from.x, i.door.z - from.z) + (i.sent > 0 ? 40.0f : 0.0f); if (d < least) { least = d; best = &i; } }
+    if (!best) return 0; best->yours = true; return best->id;
+}
+
+bool Emergencies::dispatch(const RoadNetwork& roads, const BuildingRegistry& buildings, Incident& call) {
+    reach(roads, buildings, call);
     // Nearest first, by straight line; the route decides if it can get there.
     std::vector<std::pair<int, const BuildingInstance*>> near;
     for (const BuildingInstance& b : buildings.buildings()) {
@@ -175,7 +191,7 @@ void Emergencies::update(WorldGrid& grid, const RoadNetwork& roads, BuildingRegi
 
     for (float& u : city.unanswered) u = std::max(0.0f, u - hours * 0.02f);
     auto finish = [&](Incident& call, bool helped) {
-        call.over = true;
+        call.over = true; if (helped && withYou(call)) credit_.push_back(call.id);
         ++(helped ? answered_ : missed_)[int(call.kind)];
         float& u = city.unanswered[int(call.kind)];
         u = helped ? std::max(0.0f, u - 0.1f) : std::min(1.0f, u + 0.34f);
@@ -190,9 +206,11 @@ void Emergencies::update(WorldGrid& grid, const RoadNetwork& roads, BuildingRegi
         call.age += hours;
         BuildingInstance& b = buildings.mutableBuildings()[size_t(call.building)];
         if (!b.def) { finish(call, false); continue; }
+        if (!roads.hasRoad(call.road)) reach(roads, buildings, call);
+        const int here = call.onScene + (withYou(call) ? 2 : 0);       // you put your back into it
 
         const int wanted = call.kind == Trouble::Fire && b.fireIntensity > 0.5f ? 2 : 1;
-        if (call.sent < wanted && call.age >= call.nextTry) {
+        if (call.sent < wanted && call.age >= call.nextTry && !(call.yours && volunteer_.on && call.age < 4.0f) && !withYou(call)) {
             const bool first = call.sent == 0;
             const bool went = dispatch(roads, buildings, call);
             if (!went && first && call.nextTry == 0.0f && announce) {
@@ -205,7 +223,7 @@ void Emergencies::update(WorldGrid& grid, const RoadNetwork& roads, BuildingRegi
         }
 
         if (call.kind == Trouble::Fire) {
-            b.fireIntensity += hours * (call.onScene > 0 ? -0.28f * float(call.onScene) : 0.13f);
+            b.fireIntensity += hours * (here > 0 ? -0.28f * float(here) : 0.13f);
             b.fireIntensity = std::min(b.fireIntensity, 1.0f);
             b.condition -= std::max(0.0f, b.fireIntensity) * 0.075f * hours;
             if (b.fireIntensity <= 0.0f) {
@@ -216,7 +234,7 @@ void Emergencies::update(WorldGrid& grid, const RoadNetwork& roads, BuildingRegi
             } else if (b.condition <= 0.0f) {
                 burnDown(grid, buildings, b);
                 finish(call, false);
-            } else if (b.fireIntensity > 0.85f && call.onScene == 0 && incidents_.size() < 12 && rng_.chance(0.035f * hours)) {
+            } else if (b.fireIntensity > 0.85f && here == 0 && incidents_.size() < 12 && rng_.chance(0.035f * hours)) {
                 // Left to itself it reaches the house next door.
                 const Coord n{b.origin.x + rng_.range(-3, b.sizeX() + 3), b.origin.z + rng_.range(-3, b.sizeZ() + 3)};
                 const BuildingInstance* next = buildings.at(n);
@@ -224,9 +242,9 @@ void Emergencies::update(WorldGrid& grid, const RoadNetwork& roads, BuildingRegi
             }
             continue;
         }
-        if (call.onScene > 0) call.work -= hours * float(call.onScene);
+        if (here > 0) call.work -= hours * float(here);
         if (call.work <= 0.0f) finish(call, true);
-        else if (call.age > (call.kind == Trouble::Crime ? 6.0f : 8.0f) && call.onScene == 0) {
+        else if (call.age > (call.kind == Trouble::Crime ? 6.0f : 8.0f) + (call.yours ? 3.0f : 0.0f) && here == 0) {
             if (announce) {
                 if (call.kind == Trouble::Crime) announce("They got away", "Police did not reach the " + b.def->displayName + " in time", b.worldCentre, 2);
                 else announce("No ambulance came", "They had to make their own way to be seen", b.worldCentre, 2);

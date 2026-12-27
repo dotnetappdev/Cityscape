@@ -28,9 +28,9 @@ struct Trade { const char* job; CitizenRole role; bool round; VehicleKind vehicl
 // Who you would be if you worked there.
 Trade tradeOf(const BuildingDef& d) {
     using A = BuildingArchetype; const std::string& id = d.id;
-    if (id == "hospital" || id == "clinic") return {"paramedic", CitizenRole::Medic, true, VehicleKind::Ambulance, "Visit three patients at home", 24};
-    if (id.rfind("police", 0) == 0) return {"police officer", CitizenRole::Officer, true, VehicleKind::PoliceCar, "Patrol three streets", 22};
-    if (id.rfind("fire", 0) == 0) return {"firefighter", CitizenRole::Firefighter, true, VehicleKind::FireEngine, "Check alarms at three buildings", 22};
+    if (id == "hospital" || id == "clinic") return {"paramedic", CitizenRole::Medic, true, VehicleKind::Ambulance, "Answer three calls", 24};
+    if (id.rfind("police", 0) == 0) return {"police officer", CitizenRole::Officer, true, VehicleKind::PoliceCar, "Answer three calls", 22};
+    if (id.rfind("fire", 0) == 0) return {"firefighter", CitizenRole::Firefighter, true, VehicleKind::FireEngine, "Answer three calls", 22};
     if (id == "bus_depot" || id == "train_station") return {"bus driver", CitizenRole::Worker, true, VehicleKind::Bus, "Drive a round of three stops", 20};
     if (d.archetype == A::Shop || d.archetype == A::BigBox || d.archetype == A::Market || d.archetype == A::Warehouse) return {"delivery driver", CitizenRole::Worker, true, VehicleKind::Van, "Deliver three parcels", 18};
     if (d.category == BuildCategory::Farming || d.archetype == A::Barn || d.archetype == A::Farmhouse) return {"farm hand", CitizenRole::Farmer, false, VehicleKind::Tractor, "Plant five rows, in good time", 14};
@@ -145,7 +145,7 @@ void Player::enter(World w, const Vec3& near, uint32_t as) {
     for (int z = cz - 14; z <= cz + 14; ++z) for (int x = cx - 14; x <= cx + 14; ++x) if (w.roads.hasRoad({x, z}) && !w.roads.isBridge({x, z})) { const float n = std::hypot(float(x) + 0.5f - near.x, float(z) + 0.5f - near.z); if (n < d) { d = n; best = {float(x) + 0.5f, 0, float(z) + 0.5f}; } }
     // Somebody already in the street keeps their exact place.
     at_ = d < 0.8f && as ? near : best; if (!as) at_ += Vec3{0.36f, 0, 0.36f}; if (blocked(w, at_, w.grid.sampleHeight(at_.x, at_.z), 0.05f)) at_ = best;
-    at_.y = ground(w, at_, 1e3f > d ? w.grid.sampleHeight(at_.x, at_.z) + 0.1f : 0); mode_ = Mode::Walk; vy_ = 0; pitch_ = -8; standing_ = true; fade_ = 0.6f; parked_.clear(); round_ = false; target_ = {}; role_ = w.city.life.outfit;
+    at_.y = ground(w, at_, 1e3f > d ? w.grid.sampleHeight(at_.x, at_.z) + 0.1f : 0); mode_ = Mode::Walk; vy_ = 0; pitch_ = -8; standing_ = true; fade_ = 0.6f; parked_.clear(); round_ = false; target_ = {}; call_ = 0; shiftCalls_ = false; role_ = w.city.life.outfit;
     say("Walk with W A S D. Press E at any building to go in.", 6.0f);
 }
 
@@ -167,7 +167,7 @@ bool Player::goTo(World w, const std::string& id) {
 void Player::wakeInHospital(World& w, const std::string& why) {
     parked_.erase(std::remove_if(parked_.begin(), parked_.end(), [](const Ride& r) { return r.craft == Craft::Car && r.speed > 99; }), parked_.end());
     if (!goTo(w, "hospital") && !goTo(w, "clinic")) { const Vec3 here = at_; enter(w, {clampf(here.x, 15, float(w.grid.width()) - 15), 0, clampf(here.z, 15, float(w.grid.depth()) - 15)}); }
-    const int bill = std::min(w.city.life.cash, 25); w.city.life.cash -= bill; w.city.life.health = 60; round_ = false; target_ = {}; fade_ = 1.8f; pitch_ = -8; mode_ = Mode::Walk;
+    const int bill = std::min(w.city.life.cash, 25); w.city.life.cash -= bill; w.city.life.health = 60; round_ = false; target_ = {}; call_ = 0; shiftCalls_ = false; fade_ = 1.8f; pitch_ = -8; mode_ = Mode::Walk;
     say(why + " The hospital patched you up" + (bill ? " for " + cash(bill) : std::string()) + ".", 6.0f);
 }
 
@@ -201,6 +201,7 @@ void Player::update(World w, const Controls& c, float dt) {
         view_.goal = targetName_ + "  (" + std::to_string(stop_ + 1) + " of " + std::to_string(stops_) + ")";
         if (view_.far < 0.95f && (mode_ == Mode::Walk || std::fabs(ride_.speed) < 1.6f)) { const int due = int((7.0f + earned_) * (1.0f + 0.2f * float(me.skill))); pay(w, due); hits_ += due; if (++stop_ >= stops_) finishShift(w, 1.0f); else { nextStop(w); say("That's one. " + cash(due) + " earned. On to the next.", 3.5f); } }
     }
+    onCall(w, dt);
     if (me.health <= 0.5f && mode_ != Mode::Inside) wakeInHospital(w, "You were hurt.");
     describe(w); place(w, dt);
 }
@@ -265,9 +266,16 @@ void Player::drive(World w, VehicleKind kind, int variant) {
 
 void Player::motor(World& w, const Controls& c, float dt) {
     Ride& r = ride_; const bool onRoad = w.roads.hasRoad({int(std::floor(r.at.x)), int(std::floor(r.at.z))});
-    const bool heavy = vehiclemesh::length(r.kind) > 0.72f; const float top = (r.kind == VehicleKind::Sports || r.kind == VehicleKind::Motorbike ? 4.8f : heavy ? 2.9f : kTops[0]) * (onRoad ? 1.0f : 0.5f);
+    const bool heavy = vehiclemesh::length(r.kind) > 0.72f; const Trouble service = serviceOf(r.kind); const float top = (r.kind == VehicleKind::Sports || r.kind == VehicleKind::Motorbike ? 4.8f : service == Trouble::Crime ? 4.6f : service != Trouble::Count ? 3.5f : heavy ? 2.9f : kTops[0]) * (onRoad ? 1.0f : 0.5f);
     const float want = c.ahead > 0 ? top * c.ahead : c.ahead < 0 ? (r.speed > 0.2f ? 0.0f : -1.0f) : 0.0f;
     r.speed = glide(r.speed, want, c.ahead < 0 && r.speed > 0 ? 4.5f : c.ahead == 0 ? 1.1f : 1.0f, dt); if (c.up || c.held) r.speed = glide(r.speed, 0, 5, dt);
+    if (service != Trouble::Count && c.siren) { r.siren = !r.siren; cues_.push_back(Cue::Door); if (r.siren) say("Siren on. Keep to the middle and they will move over.", 3); }
+    r.still = std::fabs(r.speed) < 0.08f ? r.still + dt : 0.0f;
+    // With the siren going and your hands off the wheel, it holds the middle of a straight road.
+    if (const Coord on{int(std::floor(r.at.x)), int(std::floor(r.at.z))}; r.siren && std::fabs(c.side) < 0.05f && r.speed > 0.4f && onRoad && !w.roads.isJunction(on) && !w.roads.isRoundabout(on)) {
+        const uint8_t mask = w.roads.maskAt(on); const float axis = std::round(r.yaw / 90.0f) * 90.0f; const bool x = std::fabs(facing(axis).x) > 0.5f;
+        if (mask == (x ? 0x3 : 0xC) && std::fabs(wrap(r.yaw - axis)) < 16.0f) { const Vec3 a = facing(axis); const float off = dot(r.at - Vec3{float(on.x) + 0.5f, r.at.y, float(on.z) + 0.5f}, rightOf(a)); r.yaw += wrap(axis + clampf(off * 95.0f, -9.0f, 9.0f) - r.yaw) * std::min(1.0f, dt * 2.6f); }
+    }
     // The front wheels swing round and the car follows them, less sharply the faster it goes.
     const float base = vehiclemesh::length(r.kind) * 0.62f, most = std::min(36.0f, std::atan(3.4f * base / std::max(0.2f, r.speed * r.speed)) * kRad2Deg); r.steer = glide(r.steer, c.side * most, std::fabs(c.side) > 0.05f ? 4.5f : 7.0f, dt);
     const float swing = r.speed * std::tan(r.steer * kDeg2Rad) / base; r.yaw -= swing * kRad2Deg * dt;
@@ -291,7 +299,8 @@ void Player::motor(World& w, const Controls& c, float dt) {
     at_ = r.at; rev_ = 0.25f + 0.75f * std::fabs(r.speed) / 4.1f;
     // The camera swings in behind once you stop looking about.
     heading_ -= c.turn; pitch_ = clampf(pitch_ + c.look, -40, 20); if (sinceTurn_ > 0.8f) { heading_ += wrap(r.yaw - heading_) * std::min(1.0f, dt * 3.2f); pitch_ = glide(pitch_, -9, 2, dt); }
-    view_.vehicle = true; view_.speed = std::fabs(r.speed) * 14.0f; view_.prompt = std::fabs(r.speed) < 0.6f ? "E  get out" : "";
+    view_.vehicle = true; view_.speed = std::fabs(r.speed) * 14.0f; view_.prompt = std::fabs(r.speed) < 0.6f && !(call_ && r.siren) ? "E  get out" : "";
+    if (service != Trouble::Count) { view_.hint = std::string(r.siren ? "Q siren off" : "Q siren") + "   Space brake and horn   V view   E get out"; if (view_.prompt.empty() == false && !r.siren) view_.prompt = "Q  siren     E  get out"; }
     if (c.jump) cues_.push_back(Cue::Horn);
     if (c.use && std::fabs(r.speed) < 0.9f) { r.speed = 0; for (float e : {1.0f, -1.0f}) { const Vec3 out = r.at + rightOf(f) * (0.17f * e); if (!blocked(w, out, r.at.y, 0.04f) || e < 0) { at_ = out; break; } } at_.y = ground(w, at_, r.at.y + 0.05f); parked_.push_back(r); if (parked_.size() > 8) parked_.erase(parked_.begin()); mode_ = Mode::Walk; face_ = heading_; vy_ = 0; standing_ = true; cues_.push_back(Cue::Door); }
 }
@@ -388,6 +397,7 @@ void Player::openDoor(World& w, const BuildingInstance& b) {
     if (b.isShop() || d.id == "market" || d.id == "airport_hotel") { add("Something to eat", kEat, 6); add("New clothes", kClothes, 20); }
     if (d.category == BuildCategory::Education && me.skill < 5) { add("Take a class", kClass, 20 + me.skill * 15); detail_ = "Each class means better pay at work."; }
     if (d.jobs > 0) { const Trade t = tradeOf(d); add(std::string("Work a shift as a ") + t.job, kWork); }
+    if (const Trouble s = serviceOf(tradeOf(d).vehicle); s != Trouble::Count && d.jobs > 0) add(s == Trouble::Crime ? "Take out a police car" : s == Trouble::Fire ? "Take out a fire engine" : "Take out an ambulance", kTake);
     if (d.residents > 0 || d.id == "airport_hotel") add("Sleep until morning", kRest);
     if (choices_.empty()) add("Have a look round", kRest + 100);
     add("Leave", kOut);
@@ -412,6 +422,7 @@ void Player::choose(World& w, int what) {
         case kJet: fly(w, Craft::Jet); break;
         case kHeli: fly(w, Craft::Helicopter); break;
         case kWork: work(w); break;
+        case kTake: if (b) { const Trade t = tradeOf(*b->def); if (b->frontDoor.x >= 0) at_ = {float(b->frontDoor.x) + 0.5f, 0, float(b->frontDoor.z) + 0.5f}; role_ = me.outfit = int(t.role); call_ = 0; shiftCalls_ = round_ = false; radio_ = 1.5f; drive(w, t.vehicle, 0); say("All yours. Q for the siren. Calls come in on the radio.", 6); } break;
         case kWatch: if (b) { const auto seats = venues::seats(b->def->id, footOf(*b)); if (seats.empty()) break; w.city.funds += w.city.matches.price; const venues::Seat s = seats[size_t(rng_.range(int(seats.size() / 4), int(seats.size() / 2) + 1)) % seats.size()]; seat_ = toWorld(*b, s.at); at_ = seat_; heading_ = s.facing + float(b->rotation) * 90.0f; pitch_ = -12; mode_ = Mode::Watch; } break;
         case kRest + 100: say("Quiet in here."); break;
         case kOut: break;
@@ -419,12 +430,85 @@ void Player::choose(World& w, int what) {
     }
 }
 
+// --- on call ----------------------------------------------------------------
+
+// The radio, the arrow, and lending a hand once you are there.
+void Player::onCall(World& w, float dt) {
+    Emergencies* all = w.agents.emergencies(); if (!all) return;
+    const bool driving = mode_ == Mode::Drive && ride_.craft == Craft::Car; const Trouble kind = driving ? serviceOf(ride_.kind) : Trouble::Count;
+    const std::vector<int> done = all->takeCredit();
+    for (int id : done) {
+        const int due = int((shiftCalls_ ? 7.0f + earned_ : 15.0f) * (1.0f + 0.2f * float(w.city.life.skill))); pay(w, due); static const char* well[] = {"Got them. ", "The fire is out. ", "They will be fine. "};
+        const std::string praise = kind != Trouble::Count ? well[int(kind)] : "Well done. "; if (id == call_) call_ = 0; radio_ = 4.0f; cues_.push_back(Cue::Goal);
+        if (shiftCalls_) { hits_ += due; if (++stop_ >= stops_) { shiftCalls_ = false; finishShift(w, 1.0f); say(praise + "That was the last call. You earned " + cash(hits_) + ".", 6); continue; } }
+        say(praise + cash(due) + " earned.", 4);
+    }
+    if (kind == Trouble::Count) return;                       // on foot, or in something else
+    const Incident* call = call_ ? all->call(call_) : nullptr;
+    if (call_ && (!call || call->kind != kind)) { if (!call) say("Another crew got there first.", 4); call_ = 0; radio_ = 3.0f; call = nullptr; }
+    if (!call && (radio_ -= dt) <= 0.0f) {
+        radio_ = 1.0f; call_ = all->claim(kind, at_);
+        if (!call_ && shiftCalls_) {
+            // A quiet day: somebody rings from a few streets away.
+            const BuildingInstance* best = nullptr; int seen = 0;
+            for (const BuildingInstance& b : w.buildings.buildings()) if (b.def && b.isComplete() && b.id != workplace_ && b.frontDoor.valid() && b.occupants + b.staffedJobs > 0) { const float d = flat(b.worldCentre - at_); if (d > 8 && d < 26 && rng_.range(0, ++seen) == 0) best = &b; }
+            if (best && all->begin(kind, w.buildings, best->id)) call_ = all->claim(kind, best->worldCentre);
+        }
+        call = call_ ? all->call(call_) : nullptr;
+        if (call) {
+            const BuildingInstance& b = w.buildings.buildings()[size_t(call->building)]; callAt_ = b.def ? b.def->displayName : "the corner"; begun_ = kind == Trouble::Fire ? 0.38f : std::max(0.1f, call->work);
+            static const char* what[] = {"Break-in: ", "Fire: ", "Patient: "}; cues_.push_back(Cue::Whistle); say(std::string(what[int(kind)]) + callAt_ + (ride_.siren ? "" : ".  Q for the siren"), 5);
+        }
+    }
+    if (!call) { view_.goal = shiftCalls_ ? "Call " + std::to_string(stop_ + 1) + " of " + std::to_string(stops_) + ": waiting for the radio" : "On patrol, waiting for a call"; return; }
+    const Vec3 to{float(call->road.x) + 0.5f, 0, float(call->road.z) + 0.5f}; target_ = to; target_.y = w.roads.hasRoad(call->road) ? w.roads.surfaceYAt(to.x, to.z) : call->door.y;
+    const Vec3 d = target_ - at_; view_.target = true; view_.far = flat(d); view_.bearing = wrap(heading_ - std::atan2(d.x, d.z) * kRad2Deg); static const char* sort[] = {"Break-in, ", "Fire, ", "Patient, "};
+    view_.goal = sort[int(kind)] + callAt_ + (shiftCalls_ ? "  (" + std::to_string(stop_ + 1) + " of " + std::to_string(stops_) + ")" : std::string());
+    if (all->withYou(*call)) {
+        const BuildingInstance& b = w.buildings.buildings()[size_t(call->building)]; const float left = kind == Trouble::Fire ? b.fireIntensity : call->work; begun_ = std::max(begun_, left);
+        view_.target = false; static const char* doing[] = {"Making the arrest", "Putting the fire out", "Looking after the patient"}; view_.goal = std::string(doing[int(kind)]) + ". Stay here."; view_.power = 1.0f - left / begun_; view_.from = 0; view_.to = view_.power; view_.prompt.clear();
+    } else if (view_.far < 1.3f) view_.goal = "Stop here";
+}
+
+void Player::report(World w) {
+    std::vector<Traffic::Stranger> all;
+    const auto add = [&](const Ride& r, bool standing) { if (r.craft == Craft::Car) all.push_back({r.kind, r.at, r.yaw, r.speed, r.siren && !standing, standing}); };
+    Emergencies* calls = w.agents.emergencies(); Emergencies::Volunteer v;
+    if (on()) {
+        for (const Ride& r : parked_) add(r, true);
+        if (mode_ == Mode::Drive) {
+            const Trouble kind = serviceOf(ride_.kind); if (kind != Trouble::Count) { v.on = true; v.kind = kind; v.at = ride_.at; v.stopped = std::fabs(ride_.speed) < 0.35f; }
+            const Incident* call = calls && call_ ? calls->call(call_) : nullptr;
+            // Once you are at work, or have clearly stopped for good, people go round you.
+            add(ride_, (call && v.stopped && calls->withYou(*call)) || ride_.still > 9.0f);
+        }
+    }
+    if (calls) calls->setVolunteer(v);
+    w.agents.setStrangers(w.roads, all);
+}
+
+std::vector<Player::Beacon> Player::beacons(const World& w) const {
+    std::vector<Beacon> out; if (!on()) return out;
+    const auto add = [&](const Ride& r) { if (r.craft == Craft::Car && r.siren) out.push_back({r.at, r.yaw, serviceOf(r.kind), false, {}}); };
+    for (const Ride& r : parked_) add(r);
+    if (mode_ == Mode::Drive) {
+        add(ride_); const Emergencies* calls = w.agents.emergencies(); const Incident* call = calls && call_ ? calls->call(call_) : nullptr;
+        if (call && call->kind == Trouble::Fire && calls->withYou(*call)) { const BuildingInstance& b = w.buildings.buildings()[size_t(call->building)]; if (b.def) out.push_back({ride_.at, ride_.yaw, Trouble::Count, true, b.worldCentre + Vec3{0, buildingmesh::estimateHeight(*b.def) * 0.75f, 0}}); }
+    }
+    return out;
+}
+
 // --- work ------------------------------------------------------------------------
 
 bool Player::work(World w) {
     const BuildingInstance* b = venue(w); if (!b) b = beside(w); if (!b) return false; place_ = workplace_ = b->id;
     const Trade t = tradeOf(*b->def); jobName_ = t.job; role_ = w.city.life.outfit = int(t.role); stop_ = 0; hits_ = 0; earned_ = float(t.pay);
-    if (t.round) { stops_ = 3; round_ = true; at_ = b->frontDoor.x >= 0 ? Vec3{float(b->frontDoor.x) + 0.5f, 0, float(b->frontDoor.z) + 0.5f} : at_; nextStop(w); drive(w, t.vehicle, 0); say(std::string(t.doing) + ". Follow the arrow.", 6); }
+    call_ = 0; shiftCalls_ = false;
+    if (serviceOf(t.vehicle) != Trouble::Count) {
+        // The real thing: three calls.
+        stops_ = 3; round_ = false; shiftCalls_ = true; radio_ = 1.0f; if (b->frontDoor.x >= 0) at_ = {float(b->frontDoor.x) + 0.5f, 0, float(b->frontDoor.z) + 0.5f};
+        drive(w, t.vehicle, 0); say("Answer three calls. Q for the siren, then follow the arrow and stop outside.", 7);
+    } else if (t.round) { stops_ = 3; round_ = true; at_ = b->frontDoor.x >= 0 ? Vec3{float(b->frontDoor.x) + 0.5f, 0, float(b->frontDoor.z) + 0.5f} : at_; nextStop(w); drive(w, t.vehicle, 0); say(std::string(t.doing) + ". Follow the arrow.", 6); }
     else { stops_ = 5; round_ = false; mode_ = Mode::Shift; needle_ = 0; zone_ = 0.6f; wait_ = 0.6f; detail_ = t.doing; }
     return true;
 }
@@ -624,7 +708,7 @@ void Player::place(const World& w, float dt) {
 
 void Player::effects(Particles& p, float night) const {
     if (!on()) return;
-    if (round_) for (int i = 0; i < 14; ++i) { const float u = std::fmod(clock_ * 0.35f + float(i) / 14.0f, 1.0f); p.sprite(target_ + Vec3{0, 0.1f + u * 2.6f, 0}, 0.34f - 0.12f * u, Color{1.0f, 0.75f, 0.18f, 0.55f * (1 - u)}, 1.0f, -1.0f); }
+    if (round_ || (call_ && mode_ == Mode::Drive)) for (int i = 0; i < 14; ++i) { const float u = std::fmod(clock_ * 0.35f + float(i) / 14.0f, 1.0f); p.sprite(target_ + Vec3{0, 0.1f + u * 2.6f, 0}, 0.34f - 0.12f * u, Color{1.0f, 0.75f, 0.18f, 0.55f * (1 - u)}, 1.0f, -1.0f); }
     for (const Burst& b : bursts_) for (int i = 0; i < 16; ++i) { const float a = float(i) * 2.4f, r = std::min(b.age * 2.4f, 1.1f) * (0.4f + 0.06f * float(i)); p.sprite(b.at + Vec3{std::cos(a) * r, 0.2f + b.age * (0.3f + 0.05f * float(i % 5)), std::sin(a) * r}, 0.5f + b.age * 0.35f, b.age < 0.7f ? Color{1.0f, 0.55f, 0.15f, 0.9f} : Color{0.14f, 0.13f, 0.12f, std::max(0.0f, 0.6f - b.age * 0.12f)}, b.age < 0.7f ? 1.0f : 0.0f, float(i)); }
     if ((mode_ == Mode::Drive) && night > 0.3f) { const Vec3 f = facing(ride_.yaw), s = rightOf(f); const float h = vehiclemesh::length(ride_.kind) * 0.5f; for (float e : {-0.07f, 0.07f}) { p.sprite(ride_.at + f * (h + 0.02f) + s * e + Vec3{0, 0.1f, 0}, 0.14f, Color{1.0f, 0.93f, 0.75f, 0.8f * night}, 1.0f, -1.0f); p.sprite(ride_.at - f * (h + 0.02f) + s * e + Vec3{0, 0.1f, 0}, 0.1f, Color{1.0f, 0.12f, 0.08f, 0.8f * night}, 1.0f, -1.0f); } }
     if (mode_ == Mode::Fly && ride_.craft == Craft::Jet && ride_.throttle > 0.3f && !first_) { const float a = ride_.pitch * kDeg2Rad; const Vec3 f = facing(ride_.yaw) * std::cos(a) + Vec3{0, std::sin(a), 0}; for (int i = 0; i < 6; ++i) p.sprite(ride_.at - f * (0.74f + 0.07f * float(i)) + Vec3{0, 0.2f, 0}, 0.16f - 0.018f * float(i), Color{1.0f, 0.55f + 0.05f * float(i), 0.25f, 0.8f * ride_.throttle}, 1.0f, -1.0f); }

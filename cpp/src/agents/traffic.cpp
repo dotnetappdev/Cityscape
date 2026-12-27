@@ -256,7 +256,7 @@ bool Traffic::nextLeg(const RoadNetwork& roads, Car& car) {
 
 std::vector<Traffic::Sighting> Traffic::sightings() const {
     std::vector<Sighting> out;
-    for (const Car& c : cars_) if (c.path.size() >= 2 && c.size > 0.5f) out.push_back({c.id, c.kind, c.line, c.at, c.heading, c.speed});
+    for (const Car& c : cars_) if (c.path.size() >= 2 && c.size > 0.5f && c.crew != kStranger) out.push_back({c.id, c.kind, c.line, c.at, c.heading, c.speed});
     return out;
 }
 int Traffic::lorriesWhereBanned() const {
@@ -299,7 +299,7 @@ Vec3 Traffic::wheels(const RoadNetwork& roads, const std::vector<Coord>& path, f
 }
 
 void Traffic::setCrews(const std::vector<Crew>& crews) {
-    for (Car& c : cars_) if (c.crew != 0 && std::none_of(crews.begin(), crews.end(), [&](const Crew& w) { return w.id == c.crew; })) { c.crew = 0; c.duty = Duty::None; c.leaving = true; }
+    for (Car& c : cars_) if (c.crew != 0 && c.crew != kStranger && std::none_of(crews.begin(), crews.end(), [&](const Crew& w) { return w.id == c.crew; })) { c.crew = 0; c.duty = Duty::None; c.leaving = true; }
     for (const Crew& w : crews) {
         if (!w.path || w.path->size() < 2) continue;
         auto it = std::find_if(cars_.begin(), cars_.end(), [&](const Car& c) { return c.crew == w.id; });
@@ -313,6 +313,28 @@ void Traffic::setCrews(const std::vector<Crew>& crews) {
             if (about) { it->aside = it->trail = it->tow = 0.0f; it->size = 0.0f; it->retry = 0.0f; }     // turned round out of the way, and off when there is a space
         }
         it->duty = w.duty;
+    }
+}
+
+// Works out a road ahead for somebody who has not said where they are going:
+// straight on, or round the only bend there is.
+void Traffic::setStrangers(const RoadNetwork& roads, const std::vector<Stranger>& all) {
+    cars_.erase(std::remove_if(cars_.begin(), cars_.end(), [](const Car& c) { return c.crew == kStranger; }), cars_.end());
+    for (const Stranger& v : all) {
+        const Coord here{int(std::floor(v.at.x)), int(std::floor(v.at.z))}; if (!roads.isDrivable(here)) continue;
+        const float a = v.heading * kDeg2Rad; const Vec3 f{std::sin(a), 0, std::cos(a)}; const bool alongX = std::fabs(f.x) > std::fabs(f.z);
+        Coord step = alongX ? Coord{f.x > 0 ? 1 : -1, 0} : Coord{0, f.z > 0 ? 1 : -1};
+        // On a bend, or slewed across the road, go by where there is any road.
+        if (!roads.isDrivable(here + step)) { const Coord turn = alongX ? Coord{0, f.z > 0 ? 1 : -1} : Coord{f.x > 0 ? 1 : -1, 0}; if (roads.isDrivable(here + turn)) step = turn; }
+        Car c; c.id = 0; c.crew = kStranger; c.kind = v.kind; c.length = vehiclemesh::length(v.kind); c.at = v.at; c.heading = v.heading; c.speed = v.speed; c.size = 1.0f; c.duty = v.standing ? Duty::Working : v.siren ? Duty::Going : Duty::None;
+        c.path = {Coord{here.x - step.x, here.z - step.z}, here}; const Vec3 way = dirOf(c.path[0], here); c.s = 1.0f + clampf(dot2(v.at - centreOf(here), way), -0.5f, 0.5f);
+        Coord at = here, dir = step;
+        for (int i = 0; i < 7; ++i) {
+            Coord n = at + dir;
+            if (!roads.isDrivable(n)) { const Coord p{dir.z, dir.x}, q{-dir.z, -dir.x}; const bool pp = roads.isDrivable(at + p), qq = roads.isDrivable(at + q); if (pp == qq) break; dir = pp ? p : q; n = at + dir; }
+            c.path.push_back(n); at = n;
+        }
+        cars_.push_back(std::move(c));
     }
 }
 
@@ -410,7 +432,9 @@ Traffic::Manners Traffic::manners(const RoadNetwork& roads, size_t self) const {
         for (int i : it->second) {
             const Car& o = cars_[size_t(i)]; if (size_t(i) == self || o.duty != Duty::Working) continue; const float a = o.heading * kDeg2Rad, ahead = dot2(o.at - me.at, in); const Vec3 od{std::sin(a), 0, std::cos(a)};
             if (ahead < -(o.length + me.length) * 0.5f - 0.05f || ahead > 2.2f) continue;
-            if (dot2(od, in) > 0.5f) { m.aside = -0.19f; m.round = true; return m; }
+            // Whichever half of the road it is standing in.
+            const Vec3 off = o.at - centreOf(me.path[size_t(q)]); static_cast<void>(od);
+            if (dot2(off, left) > 0.04f) { m.aside = -0.19f; m.round = true; return m; }
             m.aside = std::max(0.0f, over);
         }
     }
@@ -542,7 +566,7 @@ float Traffic::room(const RoadNetwork& roads, size_t self, bool round) const {
                 if (d < best) { best = d; at = s; }
             }
             (void)way;
-            if (best > 0.024f || at <= me.s) continue;
+            if (best > (o.crew == kStranger ? (o.duty == Duty::Going ? 0.018f : 0.055f) : 0.024f) || at <= me.s) continue;
             // Two abreast at the same spot: the lower number goes first.
             if (at - me.s < 0.05f && self < size_t(i)) continue;
             const float behind = o.length * 0.5f + (o.tows != VehicleKind::Count ? vehiclemesh::length(o.tows) + 0.02f : 0.0f);
@@ -573,7 +597,7 @@ void Traffic::update(const RoadNetwork& roads, float dt) {
     hear(roads, dt);
     worstSlide_ = 0.0f;
     for (size_t i = 0; i < cars_.size(); ++i) {
-        Car& c = cars_[i];
+        Car& c = cars_[i]; if (c.crew == kStranger) continue;
         if (c.path.size() < 2) {
             c.retry -= dt;
             if (c.crew != 0) continue;
@@ -676,7 +700,7 @@ void Traffic::each(const RoadNetwork& roads, const Emit& emit) const {
         const Vec3 at{(f.x + b.x) * 0.5f, (fy + by) * 0.5f, (f.z + b.z) * 0.5f};
         emit(kind, variant, at, std::atan2(f.x - b.x, f.z - b.z) * kRad2Deg, std::atan2(fy - by, flat) * kRad2Deg, c.size, leads, how);
     };
-    for (const Car& c : cars_) {
+    for (const Car& c : cars_) { if (c.crew == kStranger) continue;
         if (c.path.size() < 2 || c.size <= 0.01f) continue;
         place(c, c.kind, c.variant, c.s, c.length, true, {c.steer, c.rolled, c.lean, c.nose}, c.aside, c.trail);
         if (c.tows == VehicleKind::Count) continue;

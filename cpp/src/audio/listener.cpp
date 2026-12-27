@@ -70,6 +70,7 @@ void Listener::hear(Sound& sound, const Camera& camera, const WorldGrid& grid, c
                 const float g = gain(r.position, 16.0f);
                 if (g > s.siren) { s.siren = g; s.sirenPan = pan(r.position); s.sirenKind = r.kind == Trouble::Crime ? 0 : r.kind == Trouble::Fire ? 1 : 2; }
             }
+            if (ownSiren >= 0) { s.siren = 0.62f; s.sirenPan = 0; s.sirenKind = ownSiren; }
             for (const Movers::Noise& n : movers.noises()) {
                 const float g = gain(n.at, n.kind == Movers::NoiseKind::Plane ? 20.0f : n.kind == Movers::NoiseKind::Train ? 7.0f : 11.0f);
                 switch (n.kind) {

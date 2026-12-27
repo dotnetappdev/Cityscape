@@ -14,6 +14,7 @@
 #include "render/camera.h"
 #include "render/particles.h"
 #include "sim/city_state.h"
+#include "sim/emergencies.h"
 
 #include <string>
 #include <unordered_map>
@@ -33,6 +34,7 @@ public:
         float turn = 0, look = 0;            // degrees this frame, right and up
         bool  run = false, up = false, down = false;
         bool  use = false, jump = false, view = false, car = false, back = false;
+        bool  siren = false;
         bool  flag = false, build = false, pilot = false;   // on other worlds
         bool  held = false, let = false, warp = false;     // the action button, for sport and timing
         int   pick = -1;                     // an answer to a list of choices
@@ -70,6 +72,13 @@ public:
 
     // Sounds that go off once, and what is running.
     std::vector<Cue> takeCues() { std::vector<Cue> c; c.swap(cues_); return c; }
+    // Tells the rest of the city what you are driving, and whether you are on call.
+    void report(World w);
+    // The siren you can hear: police, fire or ambulance, or -1.
+    int  siren() const { return mode_ == Mode::Drive && ride_.siren ? int(serviceOf(ride_.kind)) : -1; }
+    struct Beacon { Vec3 at; float heading; Trouble kind; bool hose; Vec3 to; };
+    std::vector<Beacon> beacons(const World& w) const;
+    static Trouble serviceOf(VehicleKind k) { return k == VehicleKind::PoliceCar ? Trouble::Crime : k == VehicleKind::FireEngine ? Trouble::Fire : k == VehicleKind::Ambulance ? Trouble::Medical : Trouble::Count; }
     float engine() const { return mode_ == Mode::Drive || mode_ == Mode::Fly ? rev_ : 0.0f; }
     Craft craft() const { return ride_.craft; }
 
@@ -82,9 +91,9 @@ public:
 
 private:
     struct Shell { int w = 0, d = 0; std::vector<uint8_t> wall, tall; std::vector<float> low, high; };
-    struct Ride  { Craft craft = Craft::Car; VehicleKind kind = VehicleKind::Car; int variant = 0; Vec3 at{}; float yaw = 0, steer = 0, rolled = 0, nose = 0, pitch = 0, roll = 0, speed = 0, throttle = 0, vy = 0, spin = 0, air = 99; bool airborne = false; int32_t home = -1; };
+    struct Ride  { Craft craft = Craft::Car; VehicleKind kind = VehicleKind::Car; int variant = 0; Vec3 at{}; float yaw = 0, steer = 0, rolled = 0, nose = 0, pitch = 0, roll = 0, speed = 0, throttle = 0, vy = 0, spin = 0, air = 99; bool airborne = false, siren = false; float still = 0; int32_t home = -1; };
     struct Choice { std::string text; int what; int cost; };
-    enum { kDoctor = 1, kWork, kEat, kClothes, kRest, kClass, kLight, kAirliner, kJet, kHeli, kWatch, kOut, kGame = 40 };
+    enum { kDoctor = 1, kWork, kEat, kClothes, kRest, kClass, kLight, kAirliner, kJet, kHeli, kWatch, kOut, kTake, kGame = 40 };
 
     const Shell& shell(const BuildingInstance& b);
     static Vec3 toLocal(const BuildingInstance& b, const Vec3& p);
@@ -101,6 +110,7 @@ private:
     void inside(World& w, const Controls& c);
     void shift(World& w, const Controls& c, float dt);
     void sport(World& w, const Controls& c, float dt);
+    void onCall(World& w, float dt);
     void openDoor(World& w, const BuildingInstance& b);
     void choose(World& w, int what);
     void nextStop(World& w);
@@ -125,6 +135,8 @@ private:
 
     int32_t place_ = -1; std::vector<Choice> choices_; std::string title_, detail_;
     // A shift: either addresses to visit, or a row of moments to hit.
+    // Calls for help: the one you are going to, and whether three of them make up a shift.
+    int call_ = 0; bool shiftCalls_ = false; float radio_ = 0, begun_ = 1; std::string callAt_;
     int role_ = 0; bool round_ = false; int stop_ = 0, stops_ = 0; Vec3 target_{}; std::string targetName_, jobName_; float needle_ = 0, zone_ = 0.5f, wait_ = 0, earned_ = 0; int hits_ = 0; int32_t workplace_ = -1;
     // Sport, in the venue's own space.
     Game  game_ = Game::Penalties; int goes_ = 0, score_ = 0, hole_ = 0, strokes_ = 0; Vec3 ball_{}, vel_{}, spot_{}, goal_{}; float aim_ = 0, power_ = 0, sway_ = 0, keeper_ = 0, keeperTo_ = 0, flight_ = -1, after_ = 0, lean_ = 0, pitchFor_ = 1; bool charging_ = false, scored_ = false; Vec3 rally_{};

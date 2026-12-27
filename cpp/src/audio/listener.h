@@ -20,6 +20,7 @@ namespace cityscape {
 
 class Listener {
 public:
+    int   ownSiren = -1;                         // police, fire or ambulance, when the player is driving one
     float engine = 0; int engineKind = 0;         // whatever the player is driving: car, helicopter, plane
     // Once a frame. `day` is 0 at night and 1 in full daylight.
     void hear(Sound& sound, const Camera& camera, const WorldGrid& grid, const RoadNetwork& roads, const BuildingRegistry& buildings,

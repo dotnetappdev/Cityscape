@@ -35,6 +35,7 @@ struct Incident {
     int     sent = 0, onScene = 0;
     float   nextTry = 0.0f;
     bool    over = false;
+    bool    yours = false;       // the player has taken it, so the stations hold back a while
 };
 
 struct Responder {
@@ -68,6 +69,13 @@ public:
     const std::vector<Responder>& responders() const { return responders_; }
     // For the traffic, which drives them while the clock runs slowly enough to watch.
     std::vector<Responder>& crews() { return responders_; }
+    // The player, out in a vehicle of their own.
+    struct Volunteer { bool on = false, stopped = false; Trouble kind = Trouble::Fire; Vec3 at{}; };
+    void setVolunteer(const Volunteer& v) { volunteer_ = v; }
+    bool withYou(const Incident& call) const;                 // you are there, and helping
+    int  claim(Trouble kind, const Vec3& from);               // the nearest call nobody has gone to, or any; 0 if none
+    const Incident* call(int id) const { for (const Incident& i : incidents_) if (i.id == id && !i.over) return &i; return nullptr; }
+    std::vector<int> takeCredit() { std::vector<int> c; c.swap(credit_); return c; }   // calls you saw through
     float takeHours() { const float h = hours_; hours_ = 0.0f; return h; }
     int answered(Trouble k) const { return answered_[int(k)]; }
     int missed(Trouble k)   const { return missed_[int(k)]; }
@@ -80,6 +88,9 @@ private:
     Incident* find(int id);
     void homeward(const RoadNetwork& roads, Responder& r);
     float hours_ = 0.0f;
+    Volunteer volunteer_;
+    std::vector<int> credit_;
+    void reach(const RoadNetwork& roads, const BuildingRegistry& buildings, Incident& call) const;
     uint32_t nextCrew_ = 1;
 
     Pathfinder pathfinder_;

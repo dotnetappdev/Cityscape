@@ -1041,7 +1041,7 @@ int main(int argc, char** argv) {
         static const char* crafts[] = {"car", "heli", "light", "airliner", "jet"}; static const char* games[] = {"penalties", "ice", "hoops", "fieldgoals", "batting", "golf", "rally"}; bool ok = playAs == "walk";
         for (int i = 1; i < 5; ++i) if (playAs == crafts[i]) ok = player.fly(world(), Player::Craft(i));
         for (int i = 0; i < 7; ++i) if (playAs == games[i]) ok = player.play(world(), Player::Game(i));
-        if (playAs == "car") { player.drive(world(), VehicleKind::Sports, 1); ok = true; } if (playAs == "work") ok = player.work(world());
+        if (playAs == "police" || playAs == "fire" || playAs == "ambulance") { player.drive(world(), playAs == "police" ? VehicleKind::PoliceCar : playAs == "fire" ? VehicleKind::FireEngine : VehicleKind::Ambulance, 0); ok = true; } if (playAs == "car") { player.drive(world(), VehicleKind::Sports, 1); ok = true; } if (playAs == "work") ok = player.work(world());
         std::printf("play     : %s %s at %.1f %.1f %.1f\n", playAs.c_str(), ok ? "started" : "FAILED", double(player.at().x), double(player.at().y), double(player.at().z));
     }
     bool mouseHeld = false; double playFrom = -1.0;
@@ -1243,6 +1243,7 @@ int main(int argc, char** argv) {
             lap("plans"); const float span = std::min(dt, 0.1f) * std::min(gameSpeed, 3.0f);
             const int pieces = std::max(1, int(std::ceil(span / 0.05f)));
             Stamps::look(camera.viewProjection());
+            player.report(world());
             for (int i = 0; i < pieces; ++i) {
                 movers.update(*grid, roads, registry, sim.emergencies(), span / float(pieces)); lap("planes and trains");
                 boats.update(*grid, span / float(pieces), std::min(1.0f, weather.state().wind.length() * 0.8f)); lap("boats");
@@ -1317,7 +1318,7 @@ int main(int argc, char** argv) {
             c.held = keys.down(Key::Space) || keys.down(MouseButton::Left); c.let = player.aiming() ? keys.released(Key::Space) || keys.released(MouseButton::Left) : keys.pressed(Key::Space) || keys.pressed(MouseButton::Left);
             for (int i = 0; i < 9; ++i) if (keys.pressed(Key(int(Key::Num1) + i))) c.pick = i;
             static int clicked = -1; if (clicked >= 0) { c.pick = clicked; clicked = -1; } (void)answered; playerClick = &clicked;
-            c.flag = keys.pressed(Key::F); c.build = keys.pressed(Key::B); c.pilot = keys.pressed(Key::R);
+            c.flag = keys.pressed(Key::F); c.build = keys.pressed(Key::B); c.pilot = keys.pressed(Key::R); c.siren = keys.pressed(Key::Q);
             const auto cue = [&](const std::vector<Player::Cue>& all) { const float loud = float(hud.settings().soundPercent) / 100.0f; for (Player::Cue q : all) switch (q) {  case Player::Cue::Kick: sound.play(Sfx::Build, 0.5f * loud, 0, 1.7f); break; case Player::Cue::Goal: sound.play(Sfx::Cheer, 0.8f * loud); sound.play(Sfx::Applause, 0.5f * loud); break; case Player::Cue::Miss: sound.play(Sfx::Error, 0.35f * loud); break; case Player::Cue::Crash: sound.play(Sfx::Boom, loud); break; case Player::Cue::Splash: sound.play(Sfx::Splash, 0.8f * loud); break; case Player::Cue::Cash: sound.play(Sfx::Cash, 0.7f * loud); break; case Player::Cue::Horn: sound.play(Sfx::CarHorn, 0.6f * loud); break; case Player::Cue::Door: sound.play(Sfx::Click, 0.7f * loud, 0, 0.6f); break; case Player::Cue::Whistle: sound.play(Sfx::SchoolBell, 0.25f * loud, 0, 1.8f); break; case Player::Cue::Step: sound.play(Sfx::Click, 0.09f * loud, 0, 0.5f); break; default: break; } };
             if (away.on()) {
                 const auto backHome = [&] { away.end(); camera.stepOff(); camera.setFocus(city.space.centre >= 0 ? registry.buildings()[size_t(city.space.centre)].worldCentre : camera.focus()); camera.setDistance(24.0f); camera.setPitch(24.0f); };
@@ -1348,7 +1349,7 @@ int main(int argc, char** argv) {
         crowds.update(*grid, registry, city.music, city.hour, sky.precipitation > 0.25f, camera.eye(), float(std::min(0.1f, dt)) * std::min(gameSpeed, 1.0f));
         lap("crowds");
         if (pace) work.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
-        listener.engine = away.on() ? away.engine() : player.on() ? player.engine() : 0.0f; listener.engineKind = away.on() ? 2 : player.craft() == Player::Craft::Car ? 0 : player.craft() == Player::Craft::Helicopter ? 1 : 2;
+        listener.ownSiren = !away.on() && player.on() ? player.siren() : -1; listener.engine = away.on() ? away.engine() : player.on() ? player.engine() : 0.0f; listener.engineKind = away.on() ? 2 : player.craft() == Player::Craft::Car ? 0 : player.craft() == Player::Craft::Helicopter ? 1 : 2;
         listener.hear(sound, camera, *grid, roads, registry, sim, city, agents, movers, boats, crowds, rockets, rides, matchDay, sky, Daylight::at(city.hour, city.season01).day, inMenu, gameSpeed > 0.0f,
                       float(hud.settings().soundPercent) / 100.0f * (away.on() ? 0.25f : 1.0f), float(hud.settings().musicPercent) / 100.0f, float(dt));
 
@@ -1627,6 +1628,13 @@ int main(int argc, char** argv) {
                     for (float side : {-0.3f, 0.3f})
                         particles.smoke(b.worldCentre + fx * (side * float(b.def->sizeX)) + fz * (-0.34f * float(b.def->sizeZ)) +
                                         Vec3{0.0f, 4.3f * buildingmesh::standing(*b.def), 0.0f}, 0.25f, 3.6f, 0.35f, b.id + int(side * 10.0f));
+            }
+            if (!inMenu) for (const Player::Beacon& b : player.beacons(world())) {
+                const float h = b.heading * kDeg2Rad; const Vec3 f{std::sin(h), 0.0f, std::cos(h)};
+                if (b.hose) { particles.spray(b.at + f * 0.1f + Vec3{0.0f, 0.40f, 0.0f}, b.to, 77); continue; }
+                const Vec3 side = Vec3{f.z, 0.0f, -f.x} * (std::fmod(t * 2.6f, 1.0f) < 0.5f ? -0.06f : 0.06f); const float roof = b.kind == Trouble::Crime ? 0.183f : b.kind == Trouble::Fire ? 0.352f : 0.324f;
+                particles.sprite(b.at + side + Vec3{0.0f, roof, 0.0f}, 0.10f, Color{0.35f, 0.55f, 1.0f, 1.0f}, 1.0f, -1.0f);
+                particles.sprite(b.at + side + Vec3{0.0f, roof, 0.0f}, 0.50f, Color{0.15f, 0.32f, 1.0f, 0.35f + 0.3f * (1.0f - lit.sky.day)}, 1.0f, -1.0f);
             }
             for (const Responder& r : sim.emergencies().responders()) {
                 if (r.state == Responder::State::Returning) continue;

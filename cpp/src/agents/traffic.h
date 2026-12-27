@@ -68,6 +68,10 @@ public:
     struct Crew { uint32_t id = 0, trip = 0; VehicleKind kind = VehicleKind::PoliceCar; Duty duty = Duty::Going; const std::vector<Coord>* path = nullptr; float along = 0, heading = 0; Vec3 at{}; bool there = false; };
     void setCrews(const std::vector<Crew>& crews);
     bool whereIs(Crew& crew) const;
+    // What the player is driving, and has left standing about. Everybody else sees
+    // it, and gets out of the way of it if it has a siren going.
+    struct Stranger { VehicleKind kind = VehicleKind::Car; Vec3 at{}; float heading = 0, speed = 0; bool siren = false, standing = false; };
+    void setStrangers(const RoadNetwork& roads, const std::vector<Stranger>& all);
     // Whether something drawn in to the kerb is just ahead of a bicycle.
     bool kerbTaken(const Vec3& at, float heading) const;
     // For tests: crews touching another vehicle now, times one had to force a way, and drivers drawn in to let one by.
@@ -130,6 +134,7 @@ private:
     Manners manners(const RoadNetwork& roads, size_t self) const;
     void  hear(const RoadNetwork& roads, float dt);
     float gapFor(const RoadNetwork& roads, size_t self, float aside) const;
+    static constexpr uint32_t kStranger = 0xFFFFFFFFu;
     static float halfWidth(const Car& c) { return c.length > 0.72f || c.tows != VehicleKind::Count ? 0.146f : 0.106f; }
     static Vec3 wheels(const RoadNetwork& roads, const std::vector<Coord>& path, float s, float aside);
     bool  nextLeg(const RoadNetwork& roads, Car& car);

@@ -54,6 +54,8 @@ public:
     void setHomes(const BuildingRegistry& registry, const Families& families, double day);
     // Crews and their vehicles are drawn with the rest of the traffic.
     void setEmergencies(class Emergencies* e) { emergencies_ = e; }
+    class Emergencies* emergencies() const { return emergencies_; }
+    void setStrangers(const RoadNetwork& roads, const std::vector<Traffic::Stranger>& all) { traffic_.setStrangers(roads, all); }
     struct Person { int32_t home = -1; uint32_t seed = 0; Vec3 at{}; const char* job = ""; bool valid = false, inside = false; const Mind* mind = nullptr; std::string name, work, family, looks; int age = 0, flat = 0; citizenmesh::Look look; float heading = 0; };
     // Where the camera is, so people near it get the detailed models.
     // In a game being played, only so many new bodies are modelled in one frame.
