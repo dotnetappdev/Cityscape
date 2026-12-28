@@ -368,7 +368,8 @@ Dye dress(uint32_t seed, const Color& skinTone, const Color& hairTone, const Col
 
 static void drawBaby(MeshBuilder& mb, const Dye& dye);
 static void drawPram(MeshBuilder& mb, const Color& hood);
-static int gWear = 0;
+static int gWear = 0, gBeard = -1;
+void unshaven(int much) { gBeard = much; }
 void wearing(int what) { gWear = what; }
 Look self(uint32_t seed, int sex) { Rng rng(int32_t(seed & 0x7FFFFFFF)); (void)rng.chance(0.14f); Look l; l.woman = rng.chance(0.5f); if (sex) l.woman = sex == 2; l.stage = Stage::Adult; return l; }
 
@@ -625,7 +626,7 @@ static void draw(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int 
         for (float& v : b.face) { v = (face.range(-1.0f, 1.0f) + face.range(-1.0f, 1.0f)) * 0.36f * (child ? 0.5f : 1.0f); } b.face[12] += east ? 0.15f : 0.0f; b.smile = face.range(0.05f, pose == kCheer || pose == kSitCheer || pose == kBenchCheer ? 0.9f : 0.42f); if (look) { b.blink = look->face == 1 ? 1.0f : 0.0f; b.talk = look->face == 2 ? 1.0f : 0.0f; }
 
         Outfit w; const auto mark = [&](int which, const Color& c) { return keyed ? uint8_t(which + 1) : tint(c); };
-        w.skinLayer = uint8_t(skinLayer(woman, shade == 2 ? 0.7f : shade == 1 ? 0.4f : 0.1f, elder ? 70.0f : b.old > 0.2f ? 50.0f : 25.0f)); w.skin = mark(Dye::Skin, skinTone); w.hair = w.brow = mark(Dye::Hair, hairTone); w.lashes = woman; w.brows = woman ? face.range(0, 2) * 2 : face.range(0, 3);
+        w.skinLayer = uint8_t(skinLayer(woman, shade == 2 ? 0.7f : shade == 1 ? 0.4f : 0.1f, elder ? 70.0f : b.old > 0.2f ? 50.0f : 25.0f)); w.skin = mark(Dye::Skin, skinTone); w.hair = w.brow = mark(Dye::Hair, hairTone); w.lashes = woman; if (!woman && stage >= Stage::Adult) { const uint32_t grows = (uint32_t(seed) * 2654435761u >> 11) % 10u; w.beard = gBeard >= 0 ? gBeard : role == CitizenRole::Soldier || role == CitizenRole::Sailor || role == CitizenRole::Officer ? 0 : grows < 3 ? 0 : grows < 6 ? 1 : grows < 8 ? 2 : 3; } w.brows = woman ? face.range(0, 2) * 2 : face.range(0, 3);
         w.eyes = shade == 2 || east ? 0 : keyed ? int(uint32_t(seed) / 97u % 5u) % 4 : face.range(0, 4); w.topTint = mark(Dye::Top, top); w.legsTint = mark(Dye::Legs, legs); w.shoeTint = mark(Dye::Shoe, shoe); w.sock = woman && !child ? uint8_t(0) : tint(palette::hex(face.chance(0.6f) ? "DCDDD9" : "3A3D44")); w.hem = woman && !child ? face.range(0.2f, 0.55f) : 0.1f; w.shoes = woman ? (face.chance(0.4f) ? 1 : face.chance(0.5f) ? 0 : 4) : face.range(0, 5);
         const bool asIs = face.chance(0.6f);                  // jeans the colour jeans are
         const auto dyed = [&](Top t, const Color& a, Legs l, const Color& c) { w.top = t; w.legs = l; w.topTint = tint(a); w.legsTint = tint(c); };

@@ -380,8 +380,8 @@ int Indoors::body(const Someone& s, int pose) {
     return bodies_[key] = batch_.add([&](MeshBuilder& mb) { citizenmesh::Kit coat; coat.top = palette::hex("F1F3F4"); coat.legs = palette::hex("2A3442"); if (s.uniform) { coat.top = palette::hex(high_ ? "24324E" : "9E2A32"); coat.legs = palette::hex("4A4E55"); } citizenmesh::build(mb, s.role, int32_t(s.seed & 0x7FFFFFFF), pose, 2, s.coat || s.uniform ? &coat : nullptr, &s.look); });
 }
 int Indoors::mine(const Life& me, int pose) {
-    const uint64_t key = uint64_t(me.seed) << 16 ^ uint64_t(pose) << 1 ^ uint64_t(me.outfit) << 10 ^ uint64_t(me.wear) << 50 ^ uint64_t(me.sex) << 60 ^ 1u; if (const auto it = bodies_.find(key); it != bodies_.end()) return it->second;
-    return bodies_[key] = batch_.add([&](MeshBuilder& mb) { const citizenmesh::Look l = citizenmesh::self(me.seed, me.sex); citizenmesh::wearing(me.wear); citizenmesh::build(mb, CitizenRole(std::clamp(me.outfit, 0, int(CitizenRole::Count) - 1)), int32_t(me.seed & 0x7FFFFFFF), pose, 2, nullptr, &l); citizenmesh::wearing(0); });
+    const uint64_t key = uint64_t(me.seed) << 16 ^ uint64_t(pose) << 1 ^ uint64_t(me.outfit) << 10 ^ uint64_t(me.wear) << 50 ^ uint64_t(me.unshaven()) << 56 ^ uint64_t(me.sex) << 60 ^ 1u; if (const auto it = bodies_.find(key); it != bodies_.end()) return it->second;
+    return bodies_[key] = batch_.add([&](MeshBuilder& mb) { const citizenmesh::Look l = citizenmesh::self(me.seed, me.sex); citizenmesh::wearing(me.wear); citizenmesh::unshaven(me.unshaven()); citizenmesh::build(mb, CitizenRole(std::clamp(me.outfit, 0, int(CitizenRole::Count) - 1)), int32_t(me.seed & 0x7FFFFFFF), pose, 2, nullptr, &l); citizenmesh::wearing(0); citizenmesh::unshaven(-1); });
 }
 
 void Indoors::place(const Life& me) {

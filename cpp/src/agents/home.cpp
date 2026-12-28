@@ -177,7 +177,7 @@ void Indoors::done(int what, Life& me) {
         case Wee: case Poo: me.relief = 100; cues_.push_back(Player::Cue::Splash); say("Flushed. Now wash your hands.", 4); { for (const Thing& t : things_) if (t.what == Toilet) { const Vec3 f = facing(t.face); at_ = t.stand + f * 0.62f; at_.y = 0; face_ = yaw_ = t.face; } } break;
         case Hands: me.clean = std::min(100.0f, me.clean + 12); say("Clean hands."); break;
         case Teeth: me.clean = std::min(100.0f, me.clean + 20); say("Minty."); break;
-        case Shave: me.clean = std::min(100.0f, me.clean + 25); say("Smooth as anything."); break;
+        case Shave: me.clean = std::min(100.0f, me.clean + 25); me.beard = 0; say("Smooth as anything."); break;
         case Shower: me.clean = 100; me.energy = std::min(100.0f, me.energy + 8); say("Fresh as a daisy."); for (const Thing& t : things_) if (t.what == Shower) { const Vec3 f = facing(t.face); at_ = t.stand + f * 0.78f; at_.y = 0; face_ = yaw_ = t.face; } break;
         case Night: slept_ = true; me.energy = 100; me.health = std::min(100.0f, me.health + 25); me.relief = std::min(me.relief, 35.0f); me.clean = std::min(me.clean, 60.0f); fade_ = 1.6f; say("Good morning.", 5); break;
         case Nap: me.energy = std::min(100.0f, me.energy + 45); fade_ = 1.0f; say("You feel better for that."); break;

@@ -59,6 +59,7 @@ struct Dye { enum { Skin = 0, Hair, Eye, Lip, Top, Legs, Shoe, Inner, Extra, Cou
 Dye dress(uint32_t seed, const Color& skin, const Color& hair, const Color& eye, bool woman, Stage stage);
 // What the player has put on, from the wardrobe: 0 for their usual clothes, otherwise the style and, times eight, the colour. Only for bodies built while it is set.
 void wearing(int what);
+void unshaven(int much);                  // 0 to 3 for the player's chin, or -1 for as the seed has it
 // The player's own body: the same person whatever they are dressed as.
 Look self(uint32_t seed, int sex);
 Color skinColour(float tone);                               // 0 palest, 1 darkest

@@ -12,5 +12,5 @@ You may use them for anything, with no need to credit anyone. We credit them any
 Only the team's own core items are used, none from the community collections, which have licences of
 their own. None of MakeHuman's program code, which is under the AGPL, is in this game.
 
-`tools/people/bake.py` makes `people.bin` from those files. Logos on the shirts are painted out.
+`tools/people/bake.py` makes `people.bin` from those files, and `tools/people/fine.py` makes `fine.bin`, the close-up cloth and hair. Logos on the shirts are painted out.
 Delete the folder, or start with `--plain-people`, and the game draws its own simpler people instead.

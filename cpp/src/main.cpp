@@ -136,7 +136,7 @@ void applySkyOcclusion(const Shader& shader, const ShadowMap& top) {
 inline float flat2(const Vec3& v) { return std::hypot(v.x, v.z); }
 float gRoadAge = 4.0f, gSpace = 0.0f;
 void applyLighting(const Shader& shader, const Lighting& light, const Camera& camera) {
-    if (humans::ready()) { shader.set("uPeople", 7); shader.set("uDyes", 8); shader.set("uSharp", 9); const float* b = humans::headBox(); shader.set("uHeadBox", Vec4{b[0], b[1], b[2], b[3]}); humans::bind(7); }
+    if (humans::ready()) { shader.set("uPeople", 7); shader.set("uDyes", 8); shader.set("uSharp", 9); const float* b = humans::headBox(); shader.set("uHeadBox", Vec4{b[0], b[1], b[2], b[3]}); shader.set("uClothLight", 13); shader.set("uClothFolds", 14); shader.set("uStrands", 15); shader.set("uFine", humans::fine() ? 1.0f : 0.0f); humans::bind(7); }
     shader.set("uSpill", gSpill);
     shader.set("uSunDirection", light.sunDirection.normalised());
     shader.set("uSunColor",     Vec3{light.sunColor.r, light.sunColor.g, light.sunColor.b});
@@ -403,7 +403,7 @@ int main(int argc, char** argv) {
         const std::filesystem::path beside = std::filesystem::path(argc > 0 ? argv[0] : "").parent_path();
         if (!plainPeople && !humans::load({(beside / "people" / "people.bin").u8string(), "people/people.bin", (beside / ".." / "people" / "people.bin").u8string(), (beside / ".." / "Resources" / "people" / "people.bin").u8string()})) std::fprintf(stderr, "people: no people/people.bin, so using the simple bodies\n");
     }
-    groundShader.bind(); groundShader.set("uPeople", 7); groundShader.set("uDyes", 8); groundShader.set("uSharp", 9);
+    groundShader.bind(); groundShader.set("uPeople", 7); groundShader.set("uDyes", 8); groundShader.set("uSharp", 9); groundShader.set("uClothLight", 13); groundShader.set("uClothFolds", 14); groundShader.set("uStrands", 15);
 
     if (startRegion < 0) { UiSettings saved; startRegion = saved.load(kSettingsFile) ? saved.region : 0; }
     region::here = region::Place(startRegion);

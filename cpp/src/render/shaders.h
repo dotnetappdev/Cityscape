@@ -331,6 +331,10 @@ uniform mat4      uLightViewProjection;
 uniform sampler2DArray uPeople;
 uniform sampler2D uDyes;
 uniform sampler2DArray uSharp;       // faces, eyes and hair for close up
+uniform sampler2DArray uClothLight;  // how light the cloth is, against its surroundings
+uniform sampler2DArray uClothFolds;  // which way its creases face
+uniform sampler2DArray uStrands;     // hair: how light, and how thick
+uniform float     uFine;
 uniform vec4      uHeadBox;     // where on a skin the head is
 in vec2 vTex;
 uniform sampler2D uShadowMap;
@@ -655,26 +659,42 @@ void main() {
     { vec2 du = vec2(dFdx(onPane.x), dFdy(onPane.x)), dv = vec2(dFdx(onPane.y), dFdy(onPane.y)); vec3 px = dFdx(vWorldPos), py = dFdy(vWorldPos);
       float det = du.x * dv.y - du.y * dv.x; paneWide = length(px * dv.y - py * dv.x) / max(abs(det), 1e-12); paneUp = length(py * du.x - px * du.y) / max(abs(det), 1e-12); pixel = length(px) + length(py); }
     if (pane) { person = 0; roughness = 0.11; metalness = 0.0; specular = 0.59; }
-    vec3 worn = vec3(0.0); float thin = 0.0;
+    vec3 worn = vec3(0.0), strand = vec3(0.0); float thin = 0.0, shut = 1.0, shine = 0.0;
     if (person >= 21) {
         // Skin, cloth, hair or an eye, from the photographs, dyed if a dye is given.
         int layer = int(vSurface.x * 255.0 + 0.5), dye = int(vSurface.y * 255.0 + 0.5);
+        int beard = 0; if (person == 21) { beard = layer / 64; layer -= beard * 64; }
         vec2 dx = dFdx(vTex), dy = dFdy(vTex), at = vTex, wide = vec2(1.0); int sharp = -1;
         if (person == 21 && all(greaterThan(vTex, uHeadBox.xy)) && all(lessThan(vTex, uHeadBox.zw))) { wide = 1.0 / (uHeadBox.zw - uHeadBox.xy); at = (vTex - uHeadBox.xy) * wide; sharp = layer; }
         else if (person == 24) sharp = 14; else if (person == 23 && layer >= 34) sharp = layer - 19;
         dx *= wide; dy *= wide;
         vec4 photo = sharp >= 0 ? textureGrad(uSharp, vec3(at, float(sharp)), dx, dy) : textureGrad(uPeople, vec3(vTex, float(layer)), dx, dy);
-        if (person == 23 && photo.a < (layer == 15 ? 0.28 : 0.5)) discard;
         worn = toLinear(photo.rgb);
         vec3 usual = texelFetch(uDyes, ivec2(layer, 1), 0).rgb; usual *= usual;
         vec3 wanted = toLinear(texelFetch(uDyes, ivec2(dye, 0), 0).rgb);
         const vec3 kLum = vec3(0.30, 0.59, 0.11);
+        shut = max(vSurface.z, 0.12); float ratio = dot(worn, kLum) / max(dot(usual, kLum), 0.01); vec3 pu = dFdx(vWorldPos), pv = dFdy(vWorldPos), cv = cross(pv, n), cu = cross(n, pu), tu = cv * dx.x + cu * dy.x, tv = cv * dx.y + cu * dy.y; float even = inversesqrt(max(max(dot(tu, tu), dot(tv, tv)), 1e-20));
+        if (uFine > 0.5 && person == 22 && layer >= 16 && layer <= 32) {
+            float r = textureGrad(uClothLight, vec3(vTex, float(layer - 16)), dx, dy).r; r = pow(r, 2.2) * 2.5; if (dye > 0) ratio = r; else worn *= clamp(mix(1.0, r / max(ratio, 0.05), 0.35), 0.6, 1.5);
+            if (layer < 28) { vec2 f = textureGrad(uClothFolds, vec3(vTex, float(layer - 16)), dx, dy).rg * 2.0 - 1.0; n = normalize(n * sqrt(max(0.05, 1.0 - dot(f, f))) + (tu * f.x - tv * f.y) * even * 1.05); }
+            // The weave, once near enough to see it.
+            vec2 w = vTex * vec2(620.0, 620.0); float near = 1.0 - smoothstep(0.22, 0.60, max(length(dx), length(dy)) * 620.0); if (near > 0.0) { vec2 c = abs(fract(w) - 0.5); float over = step(0.5, fract((floor(w.x) + floor(w.y)) * 0.5)); float yarn = mix(c.x, c.y, over); ratio *= 1.0 + near * (0.10 - 0.44 * yarn); worn *= 1.0 + near * (0.08 - 0.34 * yarn); }
+        }
+        if (uFine > 0.5 && person == 23 && layer >= 34) { vec2 h = textureGrad(uStrands, vec3(vTex, float(layer - 34)), dx, dy).rg; photo.a = h.g; ratio = pow(h.r, 2.2) * 2.5; strand = normalize(tv * even + n * 0.02); shine = ratio; }
+        if (person == 23 && photo.a < (layer == 15 ? 0.28 : 0.42)) discard;
         if (dye > 0) {
             if (person == 21) worn = clamp(worn * mix(vec3(1.0), wanted / max(usual, vec3(0.02)), 0.85), 0.0, 1.0);
-            else if (person == 23) worn = wanted * clamp(0.25 + 0.75 * dot(worn, kLum) / max(dot(usual, kLum), 0.01), 0.35, 2.2);
-            else worn = wanted * clamp(0.15 + 0.85 * dot(worn, kLum) / max(dot(usual, kLum), 0.01), 0.25, 1.16);
+            else if (person == 23) worn = wanted * (shine > 0.0 ? 0.16 + 0.84 * ratio : clamp(0.25 + 0.75 * ratio, 0.35, 2.2));
+            else worn = wanted * clamp(0.15 + 0.85 * ratio, 0.20, 1.35);
         }
-        if (person == 21) worn = mix(worn, vec3(dot(worn, kLum)) * vec3(1.12, 0.98, 0.90), 0.26) * 0.93 / (1.0 + 0.55 * dot(worn, kLum));      // the palest skin still has to show its shape
+        if (person == 21) worn = mix(worn, vec3(dot(worn, kLum)) * vec3(1.12, 0.98, 0.90), 0.16) * 0.95 / (1.0 + 0.95 * dot(worn, kLum));      // the palest skin still has to show its shape
+        if (beard > 0 && sharp >= 0) {
+            // Over the jaw, the chin and the lip, thicker the longer it has been left.
+            float side = abs(at.y - 0.5), cheek = side < 0.09 ? mix(0.692, 0.752, smoothstep(0.030, 0.075, side)) : mix(0.752, 0.600, (side - 0.09) / 0.09);
+            float grown = smoothstep(cheek - 0.006, cheek + 0.030, at.x) * (1.0 - smoothstep(0.835, 0.895, at.x + side * 0.25)) * (1.0 - smoothstep(0.180, 0.205, side)) * smoothstep(0.75, 1.15, length((at - vec2(0.752, 0.5)) / vec2(0.036, 0.046)));
+            float near = 1.0 - smoothstep(0.3, 1.0, max(length(dx), length(dy)) * 260.0), hairs = mix(0.75, 0.45 + 0.75 * vnoise(vec2(at.x * 170.0 + side * 60.0, at.y * 620.0)), near);
+            worn *= mix(vec3(1.0), vec3(0.19, 0.155, 0.145), clamp(grown * hairs * (beard == 1 ? 0.34 : beard == 2 ? 0.66 : 1.02), 0.0, 0.93));
+        }
         if (person == 24) worn *= 0.72;
         metalness = 0.0;
         roughness = person == 21 ? 0.52 : person == 22 ? 0.93 : person == 23 ? 0.46 : 0.12;
@@ -767,6 +787,7 @@ void main() {
     // Wrapped diffuse softens the terminator, which suits the stylised look.
     float wrapped = ndl;
     float open = skyVisibility(vWorldPos, n);
+    ambient *= mix(vec3(shut), vec3(1.0), person == 21 ? vec3(0.30, 0.10, 0.06) : vec3(0.0));      // light that has been through skin comes out red
     ambient *= open;
     // Sunlit ground lights the walls that face it.
     ambient += sunCol * vec3(0.30, 0.28, 0.22) * 0.16 * (1.0 - hemi * 0.8) * open;
@@ -812,6 +833,12 @@ void main() {
     vec3 reflected  = skyCol * envFresnel * gloss;
 
     vec3 lit = diffuse + direct + reflected;
+    if (shine > 0.0) {
+        // Hair shines in two bands across the strands: one the colour of the light, one its own.
+        vec3 up = vec3(0.0, 1.0, 0.0); vec3 t1 = normalize(strand + n * (0.10 + (shine - 1.0) * 0.16)), t2 = normalize(strand - n * (0.14 - (shine - 1.0) * 0.16)), hs = normalize(l + v), ha = normalize(up + v);
+        float a1 = sqrt(max(0.0, 1.0 - pow(dot(t1, hs), 2.0))), a2 = sqrt(max(0.0, 1.0 - pow(dot(t2, hs), 2.0))), b1 = sqrt(max(0.0, 1.0 - pow(dot(t1, ha), 2.0)));
+        lit = lit - direct * 0.8 + sunCol * visible * smoothstep(-0.2, 0.5, dot(n, l)) * shut * (vec3(0.034) * pow(a1, 90.0) + albedo * 0.36 * pow(a2, 22.0)) * shine + skyCol * open * shut * pow(b1, 40.0) * (vec3(0.016) + albedo * 0.18) * shine;
+    }
     if (material == 19) lit += albedo * (ambient * 0.5 + sunCol * visible * 0.12) * pow(1.0 - ndv, 3.0) * 0.8;
     if (material == 18) lit += vec3(0.26, 0.15, 0.11) * albedo * ambient * pow(1.0 - ndv, 2.0);
     if (person == 24) {

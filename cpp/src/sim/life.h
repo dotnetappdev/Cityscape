@@ -13,9 +13,12 @@ struct Life {
     uint32_t partner = 0; int32_t together = 0; float close = 0;     // who you are seeing, if they live with you, and how it is going
     int32_t  wear = 0, age = 25, sex = 0;    // what is on from the wardrobe; sex: 0 as the seed has it, 1 a man, 2 a woman
     float    relief = 85, clean = 85, fun = 70;                      // the rest of what a body needs, out of 100
+    float    beard = 0;                      // how long since a shave
+    int32_t  bank = 0, owed = 0, account = 0; float interest = 0;    // money put by, money borrowed, and whether there is an account
+    int      unshaven() const { return beard < 25 ? 0 : beard < 55 ? 1 : beard < 90 ? 2 : 3; }
 
     // As the day goes by.
-    void pass(float dt) { relief = relief > dt * 0.16f ? relief - dt * 0.16f : 0; clean = clean > dt * 0.10f ? clean - dt * 0.10f : 0; fun = fun > dt * 0.12f ? fun - dt * 0.12f : 0; }
+    void pass(float dt) { beard = beard < 100 ? beard + dt * 0.06f : 100; interest += float(bank) * dt * 0.00003f; if (interest >= 1) { bank += int32_t(interest); interest -= float(int32_t(interest)); } relief = relief > dt * 0.16f ? relief - dt * 0.16f : 0; clean = clean > dt * 0.10f ? clean - dt * 0.10f : 0; fun = fun > dt * 0.12f ? fun - dt * 0.12f : 0; }
 };
 
 } // namespace cityscape

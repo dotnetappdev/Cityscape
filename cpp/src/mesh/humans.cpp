@@ -87,10 +87,20 @@ uint64_t Shape::key() const {
 }
 
 bool ready() { return gReady; }
+
+// Cloth and hair for close up: how light, which way the creases face, and strands.
+struct FineSet { int first = 0; std::vector<std::vector<uint8_t>> pixels; uint32_t id = 0; };
+static FineSet gFine[3]; static bool gFineOn = false;
+bool fine() { return gFineOn; }
+static void loadFine(std::string path) {
+    const size_t cut = path.rfind("people.bin"); if (cut == std::string::npos) return; path.replace(cut, 10, "fine.bin"); std::ifstream in(path, std::ios::binary); char magic[8] = {}; if (!in.read(magic, 8) || std::memcmp(magic, "FINE0001", 8)) return;
+    for (FineSet& f : gFine) { uint32_t head[3] = {}; if (!in.read(reinterpret_cast<char*>(head), 12) || head[0] > 200 || head[1] > 60 || head[2] > (4u << 20)) return; f.first = int(head[0]); f.pixels.assign(head[1], std::vector<uint8_t>(head[2])); for (auto& p : f.pixels) if (!in.read(reinterpret_cast<char*>(p.data()), std::streamsize(p.size()))) return; }
+    gFineOn = true;
+}
 const float* headBox() { return g.head; }
 
 bool load(const std::vector<std::string>& places) {
-    std::ifstream in; for (const std::string& p : places) { in.open(p, std::ios::binary); if (in) break; in.clear(); }
+    std::ifstream in; std::string found; for (const std::string& p : places) { in.open(p, std::ios::binary); if (in) { found = p; break; } in.clear(); }
     if (!in) return false;
     std::vector<char> all((std::istreambuf_iterator<char>(in)), {}); size_t at = 0; bool ok = true;
     const auto raw = [&](void* to, size_t n) { if (at + n > all.size()) { ok = false; std::memset(to, 0, n); return; } std::memcpy(to, all.data() + at, n); at += n; };
@@ -119,7 +129,7 @@ bool load(const std::vector<std::string>& places) {
     for (uint16_t v : g.bones[size_t(g.boneOf["thigh.L"])].joint) g.hipY += g.base[v].y / float(g.bones[size_t(g.boneOf["thigh.L"])].joint.size());
     // The coarsest cut in the file tears cloth and faces, so the middle one serves for the distance too.
     for (Part& p : g.parts) if (!p.lod[1].empty()) p.lod[2] = p.lod[1];
-    return gReady = true;
+    loadFine(found); return gReady = true;
 }
 
 uint8_t tint(const Color& c) {
@@ -148,10 +158,16 @@ void bind(int unit) {
             }
             gl::TexParameteri(gl::TEXTURE_2D_ARRAY, gl::TEXTURE_MAX_LEVEL, mip - 1); gl::TexParameteri(gl::TEXTURE_2D_ARRAY, gl::TEXTURE_MIN_FILTER, int(gl::LINEAR_MIPMAP_LINEAR)); gl::TexParameteri(gl::TEXTURE_2D_ARRAY, gl::TEXTURE_MAG_FILTER, int(gl::LINEAR)); from.clear();
         };
+        for (int k = 0; k < 3 && gFineOn; ++k) {
+            FineSet& f = gFine[k]; gl::GenTextures(1, &f.id); gl::ActiveTexture(gl::TEXTURE0 + 13u + uint32_t(k)); gl::BindTexture(gl::TEXTURE_2D_ARRAY, f.id); size_t start = 0; int mip = 0; std::vector<uint8_t> level;
+            for (int s = 1024; s >= 4; s /= 2, ++mip) { const size_t one = size_t(s / 4) * size_t(s / 4) * (k ? 16u : 8u); level.clear(); for (const auto& px : f.pixels) level.insert(level.end(), px.begin() + long(start), px.begin() + long(start + one)); start += one; gl::CompressedTexImage3D(gl::TEXTURE_2D_ARRAY, mip, k ? gl::COMPRESSED_RG_RGTC2 : gl::COMPRESSED_RED_RGTC1, s, s, int(f.pixels.size()), 0, int(level.size()), level.data()); }
+            gl::TexParameteri(gl::TEXTURE_2D_ARRAY, gl::TEXTURE_MAX_LEVEL, mip - 1); gl::TexParameteri(gl::TEXTURE_2D_ARRAY, gl::TEXTURE_MIN_FILTER, int(gl::LINEAR_MIPMAP_LINEAR)); gl::TexParameteri(gl::TEXTURE_2D_ARRAY, gl::TEXTURE_MAG_FILTER, int(gl::LINEAR)); f.pixels.clear();
+        }
         send(gTexture, uint32_t(unit), 512, g.layers, g.pixels); send(gSharp, uint32_t(unit) + 2, 1024, g.sharpLayers, g.sharp);
         if (const auto e = gl::GetError()) std::fprintf(stderr, "people: this graphics card would not take the textures (%x)\n", e);
         gl::GenTextures(1, &gTints);
     }
+    if (gFineOn) for (uint32_t k = 0; k < 3; ++k) { gl::ActiveTexture(gl::TEXTURE0 + 13u + k); gl::BindTexture(gl::TEXTURE_2D_ARRAY, gFine[k].id); }
     gl::ActiveTexture(gl::TEXTURE0 + uint32_t(unit)); gl::BindTexture(gl::TEXTURE_2D_ARRAY, gTexture); gl::ActiveTexture(gl::TEXTURE0 + uint32_t(unit) + 1); gl::BindTexture(gl::TEXTURE_2D, gTints); gl::ActiveTexture(gl::TEXTURE0 + uint32_t(unit) + 2); gl::BindTexture(gl::TEXTURE_2D_ARRAY, gSharp); gl::ActiveTexture(gl::TEXTURE0 + uint32_t(unit) + 1);
     if (gTintsStale) {
         // The colours in use, and under them the usual colour of each texture.
@@ -229,6 +245,9 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
     if (hangs) for (size_t i = 0; i < size_t(g.parts[0].n); ++i) { const Part& b = g.parts[0]; const uint16_t v = b.ref[i * 3]; const size_t bone = b.bi[i * 4]; if (f.p[v].y < waistLine - 0.1f && f.p[v].y > skirtHem + 0.6f * f.broad && (bone == hips || bone == waist || bone == id("thigh.L") || bone == id("thigh.R") || bone == id("shin.L") || bone == id("shin.R"))) hidden[v] = 1; }
     static const char* shoeNames[] = {"shoes01", "shoes02", "shoes03", "shoes04", "shoes06"}; const Part* shoeP = wear.shoes >= 0 ? part(shoeNames[wear.shoes % 5]) : nullptr; if (shoeP) for (uint16_t v : shoeP->deletes) if (wear.sock || f.p[v].y < f.floor + (J[id("foot.L")].y - f.floor) * 1.05f || !(wear.legs == Legs::Shorts || wear.legs == Legs::KitShorts || (legP && legP->kind == SkirtShape) || wear.legs == Legs::ShortSkirt)) hidden[v] = 1;
 
+    // What stands in the way of the light: head, trunk and limbs, as rounded bars.
+    struct Bar { Vec3 a, b; float r; }; std::vector<Bar> bars; { const float k = f.broad; const auto bone = [&](const char* x) { return P[id(x)]; }; bars.push_back({bone("hips"), bone("chest"), 1.15f * k}); bars.push_back({bone("head") + R[id("head")] * Vec3{0, 0.75f, 0.1f}, bone("head") + R[id("head")] * Vec3{0, 1.25f, 0.1f}, 0.78f}); for (const char* e : {".L", ".R"}) { const std::string q = e; bars.push_back({bone(("arm" + q).c_str()), bone(("forearm" + q).c_str()), 0.44f * k}); bars.push_back({bone(("forearm" + q).c_str()), bone(("hand" + q).c_str()), 0.34f * k}); bars.push_back({bone(("thigh" + q).c_str()), bone(("shin" + q).c_str()), 0.72f * k}); bars.push_back({bone(("shin" + q).c_str()), bone(("foot" + q).c_str()), 0.46f * k}); } }
+    const auto openness = [&](const Vec3& at, const Vec3& way) { float open = 1; for (const Bar& b : bars) { const Vec3 d = b.b - b.a; const float t = clampf(dot(at - b.a, d) / std::max(1e-4f, dot(d, d)), 0, 1); const Vec3 to = b.a + d * t - at; const float far = to.length(); if (far > b.r * 5) continue; const float face = std::max(0.0f, dot(way, to) / std::max(far, 1e-4f)), near = smoothstepf(b.r * 0.95f, b.r * 1.25f, far); open *= 1.0f - 0.85f * near * face * std::min(1.0f, b.r * b.r / (far * far)) ; } return clampf(open * (0.86f + 0.14f * clampf(way.y * 0.5f + 0.5f, 0, 1)), 0.12f, 1.0f); };
     static thread_local std::vector<Vec3> rest, p, n; static thread_local std::vector<Vertex> made; static thread_local std::vector<uint32_t> order, where;
     const auto place = [&](const Part& a, int material, int layer, uint8_t colour, const auto& keep, const auto& adjust) {
         const std::vector<uint16_t>& tri = a.lod[2 - std::clamp(detail, 0, 2)].empty() ? a.lod[0].empty() ? a.lod[0] : a.lod[2 - std::clamp(detail, 0, 2)] : a.lod[2 - std::clamp(detail, 0, 2)]; if (tri.empty()) return;
@@ -249,7 +268,7 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
             for (size_t q = 0; q < 3; ++q) {
                 const uint16_t i = tri[t + q]; if (where[i] == ~0u) {
                     where[i] = uint32_t(made.size()); Vertex v; v.position = p[i] * unit; const Vec3& m = n[size_t(a.weld[i])]; v.normal = m.length() > 1e-9f ? m.normalised() : Vec3{0, 1, 0};
-                    v.color = uint32_t(a.uv[size_t(i) * 2]) | uint32_t(a.uv[size_t(i) * 2 + 1]) << 16; v.surface = {uint8_t(layer), colour, 0, uint8_t(material)}; made.push_back(v);
+                    v.color = uint32_t(a.uv[size_t(i) * 2]) | uint32_t(a.uv[size_t(i) * 2 + 1]) << 16; v.surface = {uint8_t(layer), colour, uint8_t(openness(p[i], v.normal) * 255.0f), uint8_t(material)}; made.push_back(v);
                 }
                 order.push_back(where[i]);
             }
@@ -259,7 +278,7 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
     };
     const auto any = [](uint16_t, uint16_t, uint16_t) { return true; }; const auto still = [](uint16_t, Vec3&) {};
     const Part& body = g.parts[0]; const auto seen = [&](const Part& a, uint16_t i) { return !hidden[a.ref[size_t(i) * 3]]; };
-    place(body, 21, wear.skinLayer, wear.skin, [&](uint16_t x, uint16_t y, uint16_t z) { return seen(body, x) || seen(body, y) || seen(body, z); }, still);
+    place(body, 21, wear.skinLayer | (wear.beard & 3) << 6, wear.skin, [&](uint16_t x, uint16_t y, uint16_t z) { return seen(body, x) || seen(body, y) || seen(body, z); }, still);
     {
         // Eyes: the sheet holds four colours, so shift to the one that is theirs.
         const auto sheet = [&](const Part& a, int cell, int material, uint8_t colour) {

@@ -31,7 +31,7 @@ struct Shape {
 };
 // A tint of 0 leaves a texture as it was photographed; see `tint`.
 struct Outfit {
-    Top top = Top::Tee; Legs legs = Legs::Jeans; int shoes = 0; Cut cut = Cut::Crop; int brows = 0, eyes = 0; bool lashes = false, beard = false;
+    Top top = Top::Tee; Legs legs = Legs::Jeans; int shoes = 0; Cut cut = Cut::Crop; int brows = 0, eyes = 0; bool lashes = false; int beard = 0;            // 1 to 3: a day's growth, stubble, a beard
     uint8_t skin = 0, skinLayer = 0, hair = 0, brow = 0, topTint = 0, legsTint = 0, shoeTint = 0, sock = 0; float padding = 0.0f;
     float hem = 0.0f;                                          // how far down a skirt comes, 0 knee to 1 ankle; or shorts, 0 knee to 1 hip
     float brim = 9.0f;                                         // hair above this is under a hat
@@ -50,7 +50,8 @@ struct Placed { Vec3 head; float headW = 0.045f, headH = 0.065f, headD = 0.055f;
 bool load(const std::vector<std::string>& places);             // true if the bodies were found
 bool ready();
 void bind(int unit);                                           // the textures, sent to the card the first time; uses three units
-const float* headBox();                                        // the part of a skin the sharper pictures of faces cover
+const float* headBox();
+bool fine();                              // whether the close-up cloth and hair were found                                        // the part of a skin the sharper pictures of faces cover
 
 // Which skin photograph is nearest, and an index that stands for a colour.
 int skinLayer(bool woman, float tone, float age);

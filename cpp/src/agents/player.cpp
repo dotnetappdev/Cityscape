@@ -661,10 +661,10 @@ void Player::describe(const World& w) {
 }
 
 int Player::body(int pose, bool keeper) {
-    const uint32_t seed = keeper ? 5151u : seed_; const int role = keeper ? 0 : role_; const int64_t key = (int64_t(seed) << 24) ^ (int64_t(role) << 16) ^ (int64_t(pose) << 1) ^ int64_t(keeper) ^ (int64_t(wear_) << 56) ^ (int64_t(sex_) << 62);
+    const uint32_t seed = keeper ? 5151u : seed_; const int role = keeper ? 0 : role_; const int64_t key = (int64_t(seed) << 24) ^ (int64_t(role) << 16) ^ (int64_t(pose) << 1) ^ int64_t(keeper) ^ (int64_t(wear_) << 56) ^ (int64_t(sex_) << 62) ^ (int64_t(beard_) << 54);
     if (const auto it = models_.find(key); it != models_.end()) return it->second;
     citizenmesh::Kit kit; kit.top = palette::hex("E8B92C"); kit.legs = palette::hex("22262C"); kit.shorts = true;
-    return models_[key] = batch_.add([&](MeshBuilder& mb) { const citizenmesh::Look me = citizenmesh::self(seed, sex_); if (!keeper) citizenmesh::wearing(wear_); citizenmesh::build(mb, CitizenRole(std::clamp(role, 0, int(CitizenRole::Count) - 1)), int32_t(seed & 0x7FFFFFFF), pose, 1, keeper ? &kit : nullptr, keeper ? nullptr : &me); citizenmesh::wearing(0); });
+    return models_[key] = batch_.add([&](MeshBuilder& mb) { const citizenmesh::Look me = citizenmesh::self(seed, sex_); if (!keeper) { citizenmesh::wearing(wear_); citizenmesh::unshaven(beard_); } citizenmesh::build(mb, CitizenRole(std::clamp(role, 0, int(CitizenRole::Count) - 1)), int32_t(seed & 0x7FFFFFFF), pose, 1, keeper ? &kit : nullptr, keeper ? nullptr : &me); citizenmesh::wearing(0); citizenmesh::unshaven(-1); });
 }
 
 int Player::machine(const Ride& r) {
@@ -680,7 +680,7 @@ int Player::machine(const Ride& r) {
 }
 
 void Player::place(const World& w, float dt) {
-    (void)dt; batch_.begin(); seed_ = w.city.life.seed; wear_ = w.city.life.wear; sex_ = w.city.life.sex;
+    (void)dt; batch_.begin(); seed_ = w.city.life.seed; wear_ = w.city.life.wear; sex_ = w.city.life.sex; beard_ = w.city.life.unshaven();
     enum { kRotor = -100000, kBall, kPuck, kOval, kBat, kArrow, kSmall, kTennis, kRacket, kStick };
     const auto model = [&](int64_t key, auto&& build) { const auto it = models_.find(key); return it != models_.end() ? it->second : models_[key] = batch_.add(build); };
     const auto craft = [&](const Ride& r) {
