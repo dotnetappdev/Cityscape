@@ -1,3 +1,4 @@
+#include "sim/construction.h"
 #include "sim/families.h"
 #include "sim/graveyard.h"
 #include "world/gridmath.h"
@@ -122,7 +123,7 @@ Household Families::at(const BuildingRegistry& buildings, int32_t home, int whic
             for (uint32_t t = 0; t < 14u; ++t) { const BuildingInstance& w = all[mix(s, 100 + k * 16 + t) % all.size()]; if (!w.def || w.staffedJobs <= 0 || !w.frontDoor.valid()) continue; const float d = (w.worldCentre - b.worldCentre).length() / (1.0f + float(w.staffedJobs) * 0.02f); if (d < best) { best = d; m.work = w.id; } }
             if (m.work < 0) { m.job = "Looking for work"; return; }
         }
-        m.job = jobTitle(*all[size_t(m.work)].def, mix(s, 60 + k), m.wage);
+        if (const BuildingInstance& w = all[size_t(m.work)]; !w.isComplete()) m.job = construction::trade(mix(s, 60 + k), buildings.age, m.wage); else m.job = jobTitle(*w.def, mix(s, 60 + k), m.wage);
         if (booked) m.wage += m.wage * a.skill[k] * 6 / 100;
         if (m.expecting && a.due - float(day) < 24.0f) m.job += ", on leave";
         h.income += m.wage;

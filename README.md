@@ -56,6 +56,8 @@ on your own graphics card.
 | ![The airport](docs/images/runway.jpg)<br>The airport | ![The air base](docs/images/air-base.jpg)<br>The air base |
 | ![The railway](docs/images/railway.jpg)<br>The railway | ![A city street](docs/images/street.jpg)<br>A city street |
 | ![Farms and orchards](docs/images/farms.jpg)<br>Farms and orchards | ![Rain](docs/images/rain.jpg)<br>Rain |
+| ![A wide avenue](docs/images/wide-avenue.jpg)<br>A wide avenue, with a turning lane down the middle | ![A tower going up](docs/images/tower-site.jpg)<br>A tower going up |
+| ![Building a house](docs/images/house-site.jpg)<br>Building a house | [A clip of a terrace going up](docs/building-going-up.mp4) |
 | ![A fire lane outside the fire station](docs/images/fire-lane.jpg)<br>A fire lane outside the fire station | ![Traffic lights on arms over the road](docs/images/american-junction.jpg)<br>Lights over the road |
 | ![An all-way stop](docs/images/stop-signs.jpg)<br>An all-way stop | ![Driving the fire engine](docs/images/siren-drive.jpg)<br>Driving the fire engine, siren on |
 | ![Water pipes](docs/images/water-pipes.jpg)<br>Water pipes | ![Sewers](docs/images/sewers.jpg)<br>Sewers |
@@ -155,6 +157,12 @@ seconds at normal speed. The speeds are pause, 1x, 3x and 10x.
   a neighbourhood watch, a height limit or an energy scheme, and their own tax.
 - **Bus lines** (`L`). Pick Draw a new line and click streets in turn. Click the
   first stop again to finish.
+- **Wide avenues.** Two lanes each way and a turning lane down the middle, three
+  squares across. Drivers pick a lane for where they are going, overtake, and
+  wait in the middle to turn left. Narrower streets join them by themselves.
+- **Buildings go up.** Builders clear the ground, pour the foundations and raise
+  the walls inside scaffolding, by day only. Nobody moves in until it is done.
+  Click a site to see how far along it is and how many builders it has.
 - **Junctions.** Click one with no tool in hand to make it traffic lights, a
   roundabout or stop signs, and to change how long the lights stay green.
 - **Disasters** (`X`): tornado, earthquake, flood, meteor, lightning and wildfire. Each has its own on and off switch.
@@ -325,6 +333,7 @@ Useful while developing, and for reproducing a particular view.
 | `--incident NAME` | Set off a `fire`, `crime` or `medical` call |
 | `--age N` | The age to start in, 0 for the Stone Age to 4 for the Space Age |
 | `--play moon`, `--play mars` | Go straight there. Add `--play-near land`, `walk`, `base` or `rover` |
+| `--site ID AMOUNT` | Put the nearest building of that kind back to being built, 0 to 1 of the way through |
 | `--play WHAT` | Begin in the street: `walk`, `car`, `fire`, `police`, `ambulance`, `heli`, `light`, `airliner`, `jet`, `work`, `penalties`, `ice`, `hoops`, `fieldgoals`, `batting`, `golf` or `rally` |
 | `--play-near ID`, `--play-keys T KEYS` | Start at a building; hold these keys from T seconds, such as `w,shift` |
 | `--disasters-only N` | Allow only one kind of disaster, 0 to 5 |

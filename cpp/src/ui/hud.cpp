@@ -1,3 +1,4 @@
+#include "sim/construction.h"
 #include "ui/hud.h"
 #include "buildings/mods.h"
 #include "render/daylight.h"
@@ -518,6 +519,11 @@ void Hud::drawBuilding(Frame& f) {
         f.text(x + 146, cy, 13, t.dim, a);
         f.text(x + w - 16, cy, 14, t.ink, v, TextAlign::Right); cy += 25;
     };
+    if (!b->isComplete()) {
+        side("Being built", percent(b->buildProgress)); side("Builders", std::to_string(b->staffedJobs) + " of " + std::to_string(construction::crew(*b)));
+        f.text(x + 146, cy, 13, t.accent, construction::stage(b->buildProgress));
+        f.text(x + 16, y + 168, 13, t.dim, "It opens when the builders are done."); return;
+    }
     if (b->def->residents > 0) side("Living here", std::to_string(b->occupants) + " of " + std::to_string(b->def->residents));
     if (b->def->jobs > 0)      side(base ? "Serving" : "Staff", std::to_string(b->staffedJobs) + " of " + std::to_string(b->def->jobs));
     side("Condition", percent(b->condition));

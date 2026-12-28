@@ -28,6 +28,8 @@
 #include "agents/boats.h"
 #include "agents/countryside.h"
 #include "agents/graves.h"
+#include "agents/building_sites.h"
+#include "sim/construction.h"
 #include "agents/crowds.h"
 #include "agents/offworld.h"
 #include "agents/player.h"
@@ -192,7 +194,7 @@ int main(int argc, char** argv) {
     std::string playAs, playNear; std::vector<std::pair<float, std::string>> playScript;
     int startAge = kAges - 1; int disastersOnly = -1; bool listBuildings = false;
     bool disastersOften = false, disasterLook = false, disasterRebuild = false;
-    float rideClock = 0.0f, disasterTime = 0.0f; std::string forcedDisaster;
+    float rideClock = 0.0f, disasterTime = 0.0f; std::string forcedDisaster, siteOf; float siteAt = 0.5f;
     std::vector<std::vector<float>> filmShots;      // seconds, x, z, distance, pitch, yaw, height
     bool scratchTest = false, startNew = false;
     float settleSeconds = 0.0f;      // let the streets run this long before the first frame
@@ -234,6 +236,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--load") && i + 1 < argc) loadPath = argv[++i];
         else if (!std::strcmp(a, "--save-folder") && i + 1 < argc) savegame::setFolder(argv[++i]);
         else if (!std::strcmp(a, "--save-test") && i + 1 < argc) saveTest = argv[++i];
+        else if (!std::strcmp(a, "--site") && i + 2 < argc) { siteOf = argv[++i]; siteAt = float(std::atof(argv[++i])); }
         else if (!std::strcmp(a, "--starter")) scratchTest = startNew = true;
         else if (!std::strcmp(a, "--sound-test") && i + 1 < argc) return Sound::tour(argv[++i]) ? 0 : 1;
         else if (!std::strcmp(a, "--film") && i + 1 < argc) filmPath = argv[++i];
@@ -469,6 +472,7 @@ int main(int argc, char** argv) {
     AgentManager agents;
     Boats boats;
     Crowds crowds;
+    BuildingSites sites;
     Countryside farms;
     Graves graves;
     Rockets rockets;
@@ -861,6 +865,8 @@ int main(int argc, char** argv) {
         { static const char* kWants[] = {"home", "work", "school", "food", "shops", "park", "rides", "match", "concert", "quiet", "stroll"}; const auto n = agents.census(); std::printf("transport: minds"); for (size_t i = 0; i < n.size(); ++i) std::printf(" %s %d", kWants[i], n[i]); std::printf(", inside %d, chats %d, lorries where banned %d, bikes %d, bus stops %d\n", agents.shoppersInside(), agents.chats(), agents.traffic().lorriesWhereBanned(), int(street.riders().size()), street.stops()); }
         registry.refresh(*grid);
         std::printf("transport: %d trains, %d stations, %d runways, %d helicopters\n", movers.trains().count(), movers.trains().stations(), movers.runways(), movers.helicopters());
+        sites.update(*grid, registry, city.ages.age, city.hour, camera.eye(), 0.05f);
+        std::printf("sites    : %d buildings going up, %d builders about, slowest to draw %.1f ms, %d people\n", sites.sites(), sites.workers(), double(sites.slowest()), city.population);
         std::printf("traffic  : %d vehicles, worst slide %.0f degrees, %.2f overlaps and %.1f stuck at a time\n",
                     agents.vehicleCount(), double(slide), double(overlaps) / std::max(1, frames), double(stuck) / std::max(1, frames));
         if (outOn > 0) std::printf("sirens   : %.1f crews out, touching another vehicle %.2f%% of the time, forced through %d times, %.1f drivers drawn in, %d calls answered and %d missed\n", double(outOn) / std::max(1, frames), 100.0 * double(clashes) / double(outOn), agents.traffic().crewsForced(), double(drawn) / std::max(1, frames),
@@ -1021,6 +1027,10 @@ int main(int argc, char** argv) {
     const auto world = [&] { return Player::World{*grid, roads, registry, city, agents}; };
     OffWorld away; const auto fly = [&](int to) { hud.openWindow(Hud::Window::None); placement.setTool(nullptr); hud.closeCategory(); hud.setLayer(CityLayer::Normal); if (gameSpeed != 1.0f) gameSpeed = 1.0f; if (player.on()) player.leave(); away.begin(OffWorld::World(to), city.ages, city.life.seed); };
     const auto stepIn = [&](const Vec3& where, uint32_t as) { hud.openWindow(Hud::Window::None); placement.setTool(nullptr); hud.closeCategory(); hud.setLayer(CityLayer::Normal); if (gameSpeed != 1.0f) gameSpeed = 1.0f; player.enter(world(), where, as); };
+    if (!siteOf.empty()) {                                    // for pictures: the nearest of these goes back to being built
+        BuildingInstance* best = nullptr; float near = 1e9f; for (BuildingInstance& b : registry.mutableBuildings()) if (b.def && (b.def->id == siteOf || siteOf == "any")) { const float d = std::hypot(b.worldCentre.x - camera.focus().x, b.worldCentre.z - camera.focus().z); if (d < near) { near = d; best = &b; } }
+        if (best) { best->buildProgress = siteAt; best->occupants = 0; best->staffedJobs = construction::crew(*best); registry.markDirty(best->origin); registry.refresh(*grid); camera.setFocus({best->worldCentre.x, best->worldCentre.y, best->worldCentre.z}); std::printf("site     : %s at %.1f %.1f, %s\n", best->def->id.c_str(), double(best->worldCentre.x), double(best->worldCentre.z), construction::stage(siteAt)); }
+    }
     if (listBuildings) for (const BuildingInstance& b : registry.buildings()) if (b.def) std::printf("building : %s %.1f %.1f rotation %d\n", b.def->id.c_str(), double(b.worldCentre.x), double(b.worldCentre.z), int(b.rotation));
     if (playAs == "moon" || playAs == "mars") {
         fly(playAs == "moon" ? 1 : 2); if (playNear == "walk" || playNear == "base") away.settle(city.ages, OffWorld::Phase::Walk, playNear == "base"); if (playNear == "land") away.settle(city.ages, OffWorld::Phase::Descent, false); if (playNear == "rover") away.settle(city.ages, OffWorld::Phase::Rover, true);
@@ -1348,6 +1358,7 @@ int main(int argc, char** argv) {
         rides.update(registry, city.fair, city.hour, camera.eye(), std::min(0.1f, dt) * std::min(gameSpeed, 1.0f)); lap("rides");
         matchDay.update(registry, city.matches, city.hour, camera.eye(), std::min(0.1f, dt) * std::min(gameSpeed, 1.0f)); lap("matches");
         catastrophe.update(city.disasters, *grid, camera.eye(), std::min(0.1f, dt) * std::min(gameSpeed, 1.0f));
+        sites.update(*grid, registry, city.ages.age, city.hour, camera.eye(), float(std::min(0.1f, dt)) * std::min(gameSpeed, 1.0f));
         crowds.update(*grid, registry, city.music, city.hour, sky.precipitation > 0.25f, camera.eye(), float(std::min(0.1f, dt)) * std::min(gameSpeed, 1.0f));
         lap("crowds");
         if (pace) work.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
@@ -1435,7 +1446,7 @@ int main(int argc, char** argv) {
             if (layers & 0x01) terrainView.drawGround();
             if (layers & 0x02) roads.draw();
             if (layers & 0x04) { registry.draw(); sim.farms().draw(); }
-            if (layers & 0x20) { if (player.on() && !inMenu) player.draw(); agents.draw(); movers.draw(); boats.draw(); crowds.draw(); farms.draw(); graves.draw(); rockets.draw(); if (city.ages.age >= 3) street.draw(); rides.draw(); matchDay.draw(); catastrophe.draw(); }
+            if (layers & 0x20) { if (player.on() && !inMenu) player.draw(); agents.draw(); movers.draw(); boats.draw(); sites.draw(); crowds.draw(); farms.draw(); graves.draw(); rockets.draw(); if (city.ages.age >= 3) street.draw(); rides.draw(); matchDay.draw(); catastrophe.draw(); }
             // Leaves are flat cards, seen from both sides.
             if (layers & 0x08) { gl::Disable(gl::CULL_FACE); terrainView.drawScenery(); gl::Enable(gl::CULL_FACE); }
         };

@@ -312,7 +312,7 @@ void BuildingRegistry::rebuildChunk(const WorldGrid& grid, int chunkIndex) {
     builder_.clear();
 
     for (const BuildingInstance& inst : instances_) {
-        if (!inst.def) continue;
+        if (!inst.def || !inst.isComplete()) continue;       // sites are drawn by themselves
         // A building belongs to the chunk holding its origin, so one that
         // straddles a seam is still emitted exactly once.
         if (inst.origin.x < minX || inst.origin.x >= maxX) continue;

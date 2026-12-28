@@ -212,7 +212,7 @@ int Disasters::rebuild(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& bu
         const BuildingDef* d = buildingdb::get(l.id); if (!d) continue;
         if (funds < l.cost / 2) { left.push_back(l); continue; }
         if (buildings.validate(*d, l.at, l.rotation) != PlacementResult::Ok) continue;         // somebody has built there since
-        if (buildings.place(grid, *d, l.at, l.rotation, l.seed) >= 0) { funds -= l.cost / 2; ++stood; }
+        if (buildings.begin(grid, *d, l.at, l.rotation, l.seed) >= 0) { funds -= l.cost / 2; ++stood; }
     }
     lost = std::move(left); torn = std::move(leftRoads); wrecks.clear(); craters.clear(); landChanged = true;
     roads.refresh(grid); buildings.reseat(grid); buildings.refresh(grid);

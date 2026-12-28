@@ -164,7 +164,7 @@ bool ZoneSystem::tryGrowAt(WorldGrid& grid, BuildingRegistry& buildings,
         if (buildings.validate(*chosen, tryOrigin, rotation, playerLevel) != PlacementResult::Ok)
             continue;
 
-        const int32_t id = buildings.place(grid, *chosen, tryOrigin, rotation,
+        const int32_t id = buildings.begin(grid, *chosen, tryOrigin, rotation,
                                            buildings.freshSeed(*chosen, tryOrigin, rng_.range(0, 100000)));
         if (id < 0) continue;
         ++totalGrown_;
@@ -211,7 +211,7 @@ void ZoneSystem::tickDecay(WorldGrid& grid, BuildingRegistry& buildings, float d
     std::vector<Coord> abandoned;
 
     for (BuildingInstance& b : buildings.mutableBuildings()) {
-        if (!b.def || !b.def->isGrowable) continue;
+        if (!b.def || !b.def->isGrowable || !b.isComplete()) continue;
 
         // Neglect has to run for a season before it costs a building, not a
         // fortnight: at the original rates a city that was briefly short of

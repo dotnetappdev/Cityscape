@@ -111,6 +111,8 @@ public:
     int32_t freshSeed(const BuildingDef& def, Coord origin, int32_t seed) const;
     int32_t place(WorldGrid& grid, const BuildingDef& def, Coord origin, int rotation,
                   int32_t seed, bool levelGround = true);
+    // The same, but only as a building site: it goes up over the days that follow.
+    int32_t begin(WorldGrid& grid, const BuildingDef& def, Coord origin, int rotation, int32_t seed) { const int32_t id = place(grid, def, origin, rotation, seed); if (id >= 0) instances_[size_t(id)].buildProgress = 0.0f; return id; }
 
     // Picks a building up and puts it down somewhere else, people and all.
     // Returns why not, with the building left where it was.

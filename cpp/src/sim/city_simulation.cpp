@@ -1,3 +1,4 @@
+#include "sim/construction.h"
 #include "sim/city_simulation.h"
 #include "buildings/building_database.h"
 #include "farming/crop_def.h"
@@ -55,6 +56,7 @@ void CitySimulation::update(WorldGrid& grid, RoadNetwork& roads, BuildingRegistr
     city.season01 = float(std::fmod(clock / 288.0, 1.0));
 
     roads.decayTraffic(realSeconds);
+    if (construction::advance(buildings, days, city.hour) > 0) buildings.refresh(grid);
 
     emergencies_.announce = [this, &city](const std::string& title, const std::string& detail, const Vec3& at, int severity) {
         post(city, title, detail, severity);
@@ -198,7 +200,9 @@ void CitySimulation::tickDay(WorldGrid& grid, RoadNetwork& roads, BuildingRegist
         const auto grow = zones_.serviceCheck; if (city.ages.age >= int(Age::Machine)) zones_.serviceCheck = [this](Coord c, ZoneType) { return utilities_.isPowered(c) && utilities_.isWatered(c); };
         zones_.renew(grid, buildings, city.level, 2); zones_.serviceCheck = grow;
     }
-    zones_.tickGrowth(grid, buildings, city.level, 4);
+    // Only so many firms to go round.
+    int going = 0; for (const BuildingInstance& b : buildings.buildings()) going += b.def && !b.isComplete();
+    zones_.tickGrowth(grid, buildings, city.level, std::clamp(6 + city.population / 90 - going, 0, 4));
     zones_.tickDecay(grid, buildings, days);
     buildings.refresh(grid);
 
@@ -268,7 +272,10 @@ void CitySimulation::updatePopulation(BuildingRegistry& buildings, CityState& ci
     };
 
     for (BuildingInstance& b : buildings.mutableBuildings()) {
-        if (!b.def || !b.isComplete()) continue;
+        if (!b.def) continue;
+        if (!b.isComplete()) {                 // the builders
+            const int hands = construction::crew(b); jobs += hands; b.staffedJobs = approach(b.staffedJobs, float(hands)); continue;
+        }
 
         if (b.def->residents > 0) {
             float habitability = 1.0f;
@@ -302,14 +309,16 @@ void CitySimulation::updatePopulation(BuildingRegistry& buildings, CityState& ci
     // Police, fire, health and schools hire first: a city runs those before
     // anyone opens a second department store.
     auto essential = [](const BuildingInstance& b) {
+        if (!b.isComplete()) return false;
         const ServiceKind k = b.def->service;
         return k == ServiceKind::Police || k == ServiceKind::Fire || k == ServiceKind::Health || k == ServiceKind::Education;
     };
+    const auto employs = [](const BuildingInstance& b) { return b.def && (!b.isComplete() || (b.def->jobs > 0 && Forces::of(b) == Service::Count)); };
     int left = std::max(0, workforce - city.forces.total());
     for (int pass = 0; pass < 2; ++pass) {
         int wantedStaff = 0;
         for (const BuildingInstance& b : buildings.buildings())
-            if (b.def && b.def->jobs > 0 && b.isComplete() && Forces::of(b) == Service::Count && essential(b) == (pass == 0)) wantedStaff += b.staffedJobs;
+            if (employs(b) && essential(b) == (pass == 0)) wantedStaff += b.staffedJobs;
         // Services come first, but never take more than half the town: somebody
         // has to mind the shops.
         const int offered = pass == 0 ? std::min(left, workforce / 2) : left;
@@ -317,7 +326,7 @@ void CitySimulation::updatePopulation(BuildingRegistry& buildings, CityState& ci
         float owed = 0.0f;
         int taken = 0;
         for (BuildingInstance& b : buildings.mutableBuildings()) {
-            if (!b.def || b.def->jobs <= 0 || essential(b) != (pass == 0) || Forces::of(b) != Service::Count) continue;
+            if (!employs(b) || essential(b) != (pass == 0)) continue;
             owed += float(b.staffedJobs) * share;
             const int take = std::min(b.staffedJobs, int(owed + 0.001f));
             owed -= float(take);
@@ -405,7 +414,7 @@ void CitySimulation::updateEconomy(const BuildingRegistry& buildings, CityState&
     float commercialStaff = 0.0f, industrialStaff = 0.0f, homeTax = 0.0f, tradeTax = 0.0f, worksTax = 0.0f;
 
     for (const BuildingInstance& b : buildings.buildings()) {
-        if (!b.def) continue;
+        if (!b.def || !b.isComplete()) continue;
         bool utility = false, other = false;
         const Department d = departmentOf(*b.def, utility, other);
         // Homes, shops and works pay their own way; the city keeps up the rest.
