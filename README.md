@@ -25,7 +25,10 @@ on your own graphics card.
 | ![A junction in the USA](docs/images/region-usa.jpg)<br>A junction in the USA | ![The same junction in the UK](docs/images/region-uk.jpg)<br>The same junction in the UK |
 | ![Police, ambulance and fire, USA and UK](docs/images/region-vehicles.jpg)<br>Police, ambulance and fire, USA and UK | ![A shop with flats above](docs/images/rooms-shop.jpg)<br>A shop with flats above |
 | ![Nobody looks the same](docs/images/people.jpg)<br>Nobody looks the same | ![Out with the pram](docs/images/pram.jpg)<br>Out with the pram |
-| ![Faces close up](docs/images/people-faces.jpg)<br>Faces close up | |
+| ![Faces close up](docs/images/people-faces.jpg)<br>Faces close up | ![Your living room](docs/images/home-living.jpg)<br>Your living room |
+| ![Your own front door, and the stairs](docs/images/home-stairs.jpg)<br>Your own front door, and the stairs | ![A game on the television](docs/images/home-game.jpg)<br>A game on the television |
+| ![The view from an office tower](docs/images/office-view.jpg)<br>The view from an office tower | ![In class](docs/images/school-class.jpg)<br>In class |
+| ![Break time](docs/images/school-corridor.jpg)<br>Break time | ![The bathroom](docs/images/home-bathroom.jpg)<br>The bathroom |
 | ![A newborn](docs/images/newborn.jpg)<br>A newborn | ![Stopping to talk](docs/images/chat.jpg)<br>Stopping to talk |
 | ![Home from school](docs/images/home-from-school.jpg)<br>Home from school | ![Toddler to grandmother](docs/images/elders.jpg)<br>Toddler to grandmother |
 | ![Uniforms, kits and sport](docs/images/uniforms.jpg)<br>Uniforms, kits and sport | ![Stopping at the market](docs/images/walking.jpg)<br>Stopping at the market |
@@ -72,6 +75,20 @@ on your own graphics card.
 | ![Power cables](docs/images/power.jpg)<br>Power cables | ![Fire cover](docs/images/fire-cover.jpg)<br>Fire cover |
 | ![Disaster switches](docs/images/disasters.jpg)<br>Disaster switches | ![Junction control](docs/images/junction.jpg)<br>Junction control |
 | ![What somebody is thinking](docs/images/sim-mind.jpg)<br>What somebody is thinking | ![A family at home](docs/images/family.jpg)<br>A family at home |
+
+### Homes, flats, offices and schools
+
+**Homes.** Walk up to a house or a block of flats and press E. The first one you
+go into becomes yours. There is a bathroom, a bedroom, a wardrobe, a kitchen, a
+television with four channels and a game to play on it, and a telephone to ask
+somebody round. Spend time together and you can fall in love and move in.
+
+**Flats and offices** have a lobby, a lift to every floor and stairs. Town halls,
+libraries, universities, police and fire stations open the same way.
+
+**Schools** have a bell, lessons, break and dinner time. Join a class at the
+office, take an empty desk and answer the teacher's three questions to pass.
+
 
 ## Building it
 
