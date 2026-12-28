@@ -16,8 +16,9 @@ namespace cityscape {
 
 class Indoors {
 public:
-    enum class Kind : uint8_t { Grocer = 0, Clothes, Books, Cafe, Count };
-    enum class Exit : uint8_t { None = 0, Door, Work };
+    enum class Kind : uint8_t { Grocer = 0, Clothes, Books, Cafe, Hospital, Count };
+    static constexpr int kShops = 4;
+    enum class Exit : uint8_t { None = 0, Door, Work, Ambulance, Helicopter };
 
     bool on() const { return on_; }
     Kind kind() const { return kind_; }
@@ -33,6 +34,7 @@ public:
     const Player::View& view() const { return view_; }
     std::vector<Player::Cue> takeCues() { std::vector<Player::Cue> c; c.swap(cues_); return c; }
     Exit wants() const { return exit_; }
+    bool choosing() const { return on_ && menu_; }          // a list of things to pick from is up
     int  buildingId() const { return building_; }
 
     // For tests: how many people are standing in something solid or in each other.
@@ -49,11 +51,11 @@ private:
     struct Block { float x, z, hw, hd, tall; };
     struct Spot  { Vec3 at; float face; int good; };        // somewhere to stand, and what is in reach
     struct Seat  { Vec3 at; float face; Vec3 step; int who = -1; };
-    enum class Doing : uint8_t { Browse, Look, Queue, Pay, ToSeat, Sit, Leave, Away, Keep };
+    enum class Doing : uint8_t { Browse, Look, Queue, Pay, ToSeat, Sit, Leave, Away, Keep, Doctor, Called, Seen, Rounds, Tend, Bed };
     struct Someone {
         uint32_t seed = 1; CitizenRole role = CitizenRole::Resident; citizenmesh::Look look; std::string name, thought;
         Vec3 at{}; float face = 0, stride = 0, pace = 0; Doing doing = Doing::Browse; float left = 0; int spot = -1, seat = -1, visits = 0, pose = 0, place = -1, said = 0;
-        Vec3 to{}, aim{}; std::vector<uint16_t> far; float stuck = 0, idle = 0; bool bag = false;
+        Vec3 to{}, aim{}; std::vector<uint16_t> far; float stuck = 0, idle = 0; bool bag = false, coat = false; int ticket = 0;
     };
 
     void  lay(uint32_t seed, bool large);
@@ -61,6 +63,14 @@ private:
     void  rail(MeshBuilder& mb, const Vec3& at, float yaw, float length, const std::vector<int>& goods, Rng& rng);
     void  block(float x, float z, float w, float d, float tall) { blocks_.push_back({x, z, w * 0.5f, d * 0.5f, tall}); }
     bool  solid(float x, float z, float r) const;
+    void  chart();                                          // where there is room to walk
+    std::vector<Someone> residents(const AgentManager& agents, uint32_t seed, int many, float hour, bool wet) const;
+    // The hospital.
+    void  wards(uint32_t seed, bool big);
+    void  admit(const BuildingInstance& b, const Life& me, const AgentManager& agents, float hour, bool wet);
+    bool  care(Someone& s, int index, float dt);            // true if it has seen to them
+    void  visit(const Player::Controls& c, Life& me, float dt);
+    std::string standing(const Life& me) const;
     void  street(uint32_t seed);
     void  send(Someone& s, const Vec3& to);
     bool  goes(Someone& s, float dt);                       // true once there
@@ -80,6 +90,8 @@ private:
     std::vector<int> basket_; int sold_ = 0, served_ = 0, gaveUp_ = 0;
 
     Vec3 at_{}; float yaw_ = 0, pitch_ = -6, face_ = 0, stride_ = 0, pace_ = 0, clock_ = 0, fade_ = 0; bool first_ = false; int mySeat_ = -1;
+    // Waiting your turn. `doctorWith_` is who is in there: nobody, a person, or you.
+    static constexpr int kYou = 999; int tickets_ = 0, myTicket_ = 0, doctorWith_ = -1, chair_ = -1; float seeing_ = 0; bool menu_ = false, treated_ = false; std::string doctor_; std::vector<Vec3> bedside_; std::vector<float> bedsideFace_;
     std::string note_; float noteFor_ = 0;
     Mesh room_, ceiling_, street_; ActorBatch batch_, traffic_; std::vector<int> cars_; std::unordered_map<uint64_t, int> bodies_;
     std::vector<Player::Cue> cues_; Player::View view_; Rng rng_{7};

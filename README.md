@@ -21,6 +21,7 @@ on your own graphics card.
 | ![A school at work](docs/images/rooms-school.jpg)<br>A school at work | ![Wards in the hospital](docs/images/rooms-ward.jpg)<br>Wards in the hospital |
 | ![Walking round a grocer's](docs/images/shop-grocer.jpg)<br>Walking round a grocer's | ![A clothes shop](docs/images/shop-clothes.jpg)<br>A clothes shop |
 | ![A bookshop in the evening](docs/images/shop-books.jpg)<br>A bookshop in the evening | ![A cafe](docs/images/shop-cafe.jpg)<br>A cafe |
+| ![The hospital's reception](docs/images/hospital-reception.jpg)<br>The hospital's reception | ![On the ward](docs/images/hospital-ward.jpg)<br>On the ward |
 | ![A junction in the USA](docs/images/region-usa.jpg)<br>A junction in the USA | ![The same junction in the UK](docs/images/region-uk.jpg)<br>The same junction in the UK |
 | ![Police, ambulance and fire, USA and UK](docs/images/region-vehicles.jpg)<br>Police, ambulance and fire, USA and UK | ![A shop with flats above](docs/images/rooms-shop.jpg)<br>A shop with flats above |
 | ![Nobody looks the same](docs/images/people.jpg)<br>Nobody looks the same | ![Out with the pram](docs/images/pram.jpg)<br>Out with the pram |
@@ -189,6 +190,10 @@ seconds at normal speed. The speeds are pause, 1x, 3x and 10x.
   shelves, pay at the till, sit down with a coffee, or talk to the customers, who
   live in your city. New clothes change how you look, and a textbook means better
   pay. B puts everything back and Esc leaves. A shop with no power or staff is shut.
+- **Walk into the hospital.** Hospitals and clinics have a reception, a waiting
+  room, a doctor's room and a ward. Check in, wait to be called and sit down with
+  the doctor to get your health back: free in the UK, for a fee in the USA. Visit
+  the patients, or ask at the desk for a shift, an ambulance or the helicopter.
 - **Rooms behind the glass.** Offices have desks, screens and people at work in
   the daytime, homes have living rooms, shops have shelves and customers, schools
   have classes with a teacher, and hospitals have wards with patients and nurses.

@@ -385,10 +385,12 @@ void Player::pilot(World& w, const Controls& c, float dt) {
 
 // --- through a door -------------------------------------------------------------
 
-void Player::comeOut(World w, bool toWork) { mode_ = Mode::Walk; pace_ = 0; heading_ = face_ + 180.0f; cues_.push_back(Cue::Door); if (toWork) work(w); }
+void Player::comeOut(World w, int to) { mode_ = Mode::Walk; pace_ = 0; heading_ = face_ + 180.0f; cues_.push_back(Cue::Door); if (to == 1) work(w); if (to == 2) choose(w, kTake); if (to == 3) choose(w, kHeli); }
 
 void Player::openDoor(World& w, const BuildingInstance& b) {
     // Shops you walk round. The older ages keep to stalls.
+    const bool hospital = b.def->archetype == BuildingArchetype::Hospital && (b.def->id == "hospital" || b.def->id == "clinic");
+    if (hospital && w.city.ages.age >= 2 && b.hasPower && b.staffedJobs > 0) { place_ = door_ = b.id; pace_ = 0; return; }
     if (b.isShop() && w.city.ages.age >= 2 && b.def->id != "market" && b.def->id != "travel_agent") {
         if (b.hasPower && b.staffedJobs > 0) { place_ = door_ = b.id; pace_ = 0; return; }
         say(b.hasPower ? "Closed. Nobody has come to work here." : "Closed. The power is off."); cues_.push_back(Cue::Miss); return;

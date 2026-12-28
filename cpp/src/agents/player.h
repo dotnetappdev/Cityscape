@@ -91,7 +91,7 @@ public:
     // The shop somebody has just gone into, to be walked round; -1 for none.
     int32_t takeDoor() { const int32_t d = door_; door_ = -1; return d; }
     // Out on the pavement again, or behind the counter.
-    void comeOut(World w, bool toWork);
+    void comeOut(World w, int to);           // 0 the street, 1 a shift, 2 an ambulance, 3 a helicopter
 
 private:
     struct Shell { int w = 0, d = 0; std::vector<uint8_t> wall, tall; std::vector<float> low, high; };

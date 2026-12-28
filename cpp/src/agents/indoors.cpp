@@ -1,4 +1,5 @@
 #include "agents/indoors.h"
+#include "agents/indoor_parts.h"
 
 #include "buildings/building_database.h"
 #include "math/scale.h"
@@ -11,15 +12,8 @@
 #include <cmath>
 
 namespace cityscape {
+using namespace indoor;
 namespace {
-constexpr float M = scale::kMetre, kCell = 0.25f;
-Vec3  facing(float yaw) { const float a = yaw * kDeg2Rad; return {std::sin(a), 0, std::cos(a)}; }
-Vec3  rightOf(const Vec3& f) { return {-f.z, 0, f.x}; }
-float glide(float from, float to, float rate, float dt) { return from + (to - from) * (1.0f - std::exp(-rate * dt)); }
-float turnTo(float from, float to, float k) { return from + std::remainder(to - from, 360.0f) * std::min(1.0f, k); }
-float flat(const Vec3& a, const Vec3& b) { return std::hypot(a.x - b.x, a.z - b.z); }
-std::string cash(int n) { return "$" + std::to_string(n); }
-
 enum Shape { Carton, Tin, Bottle, Loaf, Fruit, Volume, Hanger, Folded, Shoes, Plate, Cup };
 struct Good { const char* name; int price; Shape shape; float w, h; const char *a, *b; float energy, health; };
 enum { Bread, Milk, FruitBag, Cereal, Soup, Juice, Biscuits, Crisps, Pasta, Sauce, Icecream, Sandwich,
@@ -39,12 +33,6 @@ const Good kGoods[Goods] = {
 };
 const char* const kTitles[2][4] = {{"Food Market", "Main Street Outfitters", "The Book Nook", "Corner Coffee"}, {"Corner Grocer", "High Street Clothing", "The Reading Room", "The Copper Kettle"}};
 
-const Color kWhite = palette::hex("EDEEEC"), kSteel = palette::hex("A9AFB4"), kDark = palette::hex("24282C"), kWood = palette::hex("9A6E42"), kGlow = palette::hex("FFF6E4").withAlpha(0.0f), kCool = palette::hex("DDF2FF").withAlpha(0.0f);
-
-void words(MeshBuilder& mb, const std::string& s, const Vec3& at, float h, const Color& c) {     // facing +z, centred
-    const float k = h / 5.0f, wide = float(s.size()) * 4.0f - 1.0f;
-    strokes(s, [&](float x0, float y0, float x1, float y1) { mb.addBox(at + Vec3{((x0 + x1) * 0.5f - wide * 0.5f) * k, ((y0 + y1) * 0.5f - 2.5f) * k, 0}, {(x1 - x0) * k, (y1 - y0) * k, 0.012f}, c); });
-}
 // One of a thing, standing on y = 0 with its front to +z.
 void item(MeshBuilder& mb, const Good& g, const Vec3& at, const Color& a, const Color& b, Rng& rng) {
     const float w = g.w * 0.93f, h = g.h;
@@ -183,6 +171,11 @@ void Indoors::lay(uint32_t seed, bool large) {
     top.popSurface();
     mb.toMesh(room_); top.toMesh(ceiling_);
 
+    chart();
+}
+
+void Indoors::chart() {
+    const float hw = W_ * 0.5f;
     cols_ = int(W_ / kCell) + 1; rows_ = int(D_ / kCell) + 1; open_.assign(size_t(cols_) * size_t(rows_), 0);
     for (int k = 0; k < rows_; ++k) for (int i = 0; i < cols_; ++i) open_[size_t(k * cols_ + i)] = !solid(-hw + float(i) * kCell, float(k) * kCell, 0.23f);
     // Only what can be walked to from the door counts.
@@ -212,14 +205,13 @@ void Indoors::street(uint32_t seed) {
 // --- coming in ------------------------------------------------------------------
 
 void Indoors::begin(const BuildingInstance& b, const Life& me, const AgentManager& agents, float hour, bool wet, int force) {
+    if (b.def->archetype == BuildingArchetype::Hospital) { admit(b, me, agents, hour, wet); return; }
     building_ = b.id; const uint32_t seed = uint32_t(b.id) * 2654435761u + uint32_t(b.origin.x * 31 + b.origin.z); const bool large = b.def->archetype == BuildingArchetype::BigBox;
-    kind_ = force >= 0 ? Kind(force % int(Kind::Count)) : large ? Kind((seed >> 9) % 2u) : Kind((seed >> 9) % uint32_t(Kind::Count)); title_ = kTitles[region::uk() ? 1 : 0][int(kind_)];
+    kind_ = force >= 0 ? Kind(force % kShops) : large ? Kind((seed >> 9) % 2u) : Kind((seed >> 9) % uint32_t(kShops)); title_ = kTitles[region::uk() ? 1 : 0][int(kind_)];
     rng_ = Rng(int32_t(seed & 0x7FFFFFFF)); lay(seed, large); street(seed); batch_ = ActorBatch{}; bodies_.clear(); people_.clear(); waiting_.clear(); basket_.clear(); exit_ = Exit::None; on_ = true; served_ = gaveUp_ = 0; sold_ = 0; mySeat_ = -1;
     at_ = {doorX_, 0, 0.85f}; yaw_ = face_ = 8; pitch_ = -8; pace_ = 0; fade_ = 0.7f; clock_ = 0; note_.clear(); noteFor_ = 0;
     // Whoever the city has: real names and faces.
-    std::vector<Someone> found; const int all = agents.personCount(); const int start = all ? int(seed % uint32_t(all)) : 0;
-    for (int i = 0; i < all && found.size() < size_t(large ? 16 : 11); ++i) { const AgentManager::Person p = agents.person((start + i * 7) % all); if (p.name.empty() || p.age < 16) continue; bool twice = false; for (const Someone& s : found) twice = twice || s.name == p.name; if (twice) continue; Someone s; s.seed = p.seed; s.look = p.look; s.look.keyed = s.look.middle = false; s.look.arms = citizenmesh::Arms::Free; s.name = p.name; if (p.mind) s.thought = p.mind->thought(hour, wet); found.push_back(s); }
-    static const char* spare[] = {"Alex", "Sam", "Jo", "Chris", "Pat", "Robin"}; while (found.size() < 6) { Someone s; s.seed = 700u + uint32_t(found.size()) * 97u; s.look.woman = found.size() % 2; s.name = spare[found.size()]; found.push_back(s); }
+    std::vector<Someone> found = residents(agents, seed, large ? 16 : 11, hour, wet);
     Someone keeper = found.front(); keeper.doing = Doing::Keep; keeper.at = keeper_; keeper.face = keeperFace_; people_.push_back(keeper); found.erase(found.begin());
     const bool cafe = kind_ == Kind::Cafe; const int now = std::min(int(found.size()), hour < 7.0f || hour > 21.0f ? 2 : large ? 9 : 5);
     for (int i = 0; i < int(found.size()); ++i) { Someone s = found[size_t(i)]; if (i >= now) { waiting_.push_back(s); continue; }
@@ -228,6 +220,15 @@ void Indoors::begin(const BuildingInstance& b, const Life& me, const AgentManage
         else { s.spot = freeSpot(-1); if (s.spot < 0) { waiting_.push_back(s); continue; } s.at = spots_[size_t(s.spot)].at; s.face = spots_[size_t(s.spot)].face; s.doing = Doing::Look; s.left = rng_.range(1.0f, 8.0f); }
         people_.push_back(s); }
     cues_.push_back(Player::Cue::Door); say(cafe ? "Order at the counter, then take a seat." : "Pick up what you like, then pay at the till.", 6); place(me);
+}
+
+std::vector<Indoors::Someone> Indoors::residents(const AgentManager& agents, uint32_t seed, int many, float hour, bool wet) const {
+    std::vector<Someone> found; const int all = agents.personCount(), start = all ? int(seed % uint32_t(all)) : 0;
+    for (int i = 0; i < all && int(found.size()) < many; ++i) { const AgentManager::Person p = agents.person((start + i * 7) % all); if (p.name.empty() || p.age < 16) continue; bool twice = false; for (const Someone& s : found) twice = twice || s.name == p.name; if (twice) continue; Someone s; s.seed = p.seed; s.look = p.look; s.look.keyed = s.look.middle = false; s.look.arms = citizenmesh::Arms::Free; s.name = p.name; if (p.mind) s.thought = p.mind->thought(hour, wet); found.push_back(s); }
+    // Quiet streets, or a town too new to have many people: make up the numbers.
+    static const char* first[] = {"Alex", "Sara", "Tom", "Grace", "Omar", "Ruth", "Leo", "Nina"}; static const char* last[] = {"Hill", "Okafor", "Walsh", "Reid", "Costa", "Novak", "Shaw"};
+    while (int(found.size()) < std::max(6, many * 2 / 3)) { const uint32_t n = uint32_t(found.size()); Someone s; s.seed = 700u + n * 97u + seed % 89u; s.look.woman = n % 2; s.look.frame = uint8_t(n % 3); s.look.skin = uint8_t((n * 5 + seed) % 4u); s.name = std::string(first[n % 8]) + " " + last[(n * 3 + seed) % 7u]; found.push_back(s); }
+    return found;
 }
 
 int Indoors::freeSpot(int not_) {
@@ -261,7 +262,7 @@ bool Indoors::goes(Someone& s, float dt) {
     Vec3 way = aim - s.at; way.y = 0; const float n = std::max(0.001f, way.length()); way = way / n;
     // Give way to whoever is in front, and step round them.
     float slow = 1.0f; Vec3 aside{}; const auto near = [&](const Vec3& p, float r) { const Vec3 d{p.x - s.at.x, 0, p.z - s.at.z}; const float q = d.length(); if (q > 1.0f || q < 0.001f) return; const float ahead = dot(d / q, way); if (ahead > 0.35f && q < r + 0.45f) { slow = std::min(slow, saturate((q - r) / 0.35f)); const Vec3 side = rightOf(way); aside += side * (dot(d, side) > 0 ? -0.55f : 0.55f); } };
-    for (const Someone& o : people_) if (&o != &s && o.doing != Doing::Sit) near(o.at, 0.42f); near(at_, 0.45f);
+    for (const Someone& o : people_) if (&o != &s && o.doing != Doing::Sit && o.doing != Doing::Bed && o.doing != Doing::Away) near(o.at, 0.42f); near(at_, 0.45f);
     s.pace = glide(s.pace, 1.15f * slow, 6, dt); s.stuck = slow < 0.3f || s.idle > 0.4f ? s.stuck + dt : std::max(0.0f, s.stuck - dt * 0.7f); if (s.stuck > 1.2f) { aside = aside * 1.8f; } if (s.stuck > 3.0f) { slow = std::max(slow, 0.6f); aside = {}; }      // somebody has to squeeze past
     const Vec3 step = way * (s.pace * dt) + aside * (0.7f * dt); const Vec3 was = s.at; if (!solid(s.at.x + step.x, s.at.z + step.z, 0.18f) || solid(s.at.x, s.at.z, 0.18f)) s.at += step; else if (!solid(s.at.x + step.x, s.at.z, 0.18f)) s.at.x += step.x; else if (!solid(s.at.x, s.at.z + step.z, 0.18f)) s.at.z += step.z;
     const float moved = flat(was, s.at); s.idle = moved < 0.1f * dt ? s.idle + dt : 0.0f; s.stride += moved * M / citizenmesh::kStride; if (moved > 0.0004f) s.face = turnTo(s.face, std::atan2(way.x, way.z) * kRad2Deg, dt * 8); if (s.stuck > 7.0f) { s.stuck = 0; ++gaveUp_; return true; }
@@ -269,8 +270,9 @@ bool Indoors::goes(Someone& s, float dt) {
 }
 
 void Indoors::live(Someone& s, int index, float dt) {
+    if (kind_ == Kind::Hospital && care(s, index, dt)) return;
     const Vec3 door{doorX_, 0, 0.45f}; const bool cafe = kind_ == Kind::Cafe;
-    const auto on = [&] { if (s.visits-- > 0 && !cafe) { const int n = freeSpot(s.spot); if (n >= 0) { s.spot = n; s.doing = Doing::Browse; send(s, spots_[size_t(n)].at); return; } } s.spot = -1; s.doing = Doing::Queue; s.place = -1; };
+    const auto on = [&] { if (s.visits-- > 0 && !cafe && kind_ != Kind::Hospital) { const int n = freeSpot(s.spot); if (n >= 0) { s.spot = n; s.doing = Doing::Browse; send(s, spots_[size_t(n)].at); return; } } s.spot = -1; s.doing = Doing::Queue; s.place = -1; };
     // Places in the queue run back from the till, away from the counter's end.
     const auto placeAt = [&](int n) { return cafe ? Vec3{till_.x - 0.15f * float(n), 0, till_.z - 0.66f * float(n)} : Vec3{till_.x - 0.66f * float(n), 0, till_.z}; };
     switch (s.doing) {
@@ -284,16 +286,17 @@ void Indoors::live(Someone& s, int index, float dt) {
             if (s.place >= 0) { if (before < s.place) { s.place = before; send(s, placeAt(before)); } }
             else { if (flat(s.to, placeAt(waiting)) > 0.01f || s.far.empty()) send(s, placeAt(waiting)); if (flat(s.at, s.to) < 0.45f) s.place = waiting; else { if (goes(s, dt)) s.place = waiting; break; } }
             if (goes(s, dt)) { s.face = turnTo(s.face, s.place == 0 || cafe ? 0.0f : 90.0f, dt * 6); if (s.place == 0 && flat(s.at, till_) < 0.5f) { s.doing = Doing::Pay; s.left = rng_.range(3.0f, 6.0f); s.pose = citizenmesh::kTalk; } } break; }
-        case Doing::Pay: s.pace = 0; s.face = turnTo(s.face, 0, dt * 6); s.left -= dt; if (s.left <= 0) { ++served_; s.place = -1; s.pose = citizenmesh::kStand; s.bag = !cafe; s.doing = Doing::Leave; if (cafe) for (int i = 0; i < int(seats_.size()); ++i) { const int k = (i * 5 + index * 3) % int(seats_.size()); if (seats_[size_t(k)].who < 0 && k != mySeat_) { s.seat = k; seats_[size_t(k)].who = index; s.doing = Doing::ToSeat; break; } } send(s, s.doing == Doing::ToSeat ? seats_[size_t(s.seat)].step : door); } break;
-        case Doing::ToSeat: if (goes(s, dt)) { s.doing = Doing::Sit; s.at = seats_[size_t(s.seat)].at; s.face = seats_[size_t(s.seat)].face; s.left = rng_.range(25.0f, 80.0f); } break;
+        case Doing::Pay: s.pace = 0; s.face = turnTo(s.face, 0, dt * 6); s.left -= dt; if (s.left <= 0) { ++served_; s.place = -1; s.pose = citizenmesh::kStand; s.bag = !cafe && kind_ != Kind::Hospital; s.doing = Doing::Leave; if (cafe || kind_ == Kind::Hospital) for (int i = 0; i < int(seats_.size()); ++i) { const int k = (i * 5 + index * 3) % int(seats_.size()); if (seats_[size_t(k)].who < 0 && k != mySeat_) { s.seat = k; seats_[size_t(k)].who = index; s.doing = Doing::ToSeat; break; } } send(s, s.doing == Doing::ToSeat ? seats_[size_t(s.seat)].step : door); } break;
+        case Doing::ToSeat: if (goes(s, dt)) { s.doing = Doing::Sit; s.at = seats_[size_t(s.seat)].at; s.face = seats_[size_t(s.seat)].face; s.left = kind_ == Kind::Hospital ? 1e6f : rng_.range(25.0f, 80.0f); if (kind_ == Kind::Hospital) s.ticket = ++tickets_; } break;
         case Doing::Sit: s.left -= dt; if (s.left <= 0) { Seat& q = seats_[size_t(s.seat)]; q.who = -1; s.at = q.step; s.seat = -1; s.doing = Doing::Leave; send(s, door); } break;
         case Doing::Leave: if (goes(s, dt) || flat(s.at, door) < 0.7f) { s.doing = Doing::Away; s.left = rng_.range(2.0f, 12.0f); } break;
         case Doing::Away: s.left -= dt; if (s.left <= 0 && flat(at_, door) > 0.8f) { Someone gone = s; gone.bag = false; gone.said = 0; gone.far.clear(); waiting_.push_back(gone); Someone next = waiting_.front(); waiting_.erase(waiting_.begin()); s = next; s.at = door; s.face = 0; s.visits = rng_.range(2, 5); s.spot = -1; s.seat = -1; s.place = -1; s.pose = citizenmesh::kStand; on(); cues_.push_back(Player::Cue::Door); } break;
+        default: break;
     }
 }
 
 int Indoors::tangled() const {
-    int n = 0; for (size_t i = 1; i < people_.size(); ++i) { const Someone& s = people_[i]; if (s.doing == Doing::Sit || s.doing == Doing::Away) continue; n += solid(s.at.x, s.at.z, 0.10f); for (size_t k = 1; k < i; ++k) if (people_[k].doing != Doing::Sit && people_[k].doing != Doing::Away) n += flat(s.at, people_[k].at) < 0.28f; }
+    int n = 0; for (size_t i = 1; i < people_.size(); ++i) { const Someone& s = people_[i]; if (s.doing == Doing::Sit || s.doing == Doing::Away || s.doing == Doing::Bed || s.doing == Doing::Doctor || s.doing == Doing::Seen) continue; n += solid(s.at.x, s.at.z, 0.10f); for (size_t k = 1; k < i; ++k) if (people_[k].doing != Doing::Sit && people_[k].doing != Doing::Away && people_[k].doing != Doing::Bed && people_[k].doing != Doing::Doctor && people_[k].doing != Doing::Seen) n += flat(s.at, people_[k].at) < 0.28f; }
     return n;
 }
 
@@ -304,18 +307,19 @@ std::string Indoors::list() const {
 }
 
 void Indoors::update(const Player::Controls& c, Life& me, float dt) {
-    dt = std::min(dt, 0.1f); clock_ += dt; fade_ = std::max(0.0f, fade_ - dt); noteFor_ -= dt; view_ = Player::View{}; view_.title = title_; view_.detail = list(); view_.hint = "Shift walk faster   V view   B put it all back   Esc leave"; if (c.view) first_ = !first_;
-    yaw_ -= c.turn; pitch_ = clampf(pitch_ + c.look, -60, 45); const Vec3 f = facing(yaw_); Vec3 go = f * c.ahead + rightOf(f) * c.side; const float n = go.length(); if (n > 1) go = go / n; const float hurry = c.run ? 2.5f : 1.45f;
+    dt = std::min(dt, 0.1f); clock_ += dt; fade_ = std::max(0.0f, fade_ - dt); noteFor_ -= dt; view_ = Player::View{}; view_.title = title_; view_.detail = kind_ == Kind::Hospital ? standing(me) : list(); view_.hint = "Shift walk faster   V view   B put it all back   Esc leave"; if (c.view) first_ = !first_;
+    if (!menu_) { yaw_ -= c.turn; pitch_ = clampf(pitch_ + c.look, -60, 45); } const Vec3 f = facing(yaw_); Vec3 go = f * c.ahead + rightOf(f) * c.side; if (menu_) go = {}; const float n = go.length(); if (n > 1) go = go / n; const float hurry = c.run ? 2.5f : 1.45f;
     if (mySeat_ >= 0) {
-        Seat& q = seats_[size_t(mySeat_)]; at_ = q.at; me.energy = std::min(100.0f, me.energy + 2.0f * dt); view_.prompt = "E  stand up"; if (c.use || n > 0.3f) { at_ = q.step; q.who = -1; mySeat_ = -1; }
+        Seat& q = seats_[size_t(mySeat_)]; at_ = q.at; me.energy = std::min(100.0f, me.energy + 2.0f * dt); view_.prompt = "E  stand up"; if ((c.use || n > 0.3f) && doctorWith_ != kYou) { at_ = q.step; q.who = -1; mySeat_ = -1; }
     } else {
         pace_ = glide(pace_, n > 0.05f ? hurry * std::min(1.0f, n) : 0.0f, 9, dt); if (n > 0.05f) face_ = turnTo(face_, std::atan2(go.x, go.z) * kRad2Deg, dt * 11);
-        const Vec3 step = (n > 0.05f ? go : facing(face_)) * (pace_ * dt), was = at_; const auto may = [&](const Vec3& p) { if (solid(p.x, p.z, 0.20f)) return false; for (const Someone& s : people_) if (s.doing != Doing::Away && s.doing != Doing::Sit && flat(p, s.at) < 0.36f && flat(p, s.at) < flat(at_, s.at)) return false; return true; };
+        const Vec3 step = (n > 0.05f ? go : facing(face_)) * (pace_ * dt), was = at_; const auto may = [&](const Vec3& p) { if (solid(p.x, p.z, 0.20f)) return false; for (const Someone& s : people_) if (s.doing != Doing::Away && s.doing != Doing::Sit && s.doing != Doing::Bed && flat(p, s.at) < 0.36f && flat(p, s.at) < flat(at_, s.at)) return false; return true; };
         if (may(at_ + step)) at_ += step; else if (may(at_ + Vec3{step.x, 0, 0})) at_.x += step.x; else if (may(at_ + Vec3{0, 0, step.z})) at_.z += step.z; else pace_ *= 0.4f;
         const float before = stride_; stride_ += flat(was, at_) * M / citizenmesh::kStride; if (int(before * 2) != int(stride_ * 2)) cues_.push_back(Player::Cue::Step);
     }
     for (size_t i = 0; i < people_.size(); ++i) live(people_[i], int(i), dt);
 
+    if (kind_ == Kind::Hospital) { visit(c, me, dt); if (c.back && exit_ == Exit::None) { if (menu_) menu_ = false; else exit_ = Exit::Door; } view_.fade = clampf(fade_, 0, 1); if (noteFor_ > 0) view_.note = note_; place(me); return; }
     if (c.build && !basket_.empty()) { basket_.clear(); say("All back where it belongs."); }
     if (mySeat_ < 0) {
         // The nearest thing worth doing, leaning towards what you are looking at.
@@ -344,7 +348,7 @@ void Indoors::update(const Player::Controls& c, Life& me, float dt) {
 
 int Indoors::body(const Someone& s, int pose) {
     const uint64_t key = uint64_t(s.seed) << 16 ^ uint64_t(pose) << 1; if (const auto it = bodies_.find(key); it != bodies_.end()) return it->second;
-    return bodies_[key] = batch_.add([&](MeshBuilder& mb) { citizenmesh::build(mb, s.role, int32_t(s.seed & 0x7FFFFFFF), pose, 1, nullptr, &s.look); });
+    return bodies_[key] = batch_.add([&](MeshBuilder& mb) { citizenmesh::Kit coat; coat.top = palette::hex("F1F3F4"); coat.legs = palette::hex("2A3442"); citizenmesh::build(mb, s.role, int32_t(s.seed & 0x7FFFFFFF), pose, 1, s.coat ? &coat : nullptr, &s.look); });
 }
 int Indoors::mine(const Life& me, int pose) {
     const uint64_t key = uint64_t(me.seed) << 16 ^ uint64_t(pose) << 1 ^ uint64_t(me.outfit) << 10 ^ 1u; if (const auto it = bodies_.find(key); it != bodies_.end()) return it->second;
@@ -354,7 +358,7 @@ int Indoors::mine(const Life& me, int pose) {
 void Indoors::place(const Life& me) {
     batch_.begin(); const auto at = [](const Vec3& p, float yaw) { return Mat4::translation(p * M) * Mat4::rotationY(yaw * kDeg2Rad); };
     const auto put = [&](auto&& model, const Vec3& p, float yaw, bool walks, float stride, int pose) { if (walks) { const citizenmesh::Step q = citizenmesh::step(stride, false); batch_.place(model(q.a), model(q.b), q.mix, at(p, yaw)); } else batch_.place(model(pose), at(p, yaw)); };
-    for (const Someone& s : people_) { if (s.doing == Doing::Away) continue; const bool sits = s.doing == Doing::Sit; put([&](int q) { return body(s, q); }, s.at, s.face, !sits && s.pace > 0.12f, s.stride, sits ? citizenmesh::kSit : s.pose ? s.pose : citizenmesh::kStand); }
+    for (const Someone& s : people_) { if (s.doing == Doing::Away) continue; if (s.doing == Doing::Bed) { batch_.place(body(s, citizenmesh::kStand), Mat4::translation(s.at * M) * Mat4::rotationY(s.face * kDeg2Rad) * Mat4::rotationX(-90.0f * kDeg2Rad)); continue; } const bool sits = s.doing == Doing::Sit || s.doing == Doing::Seen || s.doing == Doing::Doctor; put([&](int q) { return body(s, q); }, s.at, s.face, !sits && s.pace > 0.12f, s.stride, sits ? citizenmesh::kSit : s.pose ? s.pose : citizenmesh::kStand); }
     if (!first_) put([&](int q) { return mine(me, q); }, at_, face_, mySeat_ < 0 && pace_ > 0.12f, stride_, mySeat_ >= 0 ? citizenmesh::kSit : citizenmesh::kStand);
     batch_.upload();
     // Now and then something goes by outside.
