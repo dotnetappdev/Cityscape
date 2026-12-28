@@ -99,37 +99,62 @@ vec3 dye(float h) { return h < 0.22 ? vec3(0.62, 0.68, 0.76) : h < 0.40 ? vec3(0
 vec3 skinOf(float h) { return mix(vec3(0.58, 0.34, 0.23), vec3(0.17, 0.085, 0.05), h * h); }
 vec3 hairOf(float h) { return h < 0.5 ? vec3(0.018, 0.013, 0.010) : h < 0.8 ? vec3(0.09, 0.045, 0.02) : h < 0.9 ? vec3(0.32, 0.20, 0.08) : vec3(0.33, 0.32, 0.31); }
 
-float tBest; vec3 nBest;
+float tBest; vec3 nBest, wears = vec3(-1.0); float size = 1.0;      // what the next body has on, if it matters, and how big they are
 void put(inout Look l, float t, vec3 n, vec3 col, float glow) { if (t < tBest) { tBest = t; nBest = n; l.col = col; l.glow = glow; } }
-// Somebody: head with hair, body, legs. `seat` is how high they sit; a stander passes 0.86.
-void body(inout Look l, vec3 ro, vec3 rd, vec3 at, float seat, bool sat, float who) {
-    vec3 n; float t = hitEgg(ro, rd, at + vec3(0.0, seat + 0.42, 0.0), vec3(1.0), n); if (t > 9e4) return;
-    float h2 = hash21(vec2(who, 3.7)), h3 = hash21(vec2(who, 8.1));
-    t = hitEgg(ro, rd, at + vec3(0.0, seat + 0.29, 0.0), vec3(0.205, 0.33, 0.125), n); put(l, t, n, dye(h2), 0.0);
-    for (float e = -1.0; e < 2.0; e += 2.0) { t = hitEgg(ro, rd, at + vec3(e * 0.215, seat + 0.27, sat ? 0.09 : 0.0), vec3(0.058, 0.25, sat ? 0.14 : 0.07), n); put(l, t, n, dye(h2) * 0.9, 0.0); }
-    t = hitEgg(ro, rd, at + vec3(0.0, seat + 0.60, 0.0), vec3(0.055, 0.09, 0.055), n); put(l, t, n, skinOf(h3), 0.0);
-    vec3 c = at + vec3(0.0, seat + 0.745, 0.01); t = hitEgg(ro, rd, c, vec3(0.082, 0.118, 0.098), n);
-    vec3 q = ro + rd * t - c; bool hair = q.y > 0.045 || (sat ? q.z < 0.035 : q.z > 0.0 && q.y > -0.05); put(l, t, n, hair ? hairOf(h3 * 0.7 + h2 * 0.3) : skinOf(h3), 0.0);
-    if (h2 > 0.55) { t = hitEgg(ro, rd, c + vec3(0.0, -0.06, sat ? -0.045 : 0.045), vec3(0.092, 0.16, 0.07), n); put(l, t, n, hairOf(h3 * 0.7 + h2 * 0.3), 0.0); }
-    if (!sat) for (float e = -1.0; e < 2.0; e += 2.0) { t = hitEgg(ro, rd, at + vec3(e * 0.085, 0.44, 0.0), vec3(0.082, 0.46, 0.09), n); put(l, t, n, vec3(0.035, 0.038, 0.05), 0.0); }
+// A rod with round ends.
+float hitRod(vec3 ro, vec3 rd, vec3 a, vec3 b, float r, out vec3 n) {
+    vec3 ba = b - a, oa = ro - a; float bb = dot(ba, ba), bd = dot(ba, rd), bo = dot(ba, oa), A = bb - bd * bd, B = bb * dot(rd, oa) - bo * bd, C = bb * dot(oa, oa) - bo * bo - r * r * bb, h = B * B - A * C;
+    n = vec3(0.0, 1.0, 0.0); if (h < 0.0) return 1e5; float t = (-B - sqrt(h)) / max(A, 1e-7), y = bo + t * bd;
+    if (y <= 0.0 || y >= bb) { vec3 oc = y <= 0.0 ? oa : ro - b; float k = dot(rd, oc); h = k * k - dot(oc, oc) + r * r; if (h < 0.0) return 1e5; t = -k - sqrt(h); }
+    if (t < 0.0) return 1e5; vec3 p = oa + rd * t; n = normalize(p - ba * clamp(dot(p, ba) / bb, 0.0, 1.0)); return t;
 }
-// kind 1 an office, 2 a home, 3 a shop. x across, y up from the floor, z in from the glass.
+// Somebody. `seat` is how high they sit; a stander passes 0.86. Sitters face away from the glass, standers towards it.
+void body(inout Look l, vec3 ro, vec3 rd, vec3 at, float seat, bool sat, float who) {
+    ro = (ro - at) / size; vec3 n; float t = hitEgg(ro, rd, vec3(0.0, seat + 0.10, 0.1), vec3(0.42, 1.05, 0.62), n); if (t > 9e4 && dot(ro, ro) > 2.5) return;
+    float h2 = hash21(vec2(who, 3.7)), h3 = hash21(vec2(who, 8.1)), f = sat ? 1.0 : -1.0; vec3 wear = wears.x < 0.0 ? dye(h2) : wears, skin = skinOf(h3), hair = hairOf(h3 * 0.7 + h2 * 0.3), legs = wears.x < 0.0 ? (h2 > 0.5 ? vec3(0.035, 0.038, 0.05) : vec3(0.05, 0.08, 0.15)) : wear * 0.85;
+    t = hitEgg(ro, rd, vec3(0.0, seat + 0.27, 0.0), vec3(0.165, 0.30, 0.115), n); put(l, t * size, n, wear, 0.0);
+    t = hitRod(ro, rd, vec3(-0.125, seat + 0.475, 0.0), vec3(0.125, seat + 0.475, 0.0), 0.068, n); put(l, t * size, n, wear, 0.0);
+    t = hitRod(ro, rd, vec3(0.0, seat + 0.50, 0.0), vec3(0.0, seat + 0.63, 0.012 * f), 0.044, n); put(l, t * size, n, skin, 0.0);
+    for (float e = -1.0; e < 2.0; e += 2.0) {
+        vec3 elbow = sat ? vec3(e * 0.225, seat + 0.22, 0.11) : vec3(e * 0.225, seat + 0.20, 0.02), hand = sat ? vec3(e * 0.13, seat + 0.275, 0.36) : vec3(e * 0.21, seat - 0.045, 0.09 * f);
+        t = hitRod(ro, rd, vec3(e * 0.175, seat + 0.47, 0.0), elbow, 0.046, n); put(l, t * size, n, wear, 0.0);
+        t = hitRod(ro, rd, elbow, hand, 0.036, n); put(l, t * size, n, h2 > 0.35 ? wear : skin, 0.0);
+        t = hitEgg(ro, rd, hand + (sat ? vec3(0.0, 0.0, 0.05) : vec3(0.0, -0.06, 0.0)), sat ? vec3(0.034, 0.022, 0.06) : vec3(0.026, 0.065, 0.040), n); put(l, t * size, n, skin, 0.0);
+        vec3 hip = vec3(e * 0.080, seat + 0.05, 0.0), knee = sat ? vec3(e * 0.10, seat + 0.03, 0.40) : vec3(e * 0.088, 0.48, 0.015 * f), foot = sat ? vec3(e * 0.10, 0.10, 0.42) : vec3(e * 0.092, 0.09, 0.0);
+        t = hitRod(ro, rd, hip, knee, 0.075, n); put(l, t * size, n, legs, 0.0); t = hitRod(ro, rd, knee, foot, 0.054, n); put(l, t * size, n, legs, 0.0);
+        t = hitEgg(ro, rd, foot + vec3(0.0, -0.055, 0.05 * f), vec3(0.045, 0.045, 0.115), n); put(l, t * size, n, vec3(0.025), 0.0);
+    }
+    // The face: eyes, brows, a nose and a mouth. Hair lies over the top and back, and longer on some.
+    vec3 c = vec3(0.0, seat + 0.74, 0.012 * f); t = hitEgg(ro, rd, c, vec3(0.076, 0.112, 0.092), n); vec3 q = ro + rd * t - c, face = skin; float front = q.z * f;
+    if (front > 0.03) { vec2 eye = vec2(abs(q.x) - 0.030, q.y - 0.014); face = length(eye * vec2(1.0, 1.5)) < 0.0135 ? (abs(eye.x) < 0.0055 ? vec3(0.02) : vec3(0.62)) : abs(eye.x) < 0.017 && abs(eye.y - 0.021) < 0.004 ? hair : abs(q.x) < 0.021 && abs(q.y + 0.053) < 0.0045 ? skin * vec3(0.72, 0.42, 0.42) : skin; }
+    put(l, t * size, n, face, 0.0); t = hitEgg(ro, rd, c + vec3(0.0, -0.014, 0.091 * f), vec3(0.012, 0.022, 0.015), n); put(l, t * size, n, skin, 0.0);
+    t = hitEgg(ro, rd, c + vec3(0.0, 0.020, -0.016 * f), vec3(0.085, 0.112, 0.096), n); q = ro + rd * t - c; if (q.z * f < 0.022 - 0.25 * max(0.0, -q.y) || q.y > 0.062) put(l, t * size, n, hair, 0.0);
+    if (h2 > 0.52) { t = hitEgg(ro, rd, c + vec3(0.0, -0.055, -0.048 * f), vec3(0.079, 0.125, 0.044), n); put(l, t * size, n, hair * (0.8 + 0.5 * step(0.5, fract((ro + rd * t).x * 70.0))), 0.0); }
+}
+// kind 1 an office, 2 a home, 3 a shop, 4 a classroom, 5 a hospital ward. x across, y up from the floor, z in from the glass.
 Look roomAt(vec3 ro, vec3 rd, float W, float H, float D, int kind, float id, float busy, float t_, out vec3 p, out vec3 n) {
     vec3 inv = 1.0 / (rd + vec3(1e-5) * (vec3(1.0) - abs(sign(rd)))); Look l; l.glow = 0.0; vec3 m; float t;
     float r0 = hash21(vec2(id, 1.3)), r1 = hash21(vec2(id, 2.9)), r2 = hash21(vec2(id, 5.3)), r3 = hash21(vec2(id, 7.7));
     // The six sides, from within.
     vec3 lo = vec3(-W * 0.5, 0.0, -1.0), hi = vec3(W * 0.5, H, D), far = max((lo - ro) * inv, (hi - ro) * inv);
     tBest = min(min(far.x, far.y), far.z); p = ro + rd * tBest;
-    vec3 paint = kind == 2 ? mix(vec3(0.62, 0.54, 0.42), vec3(0.46, 0.53, 0.52), r0) * (0.8 + 0.3 * r1) : kind == 3 ? vec3(0.62, 0.60, 0.55) : mix(vec3(0.60, 0.61, 0.60), vec3(0.42, 0.50, 0.56), step(0.7, r0));
+    vec3 paint = kind == 2 ? mix(vec3(0.62, 0.54, 0.42), vec3(0.46, 0.53, 0.52), r0) * (0.8 + 0.3 * r1) : kind == 3 ? vec3(0.62, 0.60, 0.55) : kind == 4 ? mix(vec3(0.66, 0.62, 0.48), vec3(0.50, 0.60, 0.62), step(0.5, r0)) : kind == 5 ? vec3(0.62, 0.68, 0.68) : mix(vec3(0.60, 0.61, 0.60), vec3(0.42, 0.50, 0.56), step(0.7, r0));
     if (tBest == far.y) {
         nBest = vec3(0.0, -sign(rd.y), 0.0);
         if (rd.y > 0.0) {
             l.col = vec3(0.66);
             if (kind != 2) { vec2 g = abs(fract(vec2(p.x / 2.1 + 0.5, p.z / 1.9)) - 0.5); if (g.x < 0.29 && g.y < 0.075) l.glow = 1.0; l.col *= 1.0 - 0.22 * step(0.485, max(abs(fract(p.x / 0.6) - 0.5), abs(fract(p.z / 0.6) - 0.5))); }
-        } else l.col = kind == 1 ? mix(vec3(0.12, 0.14, 0.17), vec3(0.22, 0.20, 0.17), step(0.5, r1)) * (0.9 + 0.2 * hash21(floor(p.xz * 2.0))) : kind == 2 ? vec3(0.26, 0.15, 0.075) * (0.75 + 0.5 * hash21(vec2(floor(p.x * 7.0), floor(p.z * 0.8)))) : vec3(0.42, 0.40, 0.37);
+        } else l.col = kind == 5 ? vec3(0.36, 0.42, 0.44) * (0.94 + 0.12 * hash21(floor(p.xz * 1.4))) : kind == 4 ? mix(vec3(0.16, 0.22, 0.30), vec3(0.34, 0.24, 0.14), step(0.5, r2)) * (0.92 + 0.16 * hash21(floor(p.xz * 2.0))) : kind == 1 ? mix(vec3(0.12, 0.14, 0.17), vec3(0.22, 0.20, 0.17), step(0.5, r1)) * (0.9 + 0.2 * hash21(floor(p.xz * 2.0))) : kind == 2 ? vec3(0.26, 0.15, 0.075) * (0.75 + 0.5 * hash21(vec2(floor(p.x * 7.0), floor(p.z * 0.8)))) : vec3(0.42, 0.40, 0.37);
     } else if (tBest == far.z) {
         nBest = vec3(0.0, 0.0, -1.0); l.col = paint;
         if (kind == 1) { if (abs(p.x - (r2 - 0.5) * W * 0.6) < 0.45 && p.y < 2.1) l.col = vec3(0.20, 0.13, 0.08); else if (p.y > 1.1 && p.y < 2.0 && abs(p.x + (r2 - 0.5) * W * 0.7) < 0.7) l.col = r3 > 0.5 ? vec3(0.78) : vec3(0.30, 0.42, 0.55); }
+        if (kind == 4) {
+            // The board, with the lesson on it, and the class's own paintings either side.
+            float x = p.x + 0.2, y = p.y;
+            if (abs(x) < 1.55 && y > 0.95 && y < 2.15) { l.col = abs(x) > 1.50 || y < 1.0 || y > 2.10 ? vec3(0.45) : vec3(0.82, 0.84, 0.84); float row = floor((y - 1.05) / 0.17), k = hash21(vec2(row, r1 * 50.0)); if (abs(x) < 1.35 && y > 1.1 && y < 2.03 && fract((y - 1.05) / 0.17) > 0.55 && x < 1.3 - 1.9 * k && hash21(vec2(floor(x * 22.0), row + r2 * 9.0)) > 0.28) l.col = k > 0.7 ? vec3(0.55, 0.08, 0.06) : vec3(0.05, 0.12, 0.36); }
+            else if (y > 1.05 && y < 2.0) { vec2 g = vec2(p.x / 0.46, (y - 1.05) / 0.475), c = floor(g), q = abs(fract(g) - 0.5); if (max(q.x, q.y) < 0.40) l.col = max(q.x, q.y) > 0.34 ? vec3(0.80) : mix(vec3(0.75, 0.30, 0.10), mix(vec3(0.12, 0.45, 0.62), vec3(0.80, 0.65, 0.12), step(0.5, hash21(c + r3))), step(0.33, hash21(floor(g * 5.0) + c * 7.0))); }
+        }
+        if (kind == 5 && p.y > 0.9 && p.y < 1.02) l.col = vec3(0.30, 0.42, 0.50);
         if (kind == 2 && p.y > 1.2 && p.y < 1.9 && abs(p.x - (r2 - 0.5) * 1.6) < 0.5) l.col = mix(vec3(0.5, 0.25, 0.12), vec3(0.12, 0.28, 0.42), step(0.5, hash21(floor(p.xy * 5.0) + r3)));
     } else { nBest = vec3(-sign(rd.x), 0.0, 0.0); l.col = paint * 0.9; }
 
@@ -167,6 +192,45 @@ Look roomAt(vec3 ro, vec3 rd, float W, float H, float D, int kind, float id, flo
         t = hitBox(ro, inv, vec3(-s * (W * 0.5 - 0.28), 0.80, D - 0.4), vec3(0.24, 0.80, 0.30), m); put(l, t, m, mix(vec3(0.24, 0.13, 0.06), dye(hash21(floor((ro + rd * t).yx * vec2(3.2, 14.0)))), 0.5), 0.0);
         vec3 lamp = vec3(s * (W * 0.5 - 0.35), 1.45, D - 0.7); t = hitEgg(ro, rd, lamp, vec3(0.20, 0.17, 0.20), m); put(l, t, m, vec3(0.85, 0.68, 0.42), 0.9); t = hitBox(ro, inv, lamp - vec3(0.0, 0.75, 0.0), vec3(0.02, 0.70, 0.02), m); put(l, t, m, vec3(0.06), 0.0);
         if (r2 < 0.40) body(l, ro, rd, vec3(s * (r3 - 0.2), 0.0, 1.1 + r0), 0.86, false, id); else if (r2 < 0.62) body(l, ro, rd, vec3(s * 0.6, 0.0, D - 1.05), 0.52, false, id);
+    } else if (kind == 4) {
+        // Two to a table, all facing the board, and whoever is teaching beside it.
+        for (int row = 0; row < 2; ++row) for (float e = -1.0; e < 1.5; e += 1.0) {
+            float s = id * 5.0 + float(row) * 4.3 + e * 1.7, z = 1.35 + 1.45 * float(row), x = e * 1.95;
+            t = hitBox(ro, inv, vec3(x, 0.61, z), vec3(0.62, 0.02, 0.26), m); put(l, t, m, vec3(0.62, 0.50, 0.33), 0.0);
+            for (float k = -1.0; k < 2.0; k += 2.0) {
+                t = hitBox(ro, inv, vec3(x + k * 0.56, 0.30, z), vec3(0.018, 0.30, 0.22), m); put(l, t, m, vec3(0.28), 0.0);
+                float a = hash21(vec2(s, k + 5.0)); t = hitBox(ro, inv, vec3(x + k * 0.30, 0.638, z - 0.02), vec3(0.12, 0.008, 0.09), m); put(l, t, m, a > 0.5 ? vec3(0.80) : mix(vec3(0.60, 0.12, 0.10), vec3(0.10, 0.30, 0.55), step(0.25, a)), 0.0);
+                vec3 chair = vec3(x + k * 0.30, 0.0, z - 0.45), paint2 = r1 > 0.5 ? vec3(0.09, 0.22, 0.48) : vec3(0.50, 0.12, 0.09);
+                t = hitBox(ro, inv, chair + vec3(0.0, 0.62, -0.15), vec3(0.16, 0.11, 0.014), m); put(l, t, m, paint2, 0.0); t = hitBox(ro, inv, chair + vec3(0.0, 0.38, 0.0), vec3(0.16, 0.014, 0.16), m); put(l, t, m, paint2, 0.0);
+                for (float q = -1.0; q < 2.0; q += 2.0) { t = hitBox(ro, inv, chair + vec3(q * 0.14, 0.28, -0.14), vec3(0.010, 0.28, 0.010), m); put(l, t, m, vec3(0.30), 0.0); }
+                if (a > 1.0 - 0.86 * busy) { size = 0.76; body(l, ro, rd, chair + vec3(0.0, 0.0, 0.02 + 0.012 * sin(t_ * 0.7 + a * 50.0)), 0.50, true, s + k * 0.31); size = 1.0; }
+            }
+        }
+        t = hitBox(ro, inv, vec3(-2.35, 0.37, D - 0.8), vec3(0.55, 0.37, 0.32), m); put(l, t, m, vec3(0.36, 0.22, 0.11), 0.0);
+        if (busy > 0.25) body(l, ro, rd, vec3(1.75 + 0.35 * sin(t_ * 0.11 + id), 0.0, D - 0.85), 0.86, false, id + 3.0);
+    } else if (kind == 5) {
+        // Two beds with their heads to the wall, a curtain between, a monitor each, and a nurse.
+        for (float e = -1.0; e < 1.5; e += 2.0) {
+            float s = id * 3.0 + e, a = hash21(vec2(s, 12.0)), x = e * 1.45, z = D - 1.15;
+            t = hitBox(ro, inv, vec3(x, 0.46, z), vec3(0.46, 0.05, 1.02), m); put(l, t, m, vec3(0.50, 0.53, 0.55), 0.0);
+            t = hitBox(ro, inv, vec3(x, 0.22, z), vec3(0.34, 0.20, 0.70), m); put(l, t, m, vec3(0.26, 0.29, 0.32), 0.0);
+            t = hitBox(ro, inv, vec3(x, 0.59, z), vec3(0.43, 0.08, 0.99), m); put(l, t, m, vec3(0.80, 0.82, 0.82), 0.0);
+            t = hitBox(ro, inv, vec3(x, 0.68, z - 1.03), vec3(0.45, 0.24, 0.022), m); put(l, t, m, vec3(0.38, 0.25, 0.14), 0.0); t = hitBox(ro, inv, vec3(x, 0.82, D - 0.09), vec3(0.45, 0.38, 0.022), m); put(l, t, m, vec3(0.38, 0.25, 0.14), 0.0);
+            t = hitEgg(ro, rd, vec3(x, 0.71, D - 0.42), vec3(0.32, 0.085, 0.20), m); put(l, t, m, vec3(0.86), 0.0);
+            vec3 cover = a > 0.5 ? vec3(0.24, 0.44, 0.56) : vec3(0.36, 0.52, 0.44); t = hitBox(ro, inv, vec3(x, 0.655, z - 0.30), vec3(0.45, 0.045, 0.70), m); put(l, t, m, cover, 0.0);
+            if (a > 0.22 && busy > 0.5) {                         // somebody in it
+                t = hitEgg(ro, rd, vec3(x, 0.70, z - 0.20), vec3(0.23, 0.17, 0.80), m); put(l, t, m, cover, 0.0); t = hitEgg(ro, rd, vec3(x, 0.72, z + 0.42), vec3(0.22, 0.13, 0.24), m); put(l, t, m, vec3(0.62, 0.72, 0.76), 0.0);
+                float h = hash21(vec2(s, 8.0)); vec3 c = vec3(x, 0.84, D - 0.44); t = hitEgg(ro, rd, c, vec3(0.085, 0.10, 0.115), m); put(l, t, m, (ro + rd * t).z > c.z + 0.035 || (ro + rd * t).y > c.y + 0.07 ? hairOf(fract(h * 3.0)) : skinOf(h), 0.0);
+            }
+            vec3 c = vec3(x + 0.72, 1.36, D - 0.36); t = hitBox(ro, inv, c, vec3(0.19, 0.14, 0.05), m); vec2 q = (ro + rd * t - c).xy / vec2(0.19, 0.14); float in_ = step(m.z, -0.5) * step(max(abs(q.x), abs(q.y)), 0.86);
+            float beat = fract(q.x * 1.6 - t_ * 0.5), wave = 0.30 + 0.45 * smoothstep(0.08, 0.0, abs(beat - 0.5)) - 0.25 * smoothstep(0.05, 0.0, abs(beat - 0.62));
+            vec3 trace = abs(q.y - wave) < 0.09 ? vec3(0.15, 0.95, 0.30) : abs(q.y + 0.42) < 0.07 && a > 0.22 ? vec3(0.15, 0.55, 0.90) : vec3(0.01, 0.03, 0.03); put(l, t, m, in_ > 0.5 ? trace : vec3(0.62), in_ * 0.8);
+            t = hitBox(ro, inv, vec3(c.x, 0.62, c.z), vec3(0.018, 0.62, 0.018), m); put(l, t, m, vec3(0.45), 0.0);
+            t = hitBox(ro, inv, vec3(x - 0.68, 0.95, D - 0.5), vec3(0.010, 0.95, 0.010), m); put(l, t, m, vec3(0.55), 0.0); t = hitEgg(ro, rd, vec3(x - 0.68, 1.72, D - 0.5), vec3(0.055, 0.12, 0.03), m); put(l, t, m, vec3(0.72, 0.80, 0.84), 0.0);
+        }
+        t = hitBox(ro, inv, vec3(0.0, 1.30, D - 0.75), vec3(0.025 + 0.012 * sin((ro + rd * tBest).z * 30.0), 1.0, 0.72), m); put(l, t, m, vec3(0.36, 0.58, 0.62), 0.0);
+        if (r3 < 0.75 && busy > 0.5) { wears = r2 < 0.65 ? vec3(0.10, 0.30, 0.50) : vec3(0.74, 0.76, 0.76); body(l, ro, rd, vec3((r1 < 0.5 ? -0.55 : 0.62) + 0.10 * sin(t_ * 0.2 + id), 0.0, D - 1.9), 0.86, false, id + 6.0); wears = vec3(-1.0); }
+        if (r0 < 0.35 && busy > 0.5) body(l, ro, rd, vec3(r1 < 0.5 ? 2.35 : -2.35, 0.0, D - 1.3), 0.50, false, id + 8.0);
     } else {
         // Shelves of goods down both sides and along the back, a counter, and people looking.
         for (int i = 0; i < 3; ++i) {
@@ -292,6 +356,7 @@ uniform float     uFieldColoured;       // the map is colours already
 uniform float     uFieldSafe;           // orange to blue instead of red to green
 uniform float     uGhost;               // 1 fades the town to look underneath
 uniform float     uAge;                 // 0 dirt tracks, 1 cobbles, 2 and on tarmac
+uniform int       uRoomRays;            // 1 plain, 4 with shadows from the lamps and the sun
 uniform float     uRoomTime;            // so people in rooms are not quite still
 uniform vec2      uWindowsLit;          // share of rooms with a light on: homes, work
 
@@ -791,29 +856,61 @@ void main() {
         const float metre = 0.1163; vec3 along = normalize(vec3(n.z, 0.0, -n.x)); float a = floor(vColor.a * 255.0 + 0.5) / 255.0;      // whole steps, or every pixel would pick its own
         float tall = clamp(paneUp, 0.05, 40.0), floors = max(1.0, floor(tall / 0.47 + 0.4)), storey = tall / floors, up = onPane.y * floors, level = floor(up); up = fract(up);
         float high = storey / metre, wide = clamp(paneWide / metre, 0.3, 200.0);
-        int code = int(vSurface.z * 255.0 + 0.5), kind = code / 64; float pick = float(code - kind * 64) / 64.0;
+        int code = int(vSurface.z * 255.0 + 0.5), kind = code / 32; float pick = float(code - kind * 32) / 32.0;
         // A window in a wall belongs to a room of its own; a wall of glass is cut into bays.
-        bool sheet = high > 2.35 || wide > 5.0; float H = sheet ? max(high, 2.6) : 2.8, big = sheet ? H / 3.0 : 1.0, W = sheet ? 5.0 : max(wide + 0.9, 3.3), D = (kind == 2 ? 4.2 : 6.2) * big;
-        float s = dot(vWorldPos, along) / metre, cell = floor(s / W), sill = sheet ? 0.0 : clamp(2.45 - high, 0.0, 1.0);
+        bool sheet = high > 2.35 || wide > 5.0; float H = sheet ? max(high, 2.6) : 2.8, big = sheet ? H / 3.0 : 1.0, W = kind > 3 ? max(6.4, wide + 0.9) : sheet ? 5.0 : max(wide + 0.9, 3.3), D = (kind == 2 ? 4.2 : kind == 4 ? 5.0 : kind == 5 ? 4.6 : 6.2) * big;
+        float s = dot(vWorldPos, along) / metre, cell = floor(s / W), sill = sheet ? 0.0 : clamp(2.45 - high, 0.0, 1.0) * (kind > 3 ? 0.78 : 1.0);
         vec3 ro = vec3(sheet ? s - (cell + 0.5) * W : (onPane.x - 0.5) * wide, up * high + sill, 0.0) / big;
         float id = hash21(vec2((sheet ? cell : 0.0) + level * 17.0, pick * 91.0 + (sheet ? 0.0 : a * 40.0))) * 60.0;
         vec3 rd = vec3(dot(-v, along), -v.y, max(dot(v, n), 0.02)); rd = normalize(rd);
-        float number = a > 0.09 && !sheet ? a - 0.1 : a <= 0.09 ? 0.02 : hash21(vec2(id, 4.4)), share = mix(uWindowsLit.x, uWindowsLit.y, kind == 2 ? 0.0 : 1.0);
-        float on = step(number, share) * supplied * (kind == 2 ? smoothstep(0.25, 0.75, dark) : 1.0), busy = kind == 2 ? 1.0 : smoothstep(0.18, 0.55, uWindowsLit.y);
+        float number = a <= 0.09 ? 0.02 : hash21(vec2(id, 4.4)), share = kind == 5 ? 0.78 : mix(uWindowsLit.x, uWindowsLit.y, kind == 2 ? 0.0 : 1.0);
+        float on = step(number, share) * supplied * (kind == 2 ? smoothstep(0.25, 0.75, dark) : 1.0), busy = kind == 2 || kind == 5 ? 1.0 : smoothstep(0.18, 0.55, uWindowsLit.y); if (kind != 2) busy *= supplied;
         float tone = hash21(vec2(id, 3.0)); vec3 bulb = kind == 2 ? mix(vec3(1.0, 0.60, 0.27), vec3(1.0, 0.76, 0.46), tone) : mix(vec3(1.0, 0.86, 0.68), vec3(0.92, 0.96, 1.0), step(0.4, tone));
         // Too far off to make anything out: just the usual brightness of a room.
         float near = 1.0 - smoothstep(0.022, 0.055, pixel); vec3 inside = vec3(0.24, 0.23, 0.21); float glow = kind == 2 ? 0.0 : 0.10, depth = 2.4; vec3 face = vec3(0.0, 0.0, -1.0);
-        if (near > 0.0) { vec3 at, m; Look l = roomAt(ro, rd, W / big, H / big, D / big, kind, id, busy, uRoomTime, at, m); inside = mix(inside, l.col, near); glow = mix(glow, l.glow, near); depth = mix(depth, at.z, near); face = mix(face, m, near); }
+        float shade = 1.0, lampDirect = 0.75, sunIn = 0.0, shine = 0.0; vec2 open2 = vec2(wide * 0.5, high) / big; float low = sill / big;
+        bool jamb = false;
+        if (near > 0.0) {
+            // How thick the wall is: looking in at a slant, its cut edge comes first.
+            vec3 deep = ro + rd * (0.20 / rd.z);
+            if (!sheet && (abs(deep.x) > open2.x || deep.y < low || deep.y > low + open2.y)) {
+                jamb = true; inside = vec3(0.60, 0.58, 0.54); glow = 0.0; depth = 0.1; float over = max(abs(deep.x) - open2.x, 0.0), under = max(low - deep.y, 0.0), top = max(deep.y - low - open2.y, 0.0);
+                face = over > max(under, top) ? vec3(-sign(deep.x), 0.0, 0.0) : under > top ? vec3(0.0, 1.0, 0.0) : vec3(0.0, -1.0, 0.0); lampDirect = 0.15; shade = under > max(over, top) ? 1.25 : 0.75;
+            } else {
+                // Once to see what is there, then back towards the lamps and the sun to see what is in the way.
+                vec3 box = vec3(W, H, D) / big, from = ro, dir = rd, at = vec3(0.0), m = vec3(0.0); vec3 sunDir = vec3(dot(l, along), l.y, -dot(l, n)); float far = 1e5; Look seenAt; float lampLit = 0.0;
+                int rays = pixel < 0.030 ? clamp(uRoomRays, 1, 4) : 1;
+                for (int i = 0; i < rays; ++i) {
+                    vec3 hit, hn; Look k = roomAt(from, dir, box.x, box.y, box.z, kind, id, busy, uRoomTime, hit, hn);
+                    if (i == 0) { seenAt = k; at = hit; m = hn; }
+                    else if (i < 3) lampLit += step(far, tBest + 0.03) * max(dot(m, dir), 0.0) * 1.9 / (1.0 + far * far * 0.10);
+                    else sunIn *= step(far, tBest + 0.03);
+                    from = at + m * 0.012;
+                    if (i < 2) { vec3 lamp = vec3(i == 0 ? -0.9 : 0.9, box.y - 0.06, box.z * (i == 0 ? 0.36 : 0.62)); if (kind == 2) lamp = vec3(i == 0 ? -0.12 : 0.12, box.y - 0.25, box.z * 0.5); dir = lamp - from; far = length(dir); dir /= far; }
+                    else { // Does the sun reach here, in through the pane?
+                        if (sunDir.z > -0.02) break; far = from.z / -sunDir.z; vec3 q = from + sunDir * far; dir = sunDir; sunIn = max(dot(m, sunDir), 0.0) * (sheet ? step(q.y, box.y) : step(abs(q.x), open2.x) * step(low, q.y) * step(q.y, low + open2.y)); if (sunIn <= 0.0) break; }
+                }
+                if (rays > 1) lampDirect = mix(lampDirect, lampLit * 0.5, near);
+                // Corners, and where things stand on the floor, gather dark.
+                vec3 lo = vec3(at.x + box.x * 0.5, at.y, at.z), hi = vec3(box.x * 0.5 - at.x, box.y - at.y, box.z - at.z), off = 1.0 - abs(m);
+                vec3 dim = 1.0 - 0.42 * exp(-max(min(lo, hi), 0.0) * 4.2) * off; dim.z = 1.0 - 0.42 * exp(-max(hi.z, 0.0) * 4.2) * off.z; shade = dim.x * dim.y * dim.z;
+                if (abs(m.y) < 0.5) shade *= 0.72 + 0.28 * smoothstep(0.0, 0.9, at.y);
+                // A polished floor or a table top catches the window.
+                vec3 back = reflect(rd, m); float hitZ = back.z < -0.05 ? at.z / -back.z : 1e5; vec3 g = at + back * hitZ; shine = m.y > 0.8 && hitZ < 50.0 ? smoothstep(0.35, -0.10, abs(g.x) - (sheet ? 50.0 : open2.x)) * smoothstep(0.0, 0.3, g.y - low) * smoothstep(0.4, 0.0, g.y - (sheet ? box.y : low + open2.y)) * (0.10 + 0.5 * pow(1.0 - clamp(dot(-rd, m), 0.0, 1.0), 3.0)) : 0.0;
+                inside = mix(inside, seenAt.col, near); glow = mix(glow, seenAt.glow, near); depth = mix(depth, at.z, near); face = mix(face, m, near); shade = mix(1.0, shade, near);
+            }
+        }
         // Daylight comes in at the glass and dies away; the lamps are overhead.
-        vec3 day = (ambient * 0.75 + sunCol * visible * 0.10) * (0.10 + 0.62 * exp(-depth * 0.42)) * (0.62 + 0.38 * max(-face.z, 0.0) + 0.12 * face.y);
-        vec3 lamps = bulb * on * mix(0.62, 0.80, dark) * (0.62 + 0.38 * max(face.y, 0.0) + 0.16 * max(-face.z, 0.0));
-        vec3 seen = inside * (day * (kind == 2 ? 3.0 : 2.8) + lamps * 1.35) + inside * glow * mix(on, 1.0, step(0.75, glow) * step(glow, 0.85) * busy) * mix(1.1, 1.9, dark) * bulb;
+        vec3 day = (ambient * 0.75 + sunCol * visible * 0.10) * (0.10 + 0.62 * exp(-depth * 0.42)) * (0.42 + 0.62 * max(-face.z, 0.0) + 0.22 * max(face.y, 0.0) + 0.10 * abs(face.x)) * shade;
+        vec3 lamps = bulb * on * mix(0.70, 0.85, dark) * (0.32 * shade + 0.95 * lampDirect);
+        vec3 seen = inside * (day * 3.4 + lamps * 1.35) + inside * glow * mix(on, 1.0, step(0.75, glow) * step(glow, 0.85) * busy) * mix(1.1, 1.9, dark) * bulb;
+        seen += (inside * 0.9 * sunIn + shine * 0.12) * sunCol * visible * near + shine * skyCol * 0.45 * near;
         // Blinds part way down on some, curtains drawn back in homes.
-        float drawn = kind == 1 ? max(0.0, hash21(vec2(id, 6.6)) - 0.62) * 1.5 : 0.0, soft = pixel / storey;
-        if (kind == 2) { float x = abs(onPane.x - 0.5) * 2.0, edge = 0.66 + 0.30 * hash21(vec2(id, 9.1)); if (!sheet && x > edge) seen = (0.5 + 0.35 * dye(fract(pick * 7.3)) ) * (day * 0.9 + lamps * 0.42) * (0.75 + 0.25 * sin(x * 60.0)); }
-        else if (up > 1.0 - drawn) seen = vec3(0.60, 0.59, 0.55) * (day * 0.9 + lamps * 0.35) * mix(0.88, 0.70 + 0.36 * step(0.25, fract(up * high / 0.07)), 1.0 - smoothstep(0.1, 0.4, pixel / metre / 0.07));
+        float drawn = kind == 1 || kind > 3 ? max(0.0, hash21(vec2(id, 6.6)) - 0.62) * 1.5 : 0.0, soft = pixel / storey;
+        if (kind == 2) { float x = abs(onPane.x - 0.5) * 2.0, edge = 0.66 + 0.30 * hash21(vec2(id, 9.1)); if (!sheet && !jamb && x > edge) seen = (0.5 + 0.35 * dye(fract(pick * 7.3)) ) * (day * 0.9 + lamps * 0.42) * (0.75 + 0.25 * sin(x * 60.0)); }
+        else if (!jamb && up > 1.0 - drawn) seen = vec3(0.60, 0.59, 0.55) * (day * 0.9 + lamps * 0.35) * mix(0.88, 0.70 + 0.36 * step(0.25, fract(up * high / 0.07)), 1.0 - smoothstep(0.1, 0.4, pixel / metre / 0.07));
         if (sheet && kind != 3) seen *= mix(1.0, 0.25, smoothstep(0.90, 0.96, up) * near);                             // the floor above
-        lit = seen * mix(vec3(1.0), albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.05), 0.42) * 0.92 + mirrorAdd * 2.0 * mix(1.0, 0.7, on * dark) + direct;
+        lit = seen * mix(vec3(1.0), albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.05), 0.42) * 0.92 + mirrorAdd * 2.0 * mix(0.8, 0.6, on * dark) + direct;
     } else if (material == 4) {
         float a = vColor.a;
         if (a < 0.999 && dark > 0.02) {

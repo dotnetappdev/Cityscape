@@ -1548,14 +1548,16 @@ void tall(MeshBuilder& mb, const Vec3& foot, const BuildingDef& def, int32_t see
 
 namespace { void draw(MeshBuilder& mb, const BuildingDef& def, int32_t seed, const Vec3& foot); }
 
-// What is behind the windows: 1 desks, 2 a living room, 3 shelves, 0 leave the glass plain.
+// What is behind the windows: 1 desks, 2 a living room, 3 shelves, 4 a class, 5 beds, 0 leave the glass plain.
 static int roomsIn(const BuildingDef& d) {
     using A = BuildingArchetype;
     switch (d.archetype) {
         case A::Cottage: case A::House: case A::Townhouse: case A::ApartmentBlock: case A::Farmhouse: return 2;
         case A::Shop: case A::BigBox: case A::Market: return 3;
+        case A::SchoolBlock: return 4;
+        case A::Hospital: return 5;
         case A::Tower: return d.residents > 0 && d.jobs < d.residents ? 2 : 1;
-        case A::OfficeBlock: case A::CivicHall: case A::SchoolBlock: case A::Hospital: case A::PoliceStation: case A::Terminal: case A::Factory: return 1;
+        case A::OfficeBlock: case A::CivicHall: case A::PoliceStation: case A::Terminal: case A::Factory: return 1;
         default: return 0;
     }
 }

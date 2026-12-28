@@ -1,4 +1,5 @@
 #include "render/light_map.h"
+#include "render/quality.h"
 #include "platform/gl.h"
 
 #include <algorithm>
@@ -92,7 +93,7 @@ void LightMap::apply(const Shader& shader, float homes, float work, float time) 
     gl::ActiveTexture(gl::TEXTURE0);
     shader.set("uLightMap", 3);
     shader.set("uLightScale", Vec2{float(kPerTile) / float(width_), float(kPerTile) / float(depth_)});
-    shader.set("uWindowsLit", Vec2{homes, work}); shader.set("uRoomTime", time);
+    shader.set("uWindowsLit", Vec2{homes, work}); shader.set("uRoomTime", time); shader.set("uRoomRays", gQuality.level <= 0 ? 1 : 4);
 }
 
 void LightMap::applyNone(const Shader& shader) {

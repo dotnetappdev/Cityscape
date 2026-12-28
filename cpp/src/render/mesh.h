@@ -136,7 +136,8 @@ public:
     bool   empty()         const { return indices_.empty(); }
 
     void clear();
-    // While this is set, panes of glass have a room behind them: 1 an office, 2 a home, 3 a shop, 0 nothing.
+    // While this is set, panes of glass have a room behind them: 1 an office, 2 a home, 3 a shop,
+    // 4 a classroom, 5 a ward, 0 nothing.
     void setRooms(int kind) { rooms_ = kind; }
     int  rooms() const { return rooms_; }
 

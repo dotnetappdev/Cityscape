@@ -18,6 +18,7 @@ on your own graphics card.
 | | |
 | --- | --- |
 | ![People at work, seen through the glass](docs/images/rooms-office.jpg)<br>People at work, seen through the glass | ![Flats at night](docs/images/rooms-night.jpg)<br>Flats at night |
+| ![A school at work](docs/images/rooms-school.jpg)<br>A school at work | ![Wards in the hospital](docs/images/rooms-ward.jpg)<br>Wards in the hospital |
 | ![A junction in the USA](docs/images/region-usa.jpg)<br>A junction in the USA | ![The same junction in the UK](docs/images/region-uk.jpg)<br>The same junction in the UK |
 | ![Police, ambulance and fire, USA and UK](docs/images/region-vehicles.jpg)<br>Police, ambulance and fire, USA and UK | ![A shop with flats above](docs/images/rooms-shop.jpg)<br>A shop with flats above |
 | ![Nobody looks the same](docs/images/people.jpg)<br>Nobody looks the same | ![Out with the pram](docs/images/pram.jpg)<br>Out with the pram |
@@ -182,7 +183,10 @@ seconds at normal speed. The speeds are pause, 1x, 3x and 10x.
   markings, signs, traffic lights and roundabouts, and the look of police cars,
   ambulances, fire engines, buses, taxis and number plates.
 - **Rooms behind the glass.** Offices have desks, screens and people at work in
-  the daytime, homes have living rooms, and shops have shelves and customers.
+  the daytime, homes have living rooms, shops have shelves and customers, schools
+  have classes with a teacher, and hospitals have wards with patients and nurses.
+  Lamps and sunlight cast shadows in there. A place with no power or staff is
+  dark and empty. The Low graphics setting leaves the shadows out.
 - **Match days.** Football, American football, baseball and ice hockey are played
   every day with live scores. Click the ground to set the ticket price. The rink
   is open for skating before the evening match.

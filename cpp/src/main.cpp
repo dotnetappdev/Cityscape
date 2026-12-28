@@ -438,7 +438,7 @@ int main(int argc, char** argv) {
         gl::Clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
         groundShader.bind();
         applyLighting(groundShader, showcaseLight, showcaseCamera);
-        groundShader.set("uWindowsLit", Vec2{0.4f, 0.66f});
+        groundShader.set("uWindowsLit", Vec2{0.4f, 0.66f}); groundShader.set("uRoomRays", 4);
         if (showcaseName == "trees") gl::Disable(gl::CULL_FACE);
         mesh.draw();
         platform->present();
@@ -782,8 +782,8 @@ int main(int argc, char** argv) {
             const int dx = b.origin.x - inspectX;
             const int dz = b.origin.z - inspectZ;
             if (dx * dx + dz * dz > inspectR * inspectR) continue;
-            std::printf("  %-18s at (%3d,%3d) %dx%d rot %d\n", b.def->id.c_str(),
-                        b.origin.x, b.origin.z, b.sizeX(), b.sizeZ(), b.rotation);
+            std::printf("  %-18s at (%3d,%3d) %dx%d rot %d%s, %d staff, %d living there\n", b.def->id.c_str(),
+                        b.origin.x, b.origin.z, b.sizeX(), b.sizeZ(), b.rotation, b.hasPower ? "" : ", no power", b.staffedJobs, b.occupants);
         }
         return 0;
     }
@@ -1039,7 +1039,7 @@ int main(int argc, char** argv) {
     const auto stepIn = [&](const Vec3& where, uint32_t as) { hud.openWindow(Hud::Window::None); placement.setTool(nullptr); hud.closeCategory(); hud.setLayer(CityLayer::Normal); if (gameSpeed != 1.0f) gameSpeed = 1.0f; player.enter(world(), where, as); };
     if (const BuildingDef* d = stand.empty() ? nullptr : buildingdb::get(stand)) {
         const Coord at{standAt[0], standAt[1]}; for (int z = 0; z < d->sizeZ; ++z) for (int x = 0; x < d->sizeX; ++x) registry.demolish(*grid, {at.x + x, at.z + z});
-        if (const int32_t id = registry.place(*grid, *d, at, standAt[2], 4100); id >= 0) for (BuildingInstance& b : registry.mutableBuildings()) if (b.def == d && b.origin == at) { b.buildProgress = 1.0f; b.staffedJobs = d->jobs; }
+        if (const int32_t id = registry.place(*grid, *d, at, standAt[2], 4100); id >= 0) for (BuildingInstance& b : registry.mutableBuildings()) if (b.def == d && b.origin == at) { b.buildProgress = 1.0f; b.staffedJobs = d->jobs; b.occupants = d->residents; b.hasPower = true; }
         registry.refresh(*grid);
     }
     // The open city moves country: repaint every street, and swap every vehicle, parked ones too.
