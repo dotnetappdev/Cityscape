@@ -17,9 +17,13 @@ citizenmesh::Kit kitOf(int sport, int team) {
 void fan(MeshBuilder& mb, const Color& top, const Color& skin, const Color& hair, const Color& legs, bool up) {
     // Somebody in the crowd: enough of a person at the distance they are seen.
     const float lift = up ? 0.075f : 0.0f;
-    mb.addBox({0, 0.02f + lift * 0.4f, 0.03f}, {0.055f, 0.03f + lift, 0.075f - lift * 0.5f}, legs); mb.addBox({0, -0.02f, 0.06f - lift * 0.4f}, {0.045f, 0.075f, 0.022f}, legs);
-    mb.addCylinder({0, 0.03f + lift, 0}, 0.03f, 0.036f, 0.085f, 7, top, true); mb.addFacetedSphere({0, 0.148f + lift, 0.002f}, {0.0185f, 0.0245f, 0.021f}, 5, 7, skin); mb.addFacetedSphere({0, 0.157f + lift, -0.004f}, {0.0205f, 0.0205f, 0.021f}, 4, 7, hair);
-    for (float e : {-1.0f, 1.0f}) { if (up) { mb.addBox({e * 0.042f, 0.15f + lift, 0.004f}, {0.013f, 0.085f, 0.013f}, top); mb.addBox({e * 0.044f, 0.197f + lift, 0.004f}, {0.013f, 0.018f, 0.013f}, skin); } else { mb.addBox({e * 0.038f, 0.075f, 0.012f}, {0.014f, 0.065f, 0.016f}, top); mb.addBox({e * 0.028f, 0.048f, 0.035f}, {0.013f, 0.013f, 0.045f}, skin); } }
+    // Limbs and body are rounded, shoulders slope, and there are eyes to look back with.
+    const auto limb = [&](const Vec3& a, const Vec3& b, float ra, float rb, const Color& c) { const Vec3 d = (b - a).normalised(), u = cross(d, std::fabs(d.y) > 0.9f ? Vec3{1, 0, 0} : Vec3{0, 1, 0}).normalised(), w = cross(d, u); const auto on = [&](const Vec3& o, float r, int i) { const float t = float(i) * kPi / 3.0f; return o + (u * std::cos(t) + w * std::sin(t)) * r; }; for (int i = 0; i < 6; ++i) mb.addQuad(on(a, ra, i), on(b, rb, i), on(b, rb, i + 1), on(a, ra, i + 1), c); };
+    for (float e : {-1.0f, 1.0f}) { const Vec3 hip{e * 0.015f, 0.035f + lift, 0}, knee = up ? Vec3{e * 0.016f, 0.0f, 0.012f} : Vec3{e * 0.019f, 0.036f, 0.062f}; limb(hip, knee, 0.0165f, 0.0125f, legs); limb(knee, {e * 0.018f, -0.05f, up ? 0.008f : 0.064f}, 0.0125f, 0.009f, legs); }
+    mb.addCylinder({0, 0.024f + lift, 0}, 0.030f, 0.038f, 0.078f, 8, top, true); mb.addCylinder({0, 0.102f + lift, 0}, 0.038f, 0.013f, 0.016f, 8, top, true); mb.addCylinder({0, 0.112f + lift, 0}, 0.010f, 0.010f, 0.018f, 6, skin, true);
+    for (float e : {-1.0f, 1.0f}) { mb.addBox({e * 0.0072f, 0.150f + lift, 0.0215f}, {0.0062f, 0.0032f, 0.002f}, palette::hex("23201E")); mb.addBox({e * 0.0072f, 0.1555f + lift, 0.0212f}, {0.0075f, 0.0014f, 0.002f}, hair); } mb.addBox({0, 0.1365f + lift, 0.0195f}, {0.0085f, 0.0016f, 0.002f}, palette::hex("8A4A43"));
+    mb.addFacetedSphere({0, 0.148f + lift, 0.002f}, {0.0185f, 0.0245f, 0.021f}, 5, 7, skin); mb.addFacetedSphere({0, 0.157f + lift, -0.004f}, {0.0205f, 0.0205f, 0.021f}, 4, 7, hair);
+    for (float e : {-1.0f, 1.0f}) { const Vec3 shoulder{e * 0.034f, 0.100f + lift, 0}; if (up) { const Vec3 elbow{e * 0.050f, 0.138f + lift, 0.008f}; limb(shoulder, elbow, 0.0100f, 0.0082f, top); limb(elbow, {e * 0.042f, 0.190f + lift, 0.012f}, 0.0078f, 0.0060f, skin); } else { const Vec3 elbow{e * 0.043f, 0.060f, 0.008f}; limb(shoulder, elbow, 0.0100f, 0.0082f, top); limb(elbow, {e * 0.020f, 0.052f, 0.050f}, 0.0078f, 0.0060f, skin); } }
 }
 float flatLength(const Vec3& v) { return std::sqrt(v.x * v.x + v.z * v.z); }
 }
@@ -182,7 +186,7 @@ void MatchDay::update(const BuildingRegistry& buildings, const Matches& matches,
     if (batch_.empty()) {
         people_.assign(size_t(4 * 2 * kLooks * kPoses * 2), -1);
         const char *skins[] = {"E9C4A3", "C99A74", "8A5A3C", "F0D2B6", "6B4630"}, *hairs[] = {"2A1D16", "5A3B28", "1A1614", "B08A50", "8A8680"};
-        const char* colours[] = {"2466AE", "2F74C0", "1E5596", "3A3E46", "D8D2C4", "E0B63C", "8E1F2D", "C8372D", "3F7A55", "9C5A7A"};
+        const char* colours[] = {"2466AE", "3A78A8", "1E4A7C", "33363D", "CFC8B8", "A8845E", "8E1F2D", "C8372D", "4C7A55", "93BCC6"};
         for (int u = 0; u < 2; ++u) for (int i = 0; i < 10; ++i) fans_[u][i] = batch_.add([&](MeshBuilder& mb) { fan(mb, palette::hex(colours[i]), palette::hex(skins[i % 5]), palette::hex(hairs[(i * 3) % 5]), palette::hex(i % 2 ? "33415C" : "2B2D33"), u == 1); });
         // Close to, the people in the seats are as real as anyone else.
         for (int d = 0; d < 2; ++d) for (int u = 0; u < 2; ++u) for (int i = 0; i < 10; ++i) seated_[d][u][i] = batch_.add([&](MeshBuilder& mb) { citizenmesh::Kit k; k.top = palette::hex(colours[i]); k.legs = palette::hex(i % 2 ? "33415C" : "2B2D33"); citizenmesh::build(mb, i % 4 == 3 ? CitizenRole::Shopper : CitizenRole::Resident, 9400 + i * 131, u ? citizenmesh::kBenchCheer : citizenmesh::kBench, d, i == 0 || i == 7 ? &k : nullptr); });
@@ -235,7 +239,7 @@ void MatchDay::update(const BuildingRegistry& buildings, const Matches& matches,
             const bool visitor = seats[i].at.x > 0 && seats[i].at.z > 0 && i % 5 == 0; int look = visitor ? 7 : int((r >> 18) % 10u); if (look == 7 && !visitor) look = 0;
             const bool joy = g && g->party > 0.6f && ((r >> 4) % 8u) != 0 && (visitor == (g->partySide == 1)), wave = g && std::fabs(std::fmod(clock_ * 3.0f, 60.0f) - (seats[i].at.x + seats[i].at.z) - 8.0f) < 0.7f, stir = std::sin(clock_ * 0.7f + float(r % 628u) * 0.01f) > 0.985f;
             const float off = (frame.transformPoint(seats[i].at) - eye).length(); const int up = joy || wave || stir ? 1 : 0;
-            batch_.place(off < 6.0f * gQuality.reach ? seated_[1][up][look] : off < 18.0f * gQuality.reach ? seated_[0][up][look] : fans_[up][look], frame * Mat4::translation(seats[i].at + Vec3{0, joy ? 0.02f * std::fabs(std::sin(clock_ * 7.0f + float(r % 7u))) : 0.0f, 0}) * Mat4::rotationY(seats[i].facing * kDeg2Rad));
+            batch_.place(off < 5.0f * gQuality.reach ? seated_[1][up][look] : off < 9.0f * gQuality.reach ? seated_[0][up][look] : fans_[up][look], frame * Mat4::translation(seats[i].at + Vec3{0, joy ? 0.02f * std::fabs(std::sin(clock_ * 7.0f + float(r % 7u))) : 0.0f, 0}) * Mat4::rotationY(seats[i].facing * kDeg2Rad));
         }
     }
     batch_.upload();

@@ -486,7 +486,7 @@ void carry(MeshBuilder& mb, const Dressed& is, Rng& rng) {
             const Color cloth = palette::hex("171D2B");
             hat({crown(0.44f, 1.15f, 1.15f), crown(0.6f, 1.16f, 1.16f), crown(0.62f, 1.1f, 1.1f)}, palette::hex("E8EAEC"));
             hat({crown(0.6f, 1.14f, 1.14f), crown(0.72f, 1.13f, 1.13f), crown(0.95f, 1.45f, 1.42f), crown(1.06f, 1.35f, 1.32f), crown(1.12f, 0.02f, 0.02f)}, cloth);
-            skin(mb, {{hd.at + Vec3{0, hd.h * 0.46f, hd.d * 0.7f}, hd.w * 0.95f, 0.004f, palette::hex("0E1118")}, {hd.at + Vec3{0, hd.h * 0.32f, hd.d * 1.45f}, hd.w * 0.7f, 0.003f, palette::hex("0E1118")}}, 8);
+            skin(mb, {{hd.at + Vec3{0, hd.h * 0.50f, hd.d * 0.7f}, hd.w * 0.95f, 0.004f, palette::hex("0E1118")}, {hd.at + Vec3{0, hd.h * 0.45f, hd.d * 1.28f}, hd.w * 0.7f, 0.003f, palette::hex("0E1118")}}, 8);
             break;
         }
         case CitizenRole::Student: {
@@ -499,7 +499,7 @@ void carry(MeshBuilder& mb, const Dressed& is, Rng& rng) {
             if (is.real || (!woman && rng.chance(0.12f) && !elder && is.tight)) {
                 const Color cap = extra;
                 hat({crown(0.44f, 1.14f, 1.14f), crown(0.8f, 1.08f, 1.08f), crown(1.08f, 0.7f, 0.72f), crown(1.15f, 0.02f, 0.02f)}, cap);
-                skin(mb, {{hd.at + Vec3{0, hd.h * 0.5f, hd.d * 0.7f}, hd.w * 0.9f, 0.004f, cap}, {hd.at + Vec3{0, hd.h * 0.42f, hd.d * 1.75f}, hd.w * 0.62f, 0.003f, cap}}, 8);
+                skin(mb, {{hd.at + Vec3{0, hd.h * 0.5f, hd.d * 0.7f}, hd.w * 0.9f, 0.004f, cap}, {hd.at + Vec3{0, hd.h * 0.50f, hd.d * 1.55f}, hd.w * 0.62f, 0.003f, cap}}, 8);
             }
             break;
         case CitizenRole::Shopper:
@@ -521,7 +521,7 @@ static void draw(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int 
     const bool old = gAge < 2 && !kit && role < CitizenRole::Soldier; const CitizenRole trade = role;
     if (old && role != CitizenRole::Child) role = role == CitizenRole::Student ? CitizenRole::Child : CitizenRole::Resident;
     const bool young = role == CitizenRole::Child || (role == CitizenRole::Student && rng.chance(0.5f));
-    const Stage stage = look ? look->stage : young ? Stage::Child : role == CitizenRole::Student ? Stage::Teen : role == CitizenRole::Resident && rng.chance(0.14f) ? Stage::Elder : Stage::Adult;
+    const Stage stage = look ? look->stage : young ? Stage::Child : role == CitizenRole::Student ? Stage::Teen : role == CitizenRole::Resident && rng.chance(0.14f) && !(kit && (kit->shorts || kit->hat)) ? Stage::Elder : Stage::Adult;
     const bool child = stage <= Stage::Child, coin = rng.chance(0.5f), woman = look ? look->woman : coin, elder = stage == Stage::Elder, keyed = look && look->keyed;
     const bool uniform = role == CitizenRole::Officer || role == CitizenRole::Firefighter || role == CitizenRole::Medic || role == CitizenRole::Worker || role >= CitizenRole::Soldier;
     float tall = kAdultHeight * (woman ? rng.range(0.915f, 0.97f) : rng.range(0.98f, 1.055f));
@@ -657,7 +657,7 @@ static void draw(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int 
         const bool capped = role == CitizenRole::Officer || role == CitizenRole::Firefighter || role == CitizenRole::Worker || role == CitizenRole::Farmer || role >= CitizenRole::Soldier || (kit && kit->hat) || (pose >= kRide && pose < kSit);
         if (woman) { static const Cut cuts[] = {Cut::Long, Cut::Bob, Cut::Ponytail, Cut::Swept, Cut::Braid, Cut::Long, Cut::Ponytail, Cut::Bob}; w.cut = cuts[(uint32_t(seed) / 97u + (shade == 2 ? 3u : 0u)) % 8u]; if (shade == 2 && face.chance(0.45f)) w.cut = Cut::Afro; if (elder) w.cut = face.chance(0.5f) ? Cut::Bob : Cut::Curls; if (stage == Stage::Toddler) w.cut = Cut::Bob; if (capped) w.cut = face.chance(0.6f) ? Cut::Ponytail : Cut::Bob; }
         else { static const Cut cuts[] = {Cut::Swept, Cut::Crop, Cut::Tousled, Cut::Curls}; w.cut = shade == 2 ? (face.chance(0.6f) ? Cut::Tousled : face.chance(0.5f) ? Cut::Afro : Cut::Bald) : cuts[face.range(0, 4)]; if (!child && face.chance(elder ? 0.35f : 0.10f)) w.cut = Cut::Bald; if (capped && w.cut != Cut::Bald) w.cut = Cut::Tousled; }
-        const bool peaked = !capped && !old && !woman && role == CitizenRole::Resident && !child && !elder && face.chance(0.10f); if (capped || peaked) w.brim = 0.22f; if (detail == 0 && (w.top == Top::Striped || w.top == Top::Blouse || w.top == Top::Jacket)) w.top = Top::LongSleeve;
+        const bool peaked = !capped && !old && !kit && !woman && role == CitizenRole::Resident && !child && !elder && face.chance(0.10f); if (capped || peaked) w.brim = 0.22f; 
 
         Stance st; for (int k = 0; k < 2; ++k) { st.swing[k] = swing[k]; st.knee[k] = knee[k]; st.arm[k] = arm[k]; st.elbow[k] = elbow[k]; st.inward[k] = inward[k]; st.splay[k] = splay[k]; }
         st.gait = strides; for (int k = 0; k < 2; ++k) { st.foot[k] = foot[k]; st.toe[k] = curl[k]; } st.list = list; st.hop = hop;
@@ -671,7 +671,7 @@ static void draw(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int 
             st.stoop -= 0.05f; st.look = 0.16f; st.headTurn = 0.22f;
         } else if (look && look->arms == Arms::Push) for (int k = 0; k < 2; ++k) { const float e = k ? 1.0f : -1.0f; st.reach[k] = {true, {e * 0.080f, kHandle.y / tall + 0.012f, (0.19f + kHandle.z) / tall - 0.035f}, {e * 0.7f, -1.0f, -0.5f}, {-e * 0.15f, -0.25f, 1.0f}, {0.0f, -1.0f, -0.30f}, 1.5f}; }
         mb.pushMatrix(); mb.scale(tall); const Placed at = humans::build(mb, b, w, st, detail, strips);
-        Head hd; hd.at = at.head - Vec3{0, at.headH * (capped || peaked ? 0.13f : 0.0f), 0}; hd.w = at.headW * 1.07f; hd.h = at.headH * 1.03f; hd.d = at.headD * 1.07f; gSpine = {};
+        Head hd; hd.at = at.head - Vec3{0, at.headH * (capped || peaked ? 0.05f : 0.0f), 0}; hd.w = at.headW * 1.07f; hd.h = at.headH * 1.03f; hd.d = at.headD * 1.07f; gSpine = {};
         mb.pushSurface(surfaces::Cloth); carry(mb, {role == CitizenRole::Resident && !peaked ? CitizenRole::Child : role, kit, hd, detail > 1 ? 20 : detail > 0 ? 12 : 7, pose, seed, old, woman, elder, true, true, top, extra, shoe, at.hips, child ? 0.95f : 1.0f}, rng);
         if (role == CitizenRole::Shopper && !old && !kit && st.reach[1].on == false && pose != kPhone && pose < kRide) hang(mb, at.hand[1], 1.0f, shoe, shoe);
         mb.popSurface(); gHand = at.hand[0] * tall;

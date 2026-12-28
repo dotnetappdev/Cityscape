@@ -25,6 +25,7 @@ on your own graphics card.
 | ![A junction in the USA](docs/images/region-usa.jpg)<br>A junction in the USA | ![The same junction in the UK](docs/images/region-uk.jpg)<br>The same junction in the UK |
 | ![Police, ambulance and fire, USA and UK](docs/images/region-vehicles.jpg)<br>Police, ambulance and fire, USA and UK | ![A shop with flats above](docs/images/rooms-shop.jpg)<br>A shop with flats above |
 | ![Nobody looks the same](docs/images/people.jpg)<br>Nobody looks the same | ![Out with the pram](docs/images/pram.jpg)<br>Out with the pram |
+| ![Faces close up](docs/images/people-faces.jpg)<br>Faces close up | |
 | ![A newborn](docs/images/newborn.jpg)<br>A newborn | ![Stopping to talk](docs/images/chat.jpg)<br>Stopping to talk |
 | ![Home from school](docs/images/home-from-school.jpg)<br>Home from school | ![Toddler to grandmother](docs/images/elders.jpg)<br>Toddler to grandmother |
 | ![Uniforms, kits and sport](docs/images/uniforms.jpg)<br>Uniforms, kits and sport | ![Stopping at the market](docs/images/walking.jpg)<br>Stopping at the market |

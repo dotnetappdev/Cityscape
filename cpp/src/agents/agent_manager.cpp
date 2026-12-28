@@ -848,7 +848,7 @@ void AgentManager::drawPerson(int role, int variant, const citizenmesh::Look& lo
     const float far = (at.transformPoint({0.0f, 0.0f, 0.0f}) - viewer_).length();
     if (far > 95.0f || !inView(at.transformPoint({0.0f, 0.15f, 0.0f}), 0.5f)) return;
     // From across the street nobody can tell one haircut from another.
-    const int detail = far < 4.5f * gQuality.reach ? 2 : far < 17.0f * gQuality.reach ? 1 : 0;
+    const int detail = far < 6.0f * gQuality.reach ? 2 : far < 24.0f * gQuality.reach ? 1 : 0;
     appendPainted(person(role, detail ? variant : variant & 3, look, pose, detail), at, dye);
 }
 
@@ -857,7 +857,7 @@ void AgentManager::drawPosed(int role, int variant, const citizenmesh::Look& loo
     if (far > 95.0f || !inView(at.transformPoint({0.0f, 0.15f, 0.0f}), 0.5f)) return;
     int most = 0; for (int k = 1; k < count; ++k) if (poses[k].second > poses[most].second) most = k;
     if (far > 14.0f * gQuality.reach || count == 1) { drawPerson(role, variant, look, dye, poses[most].first, at); return; }
-    const int detail = far < 4.5f * gQuality.reach ? 2 : 1; Mix mix[4]; int n = 0; float all = 0.0f;
+    const int detail = far < 6.0f * gQuality.reach ? 2 : 1; Mix mix[4]; int n = 0; float all = 0.0f;
     for (int k = 0; k < count; ++k) if (poses[k].second > 0.02f) { const Template& t = person(role, variant, look, poses[k].first, detail); mix[n++] = {&t.vertices, &t.indices, poses[k].second}; all += poses[k].second; }
     for (int k = 0; k < n; ++k) mix[k].share /= all;
     stamps_.add(mix, n, at, dye);

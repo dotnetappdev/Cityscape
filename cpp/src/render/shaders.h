@@ -674,7 +674,7 @@ void main() {
             else if (person == 23) worn = wanted * clamp(0.25 + 0.75 * dot(worn, kLum) / max(dot(usual, kLum), 0.01), 0.35, 2.2);
             else worn = wanted * clamp(0.15 + 0.85 * dot(worn, kLum) / max(dot(usual, kLum), 0.01), 0.25, 1.16);
         }
-        if (person == 21) worn = mix(worn, vec3(dot(worn, kLum)) * vec3(1.12, 0.98, 0.90), 0.26) * 0.93;
+        if (person == 21) worn = mix(worn, vec3(dot(worn, kLum)) * vec3(1.12, 0.98, 0.90), 0.26) * 0.93 / (1.0 + 0.55 * dot(worn, kLum));      // the palest skin still has to show its shape
         if (person == 24) worn *= 0.72;
         metalness = 0.0;
         roughness = person == 21 ? 0.52 : person == 22 ? 0.93 : person == 23 ? 0.46 : 0.12;

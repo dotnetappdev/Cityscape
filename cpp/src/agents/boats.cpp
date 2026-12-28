@@ -42,7 +42,7 @@ void house(MeshBuilder& mb, const Vec3& at, const Vec3& size, const Color& wall,
     mb.popSurface();
 }
 void crew(MeshBuilder& mb, const Vec3& at, float turn, int32_t seed, CitizenRole role = CitizenRole::Resident, int pose = citizenmesh::kStand) {
-    mb.pushMatrix(); mb.translate(at); mb.rotateY(turn); citizenmesh::build(mb, role, seed, pose, 0); mb.popMatrix();
+    mb.pushMatrix(); mb.translate(at); mb.rotateY(turn); citizenmesh::build(mb, role, seed, pose, 1); mb.popMatrix();
 }
 } // namespace
 

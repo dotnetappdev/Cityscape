@@ -182,6 +182,12 @@ bool build(const std::string& name, MeshBuilder& mb, float& widthOut, float& dep
         widthOut = 2.3f; depthOut = 1.0f;
         return true;
     }
+    if (name.rfind("detail", 0) == 0) {
+        // The same eight people at one level of detail: detail0, detail1 or detail2.
+        const int d = name.back() - '0'; static const CitizenRole roles[] = {CitizenRole::Resident, CitizenRole::Resident, CitizenRole::Officer, CitizenRole::Worker, CitizenRole::Child, CitizenRole::Shopper, CitizenRole::Resident, CitizenRole::Medic};
+        for (int i = 0; i < 8; ++i) { mb.pushMatrix(); mb.translate({float(i) * 0.105f + 0.08f, roles[i] == CitizenRole::Child ? 0.055f : 0.0f, 0.5f}); mb.rotateY(float(i % 3 - 1) * 20.0f); citizenmesh::build(mb, roles[i], 6000 + i * 97, citizenmesh::kStand, d); mb.popMatrix(); }
+        widthOut = 0.9f; depthOut = 1.0f; return true;
+    }
     if (name == "moving") {
         // Holding a baby from four sides, pushing a pram, then a stride and a run frame by frame.
         for (int i = 0; i < 6; ++i) {

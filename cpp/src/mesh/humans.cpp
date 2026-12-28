@@ -117,6 +117,8 @@ bool load(const std::vector<std::string>& places) {
     for (const char* need : {"hips", "waist", "chest", "neck", "head", "clavicle.L", "arm.L", "forearm.L", "hand.L", "fingers.L", "tips.L", "thumb.L", "thigh.L", "shin.L", "foot.L", "toes.L", "arm.R"}) ok &= g.boneOf.count(need) > 0;
     if (!ok) { g = {}; std::fprintf(stderr, "people: the file of bodies is damaged, so the simple ones will be used\n"); return false; }
     for (uint16_t v : g.bones[size_t(g.boneOf["thigh.L"])].joint) g.hipY += g.base[v].y / float(g.bones[size_t(g.boneOf["thigh.L"])].joint.size());
+    // The coarsest cut in the file tears cloth and faces, so the middle one serves for the distance too.
+    for (Part& p : g.parts) if (!p.lod[1].empty()) p.lod[2] = p.lod[1];
     return gReady = true;
 }
 
@@ -258,7 +260,7 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
     const auto any = [](uint16_t, uint16_t, uint16_t) { return true; }; const auto still = [](uint16_t, Vec3&) {};
     const Part& body = g.parts[0]; const auto seen = [&](const Part& a, uint16_t i) { return !hidden[a.ref[size_t(i) * 3]]; };
     place(body, 21, wear.skinLayer, wear.skin, [&](uint16_t x, uint16_t y, uint16_t z) { return seen(body, x) || seen(body, y) || seen(body, z); }, still);
-    if (detail > 0) {
+    {
         // Eyes: the sheet holds four colours, so shift to the one that is theirs.
         const auto sheet = [&](const Part& a, int cell, int material, uint8_t colour) {
             const size_t from = mb.vertices().size(); place(a, material, a.layer, colour, any, still); std::vector<Vertex>& v = mb.mutableVertices();
@@ -288,7 +290,7 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
         const Part& a = *topP; const bool tucked = wear.top == Top::Shirt || wear.top == Top::Suit || wear.top == Top::Work || wear.top == Top::Jacket; const float ends = reach(a, 1, false), drop = tucked ? 0.0f : std::max(0.0f, ends - (hipRest + (J[chest].y - hipRest) * 0.06f));
         place(a, 22, a.layer, wear.topTint, inSlot(a, 1), [&](uint16_t i, Vec3& v) { const size_t bone = a.bi[size_t(i) * 4]; if (drop > 0.02f && (bone == hips || bone == waist || bone == chest || bone == id("thigh.L") || bone == id("thigh.R"))) { const float k = smoothstepf(ends + 2.6f * f.broad, ends, v.y); v.y -= drop * k; v.x *= 1.0f + 0.05f * k; const float cz = J[waist].z; v.z = cz + (v.z - cz) * (1.0f + 0.05f * k); } });
     }
-    if (topP && detail > 0 && !bands.empty()) {
+    if (topP && !bands.empty()) {
         // Strips that lie on the cloth: the same surface, cut between two heights.
         const Part& a = *topP; const std::vector<uint16_t>& tri = a.lod[2 - std::clamp(detail, 0, 2)];
         for (const Band& band : bands) {
@@ -317,10 +319,13 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
       for (size_t i = 0; i < size_t(body.n); ++i) if (body.bi[i * 4] == hb && body.bq[i * 4] > 200) { const Vec3& v = f.p[body.ref[i * 3]]; lo = std::min(lo, v.y); hi = std::max(hi, v.y); }
       for (size_t i = 0; i < size_t(body.n); ++i) if (body.bi[i * 4] == hb && body.bq[i * 4] > 200) { const Vec3& v = f.p[body.ref[i * 3]]; const float y = (v.y - lo) / (hi - lo); if (y > 0.66f && y < 0.80f) { w = std::max(w, std::fabs(v.x)); zf = std::max(zf, v.z); zb = std::min(zb, v.z); } }
       const Vec3 mid{0, (lo + hi) * 0.5f, (zf + zb) * 0.5f}; out.head = (P[head] + R[head] * (mid - J[head])) * unit; out.headW = w * unit * 1.02f; out.headH = (hi - lo) * 0.5f * unit; out.headD = (zf - zb) * 0.5f * unit * 1.02f;
+      float eyeY = 0; { const Part& e = *part("Low-Poly"); for (size_t i = 0; i < size_t(e.n); ++i) eyeY += f.p[e.ref[i * 3]].y / float(e.n); }
       static const char* cuts[] = {"", "afro01", "bob01", "bob02", "Braid01", "long01", "ponytail01", "short01", "short02", "short03", "short04"};
       if (wear.cut != Cut::Bald) if (const Part* h = part(cuts[int(wear.cut)])) { const float brim = mid.y + wear.brim * (hi - lo) * 0.5f; place(*h, 23, h->layer, wear.hair, [&](uint16_t x, uint16_t y, uint16_t z) { if (std::max({rest[x].y, rest[y].y, rest[z].y}) >= brim) return false;
           // Nothing hangs in front of the eyes.
-          const Vec3 c = (rest[x] + rest[y] + rest[z]) / 3.0f; return !(c.z > mid.z + (zf - zb) * 0.24f && c.y < mid.y + (hi - lo) * 0.13f && std::fabs(c.x) < w * 0.66f); }, still); } }
+          const Vec3 c = (rest[x] + rest[y] + rest[z]) / 3.0f; return !(c.z > mid.z + (zf - zb) * 0.24f && c.y < mid.y + (hi - lo) * 0.13f && std::fabs(c.x) < w * 0.66f); }, [&](uint16_t, Vec3& v) {
+          // A fringe is cut off above the eyebrows.
+          const float line = eyeY + (hi - lo) * 0.155f, k = smoothstepf(mid.z + (zf - zb) * 0.08f, mid.z + (zf - zb) * 0.30f, v.z) * (1.0f - smoothstepf(w * 0.62f, w * 0.92f, std::fabs(v.x))); if (v.y < line) v.y = lerpf(v.y, line - (line - v.y) * 0.12f, k); }); } }
     for (int s = 0; s < 2; ++s) out.hand[s] = P[id((std::string("hand") + sideOf[s]).c_str())] * unit;
     out.ok = true; return out;
 }

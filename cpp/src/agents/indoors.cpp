@@ -348,7 +348,7 @@ void Indoors::update(const Player::Controls& c, Life& me, float dt) {
 
 int Indoors::body(const Someone& s, int pose) {
     const uint64_t key = uint64_t(s.seed) << 16 ^ uint64_t(pose) << 1; if (const auto it = bodies_.find(key); it != bodies_.end()) return it->second;
-    return bodies_[key] = batch_.add([&](MeshBuilder& mb) { citizenmesh::Kit coat; coat.top = palette::hex("F1F3F4"); coat.legs = palette::hex("2A3442"); citizenmesh::build(mb, s.role, int32_t(s.seed & 0x7FFFFFFF), pose, 1, s.coat ? &coat : nullptr, &s.look); });
+    return bodies_[key] = batch_.add([&](MeshBuilder& mb) { citizenmesh::Kit coat; coat.top = palette::hex("F1F3F4"); coat.legs = palette::hex("2A3442"); citizenmesh::build(mb, s.role, int32_t(s.seed & 0x7FFFFFFF), pose, 2, s.coat ? &coat : nullptr, &s.look); });
 }
 int Indoors::mine(const Life& me, int pose) {
     const uint64_t key = uint64_t(me.seed) << 16 ^ uint64_t(pose) << 1 ^ uint64_t(me.outfit) << 10 ^ 1u; if (const auto it = bodies_.find(key); it != bodies_.end()) return it->second;
