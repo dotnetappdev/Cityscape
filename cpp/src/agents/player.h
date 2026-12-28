@@ -27,7 +27,7 @@ public:
     enum class Mode : uint8_t { Off = 0, Walk, Drive, Fly, Inside, Shift, Sport, Watch };
     enum class Craft : uint8_t { Car = 0, Helicopter, Light, Airliner, Jet };
     enum class Game : uint8_t { Penalties = 0, IceShots, Hoops, FieldGoals, Batting, Golf, Rally, Count };
-    enum class Cue : uint8_t { None = 0, Step, Kick, Goal, Miss, Crash, Splash, Cash, Horn, Door, Whistle };
+    enum class Cue : uint8_t { None = 0, Step, Kick, Goal, Miss, Crash, Splash, Cash, Horn, Door, Whistle, Bell };
 
     struct Controls {
         float ahead = 0, side = 0;           // -1 to 1

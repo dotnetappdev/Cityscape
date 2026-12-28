@@ -18,7 +18,7 @@ namespace cityscape {
 
 class Indoors {
 public:
-    enum class Kind : uint8_t { Grocer = 0, Clothes, Books, Cafe, Hospital, Home, Flats, Office, Count };
+    enum class Kind : uint8_t { Grocer = 0, Clothes, Books, Cafe, Hospital, School, Home, Flats, Office, Count };
     static constexpr int kShops = 4;
     enum class Exit : uint8_t { None = 0, Door, Work, Ambulance, Helicopter };
 
@@ -67,7 +67,7 @@ private:
     struct Someone {
         uint32_t seed = 1; CitizenRole role = CitizenRole::Resident; citizenmesh::Look look; std::string name, thought;
         Vec3 at{}; float face = 0, stride = 0, pace = 0; Doing doing = Doing::Browse; float left = 0; int spot = -1, seat = -1, visits = 0, pose = 0, place = -1, said = 0;
-        Vec3 to{}, aim{}; std::vector<uint16_t> far; float stuck = 0, idle = 0; bool bag = false, coat = false; int ticket = 0, age = 30, storey = 0;
+        Vec3 to{}, aim{}; std::vector<uint16_t> far; float stuck = 0, idle = 0; bool bag = false, coat = false; int ticket = 0, age = 30, storey = 0, desk = -1; bool uniform = false;
     };
 
     void  lay(uint32_t seed, bool large);
@@ -85,12 +85,21 @@ private:
     std::string standing(const Life& me) const;
     // Homes, flats and offices: more than one storey, and things to do in them.
     enum What { Leave = 1, Toilet, Basin, Shower, BedDo, Wardrobe, Telly, Fridge, Cooker, Phone, Lift, StairsUp, StairsDown, FlatDoor, Reception, Desk, Coffee, Claim,
-                Wee, Poo, Hands, Teeth, Shave, Night, Nap, Cuddle, Wear0, Wear1, Wear2, Wear3, Wear4, Wear5, Football, News, Film, Cartoon, Play, Off, Cook, Snack, Ask0, Ask1, Ask2, Chat, Flirt, Hug, Kiss, Dance, Together, Bye, Work_, Car_, Heli_, Class_, Go0 = 200 };
+                Wee, Poo, Hands, Teeth, Shave, Night, Nap, Cuddle, Wear0, Wear1, Wear2, Wear3, Wear4, Wear5, Football, News, Film, Cartoon, Play, Off, Cook, Snack, Ask0, Ask1, Ask2, Chat, Flirt, Hug, Kiss, Dance, Together, Bye, Work_, Car_, Heli_, Class_, Enrol = 90, Lunch, Dinner, More, Answer0 = 100, Go0 = 200 };
     struct Thing { Vec3 at; int what; float reach; Vec3 stand; float face; int storey; };
     struct Storey { std::vector<Block> blocks; std::vector<uint8_t> open; };
     void  house(uint32_t seed);
     void  layFlat(bool from);                                // your own flat, from the landing
     void  layStorey(int n);                                  // a storey of flats or offices
+    // The school: a timetable with a bell, and a lesson that can be joined.
+    void  classrooms(uint32_t seed, bool high);
+    void  enrol(const AgentManager& agents, bool high, bool evening);
+    void  bell(float dt);
+    void  attend(Someone& s, float dt);
+    void  lesson(Life& me, float dt);
+    void  answer(int which, Life& me);
+    void  drawBoard();
+    int   answerOf(int question) const;
     void  arrive(const BuildingInstance& b, const Life& me, const AgentManager& agents, float hour, bool wet);
     void  dwell(const Player::Controls& c, Life& me, float dt);
     void  act(int what, Life& me);
@@ -126,9 +135,10 @@ private:
     int floor_ = 0, floors_ = 1, beginFloor_ = 0, begun_ = 0, channel_ = 0, friend_ = -1, coming_ = -1; bool flat_ = false, slept_ = false, own_ = false, evening_ = false; uint32_t seed_ = 1; const BuildingDef* def_ = nullptr;
     std::vector<Thing> things_; Storey storey_[2]; Mesh upper_; std::vector<std::pair<std::string, int>> ask_; std::string asking_;
     Vec3 telly_{}; float tellyFace_ = 0, begunFor_ = 0, streetDrop_ = 0, black_ = 0, comesIn_ = 0, chatty_ = 0; Vec3 actAt_{}, actBack_{}; float actFace_ = 0; int actPose_ = 0, sofa_ = -1; std::vector<Vec3> beds_; Vec3 curtain_{}; Color cover_;
-    float liftOpen_ = 1, liftFor_ = -1, liftWhole_ = 1; float startZ_ = 1.0f; int liftTo_ = 0; bool liftHalf_ = false; int homeFlat_ = -1;
+    float liftOpen_ = 1, liftFor_ = -1, liftWhole_ = 1; float startZ_ = 1.0f; int liftTo_ = 0, liftPage_ = 0; bool liftHalf_ = false; int homeFlat_ = -1;
     struct { bool on = false; float ballX = 0, ballY = 0.2f, vx = 0.5f, vy = 0.7f, bat = 0; int score = 0, lives = 3, level = 1; std::array<uint8_t, 40> brick{}; } game_;
     std::vector<Someone> friends_;
+    int desks_ = 0, asked_ = -1, right_ = 0, step_ = 0, first__ = 0; bool class_ = true, joined_ = false, high_ = false, taught_ = false; float period_ = 60, wait_ = 0; Vec3 hatch_{}, cook_{}, board_{}; std::vector<Spot> teach_;
     Mesh room_, ceiling_, street_; ActorBatch batch_, traffic_; std::vector<int> cars_; std::unordered_map<uint64_t, int> bodies_;
     std::vector<Player::Cue> cues_; Player::View view_; Rng rng_{7};
 };

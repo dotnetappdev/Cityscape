@@ -3,6 +3,7 @@
 // a game to play on it, and somebody to ask round.
 #include "agents/furniture.h"
 #include "agents/indoors.h"
+#include "world/region.h"
 
 #include <algorithm>
 #include <cmath>
@@ -42,6 +43,7 @@ Indoors::Kind Indoors::insideOf(const BuildingDef& d) {
     if (d.archetype == A::Cottage || d.archetype == A::House || d.archetype == A::Townhouse) return d.residents > 0 && d.id.rfind("grow_res", 0) == 0 ? Kind::Home : Kind::Count;
     if (d.archetype == A::ApartmentBlock || (d.archetype == A::Tower && d.residents > 0)) return Kind::Flats;
     if (d.archetype == A::OfficeBlock || (d.archetype == A::Tower && d.jobs > 0) || d.archetype == A::CivicHall || d.archetype == A::PoliceStation || d.archetype == A::FireStation) return d.jobs > 0 && d.id != "space_centre" && d.id != "army_base" && d.id != "air_base" && d.id != "naval_yard" ? Kind::Office : Kind::Count;
+    if (d.archetype == A::SchoolBlock) return Kind::School;
     return Kind::Count;
 }
 
@@ -155,12 +157,16 @@ void Indoors::act(int what, Life& me) {
         case Together: if (f) { me.together = 1; me.partner = f->seed; say(name + ": \"Yes! I'll get my things.\" You live together now.", 7); cues_.push_back(Player::Cue::Goal); } break;
         case Bye: if (f) { say(name + ": \"I had a lovely time. Bye!\"", 4); f->doing = Doing::Leave; if (f->seat >= 0) { seats_[size_t(f->seat)].who = -1; f->at = seats_[size_t(f->seat)].step; f->seat = -1; } if (floor_ == 0) send(*f, flat_ ? Vec3{doorX_, 0, D_ - 0.45f} : Vec3{doorX_, 0, 0.45f}); } break;
         case Claim: me.home = building_; me.flat = kind_ == Kind::Flats ? homeFlat_ : 0; own_ = true; say("This is your home now.", 5); cues_.push_back(Player::Cue::Goal); break;
-        case Reception: { std::vector<std::pair<std::string, int>> v{{"Work a shift here", Work_}}; const bool police = def_->archetype == BuildingArchetype::PoliceStation, fire = def_->archetype == BuildingArchetype::FireStation; if (police) v.push_back({"Take out a police car", Car_}); if (fire) v.push_back({"Take out a fire engine", Car_}); if (def_->id == "police_station") v.push_back({"Take the helicopter", Heli_}); if (def_->id == "university" && me.skill < 5) v.push_back({"Take a class   " + cash(20 + me.skill * 15), Class_}); v.push_back({"Nothing, thank you", 0}); choose((people_.empty() ? std::string("Reception") : people_[0].name) + ": \"Hello, how can I help?\"", v); break; }
+        case Reception: { std::vector<std::pair<std::string, int>> v{{kind_ == Kind::School ? "Teach a shift here" : "Work a shift here", Work_}}; if (kind_ == Kind::School) { if (!joined_) v.insert(v.begin(), {std::string("Join a class") + (region::uk() ? ", free" : "   " + cash(20 + me.skill * 15)), Enrol}); v.push_back({"Just looking round, thank you", 0}); choose(people_[0].name + ": \"Good " + (hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening") + ". What can I do for you?\"", v); break; } const bool police = def_->archetype == BuildingArchetype::PoliceStation, fire = def_->archetype == BuildingArchetype::FireStation; if (police) v.push_back({"Take out a police car", Car_}); if (fire) v.push_back({"Take out a fire engine", Car_}); if (def_->id == "police_station") v.push_back({"Take the helicopter", Heli_}); if (def_->id == "university" && me.skill < 5) v.push_back({"Take a class   " + cash(20 + me.skill * 15), Class_}); v.push_back({"Nothing, thank you", 0}); choose((people_.empty() ? std::string("Reception") : people_[0].name) + ": \"Hello, how can I help?\"", v); break; }
         case Work_: exit_ = Exit::Work; break; case Car_: exit_ = Exit::Ambulance; break; case Heli_: exit_ = Exit::Helicopter; break;
         case Class_: if (me.cash < 20 + me.skill * 15) say("You can't afford that yet. A shift at work would help."); else { me.cash -= 20 + me.skill * 15; ++me.skill; black_ = 1; say("Class passed. You will earn more from now on.", 5); } break;
         case Coffee: me.energy = std::min(100.0f, me.energy + 12); cues_.push_back(Player::Cue::Kick); say("Hot, strong and free."); break;
         case StairsUp: case StairsDown: fade_ = 0.8f; layStorey(floor_ + (what == StairsUp ? 1 : -1)); at_ = {-2.6f, 0, 10.9f}; yaw_ = face_ = 180; cues_.push_back(Player::Cue::Door); break;
-        case Lift: { std::vector<std::pair<std::string, int>> v; std::vector<int> to{0}; const int mineAt = own_ ? me.flat / 10 : 0; if (floors_ <= 8) for (int i = 1; i < floors_; ++i) to.push_back(i); else { for (int i = 1; i < 7; ++i) to.push_back(1 + (floors_ - 2) * (i - 1) / 5); if (mineAt) to[size_t(1 + (mineAt * 5) / floors_)] = mineAt; std::sort(to.begin(), to.end()); to.erase(std::unique(to.begin(), to.end()), to.end()); } for (int i : to) if (i != floor_) v.push_back({i ? "Floor " + std::to_string(i) + (mineAt == i ? ", home" : "") : "Ground floor", Go0 + i}); choose("Which floor?", v); break; }
+        case Lift: liftPage_ = 0; [[fallthrough]];
+        case More: { std::vector<std::pair<std::string, int>> v; const int mineAt = own_ && kind_ == Kind::Flats ? me.flat / 10 : 0, per = floors_ <= 8 ? 8 : 6, pages = (floors_ + per - 1) / per; if (what == More) liftPage_ = (liftPage_ + 1) % pages; const auto name_ = [&](int i) { return i ? "Floor " + std::to_string(i) + (mineAt == i ? ", home" : "") : std::string("Ground floor"); }; if (mineAt && mineAt != floor_ && mineAt / per != liftPage_) v.push_back({name_(mineAt), Go0 + mineAt}); for (int i = liftPage_ * per; i < std::min(floors_, (liftPage_ + 1) * per); ++i) if (i != floor_) v.push_back({name_(i), Go0 + i}); if (pages > 1) v.push_back({"More floors", More}); choose("Which floor?", v); break; }
+        case Enrol: { const int fee = region::uk() ? 0 : 20 + me.skill * 15; if (fee > me.cash) { say("You need " + cash(fee) + " for that."); break; } me.cash -= fee; if (fee) cues_.push_back(Player::Cue::Cash); joined_ = true; if (class_) period_ = std::max(period_, 70.0f); else period_ = std::min(period_, 6.0f); say("\"You're in. The classroom is through there, on the left. Take any empty desk.\"", 8); break; }
+        case Dinner: if (me.cash < 4) { say("You haven't enough money."); break; } me.cash -= 4; me.energy = std::min(100.0f, me.energy + 45); me.fun = std::min(100.0f, me.fun + 4); cues_.push_back(Player::Cue::Cash); say("Pie, peas and sponge pudding. Take a seat anywhere.", 5); break;
+        case Answer0: case Answer0 + 1: case Answer0 + 2: case Answer0 + 3: answer(what - Answer0, me); break;
         default: if (what >= Go0) { liftTo_ = what - Go0; liftWhole_ = std::min(7.0f, 2.6f + 0.55f * float(std::abs(liftTo_ - floor_))); liftFor_ = liftWhole_; liftHalf_ = false; } break;
     }
 }
@@ -199,6 +205,7 @@ void Indoors::tellyGame(const Player::Controls& c, Life& me, float dt) {
 
 void Indoors::placeThings() {
     const auto at = [](const Vec3& p, float yaw) { return Mat4::translation(p * M) * Mat4::rotationY(yaw * kDeg2Rad); }; const auto scaled = [](auto&& f) { return [f](MeshBuilder& mb) { mb.scale(M); f(mb); }; };
+    if (kind_ == Kind::School) { drawBoard(); return; }
     if (kind_ == Kind::Home || flat_) {
         if (channel_) { const int f = channel_ == 5 ? 0 : int(clock_ * (channel_ == 2 ? 4.0f : 7.0f)) % kFrames, ch = channel_; const Mat4 t = at(telly_, tellyFace_); batch_.place(thing(uint64_t(1000 + ch * 16 + f), scaled([ch, f](MeshBuilder& mb) { screen(mb, ch, f); })), t);
             if (game_.on) { static const char* row[] = {"E2483A", "F09A2E", "F2D544", "4CB85C"}; for (int i = 0; i < 40; ++i) if (game_.brick[size_t(i)]) { const int r = i / 10; batch_.place(thing(uint64_t(1200 + r), scaled([r](MeshBuilder& mb) { mb.addBox({0, 0, 0.010f}, {0.112f, 0.042f, 0.004f}, lit(row[r])); })), t * Mat4::translation(Vec3{-0.54f + 0.12f * float(i % 10), 0.27f - 0.05f * float(r), 0} * M)); }
