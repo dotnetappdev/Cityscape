@@ -1,3 +1,4 @@
+#include "world/region.h"
 #include "agents/player.h"
 
 #include "mesh/aircraft_mesh.h"
@@ -260,7 +261,7 @@ void Player::drive(World w, VehicleKind kind, int variant) {
     // Not at a dead end, though: point it the way out.
     const auto clear = [&](float y) { int n = 0; for (int i = 1; i <= 3; ++i) { const Vec3 p = best + facing(y) * float(i); if (!w.roads.hasRoad({int(std::floor(p.x)), int(std::floor(p.z))})) break; ++n; } return n; };
     if (clear(yaw) < 2 && clear(yaw + 180) > clear(yaw)) yaw += 180;
-    ride_ = {}; ride_.kind = kind; ride_.variant = variant; ride_.yaw = heading_ = yaw; ride_.at = best + rightOf(facing(yaw)) * 0.17f; ride_.at.y = w.roads.surfaceYAt(best.x, best.z); at_ = ride_.at; mode_ = Mode::Drive; pitch_ = -8;
+    ride_ = {}; ride_.kind = kind; ride_.variant = variant; ride_.yaw = heading_ = yaw; ride_.at = best + rightOf(facing(yaw)) * (0.17f * region::side()); ride_.at.y = w.roads.surfaceYAt(best.x, best.z); at_ = ride_.at; mode_ = Mode::Drive; pitch_ = -8;
     cues_.push_back(Cue::Door); say("W and S to drive, A and D to steer, E to get out.", 5);
 }
 
@@ -299,10 +300,10 @@ void Player::motor(World& w, const Controls& c, float dt) {
     at_ = r.at; rev_ = 0.25f + 0.75f * std::fabs(r.speed) / 4.1f;
     // The camera swings in behind once you stop looking about.
     heading_ -= c.turn; pitch_ = clampf(pitch_ + c.look, -40, 20); if (sinceTurn_ > 0.8f) { heading_ += wrap(r.yaw - heading_) * std::min(1.0f, dt * 3.2f); pitch_ = glide(pitch_, -9, 2, dt); }
-    view_.vehicle = true; view_.speed = std::fabs(r.speed) * 14.0f; view_.prompt = std::fabs(r.speed) < 0.6f && !(call_ && r.siren) ? "E  get out" : "";
+    view_.vehicle = true; view_.speed = std::fabs(r.speed) * 8.7f; view_.prompt = std::fabs(r.speed) < 0.6f && !(call_ && r.siren) ? "E  get out" : "";
     if (service != Trouble::Count) { view_.hint = std::string(r.siren ? "Q siren off" : "Q siren") + "   Space brake and horn   V view   E get out"; if (view_.prompt.empty() == false && !r.siren) view_.prompt = "Q  siren     E  get out"; }
     if (c.jump) cues_.push_back(Cue::Horn);
-    if (c.use && std::fabs(r.speed) < 0.9f) { r.speed = 0; for (float e : {-1.0f, 1.0f}) { const Vec3 out = r.at + rightOf(f) * (0.17f * e); if (!blocked(w, out, r.at.y, 0.04f) || e > 0) { at_ = out; break; } } at_.y = ground(w, at_, r.at.y + 0.05f); parked_.push_back(r); if (parked_.size() > 8) parked_.erase(parked_.begin()); mode_ = Mode::Walk; face_ = heading_; vy_ = 0; standing_ = true; cues_.push_back(Cue::Door); }
+    if (c.use && std::fabs(r.speed) < 0.9f) { r.speed = 0; for (float e : {-1.0f, 1.0f}) { const Vec3 out = r.at + rightOf(f) * (0.17f * e * region::side()); if (!blocked(w, out, r.at.y, 0.04f) || e > 0) { at_ = out; break; } } at_.y = ground(w, at_, r.at.y + 0.05f); parked_.push_back(r); if (parked_.size() > 8) parked_.erase(parked_.begin()); mode_ = Mode::Walk; face_ = heading_; vy_ = 0; standing_ = true; cues_.push_back(Cue::Door); }
 }
 
 // --- in the air ---------------------------------------------------------------
@@ -323,7 +324,7 @@ bool Player::fly(World w, Craft craft) {
         // Towards lower ground, for a clear way out.
         const auto rise = [&](const Vec3& from, const Vec3& to) { const Vec3 dir = (to - from).normalised(); float most = -9; for (float s = 1; s < 16; s += 1) { const Vec3 p = to + dir * s; const BuildingInstance* o = w.buildings.at({int(std::floor(p.x)), int(std::floor(p.z))}); most = std::max(most, (o && o->def && o != strip ? buildingmesh::estimateHeight(*o->def) + (o->def->id == "space_centre" ? 6.0f : 0.0f) : 0.0f) + w.grid.sampleHeight(clampf(p.x, 0, float(w.grid.width()) - 1), clampf(p.z, 0, float(w.grid.depth()) - 1)) - from.y - s * 0.12f); } return most; };
         const bool swap = rise(b, a) < rise(a, b); const Vec3 from = swap ? b : a, to = swap ? a : b; ride_.home = strip->id; ride_.at = from; ride_.yaw = std::atan2(to.x - from.x, to.z - from.z) * kRad2Deg;
-        say(std::string("W opens the throttle. Pull up with Space or the mouse at ") + std::to_string(int(kLift[int(craft)] * 45)) + " km/h. A and D to turn.", 8);
+        say(std::string("W opens the throttle. Pull up with Space or the mouse at ") + std::to_string(int(kLift[int(craft)] * 28)) + " mph. A and D to turn.", 8);
     }
     heading_ = ride_.yaw; pitch_ = -8; at_ = ride_.at; mode_ = Mode::Fly; cues_.push_back(Cue::Door); return true;
 }
@@ -377,7 +378,7 @@ void Player::pilot(World& w, const Controls& c, float dt) {
     if (out > 18) { const float home = std::atan2(float(w.grid.width()) * 0.5f - r.at.x, float(w.grid.depth()) * 0.5f - r.at.z) * kRad2Deg; r.yaw += wrap(home - r.yaw) * std::min(1.0f, dt * 0.9f); view_.goal = "Turning back towards the city"; }
     at_ = r.at; heading_ += wrap(r.yaw - heading_) * std::min(1.0f, dt * (r.craft == Craft::Jet ? 5.0f : 3.5f)); pitch_ = glide(pitch_, heli ? -14.0f : r.pitch * 0.75f - 7.0f, 3, dt);
     if (crash) { bursts_.push_back({r.at, 0}); cues_.push_back(sea ? Cue::Splash : Cue::Crash); if (!sea) cues_.push_back(Cue::Miss); wakeInHospital(w, sea ? "You came down in the water." : "You crashed."); return; }
-    view_.vehicle = view_.flying = true; view_.speed = std::fabs(r.speed) * 45; view_.height = std::max(0.0f, r.at.y - floor) * 16; view_.throttle = r.throttle;
+    view_.vehicle = view_.flying = true; view_.speed = std::fabs(r.speed) * 28; view_.height = std::max(0.0f, r.at.y - floor) * 16; view_.throttle = r.throttle;
     const bool still = !r.airborne && r.speed < 0.7f; view_.prompt = still ? "E  climb out" : "";
     if (c.use && still) { r.speed = 0; r.throttle = 0; at_ = r.at + rightOf(facing(r.yaw)) * (r.craft == Craft::Airliner ? 0.7f : 0.45f); at_.y = ground(w, at_, r.at.y + 0.1f); parked_.push_back(r); mode_ = Mode::Walk; face_ = heading_; vy_ = 0; standing_ = true; cues_.push_back(Cue::Door); }
 }

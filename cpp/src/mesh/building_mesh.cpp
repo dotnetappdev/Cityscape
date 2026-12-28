@@ -1548,14 +1548,26 @@ void tall(MeshBuilder& mb, const Vec3& foot, const BuildingDef& def, int32_t see
 
 namespace { void draw(MeshBuilder& mb, const BuildingDef& def, int32_t seed, const Vec3& foot); }
 
+// What is behind the windows: 1 desks, 2 a living room, 3 shelves, 0 leave the glass plain.
+static int roomsIn(const BuildingDef& d) {
+    using A = BuildingArchetype;
+    switch (d.archetype) {
+        case A::Cottage: case A::House: case A::Townhouse: case A::ApartmentBlock: case A::Farmhouse: return 2;
+        case A::Shop: case A::BigBox: case A::Market: return 3;
+        case A::Tower: return d.residents > 0 && d.jobs < d.residents ? 2 : 1;
+        case A::OfficeBlock: case A::CivicHall: case A::SchoolBlock: case A::Hospital: case A::PoliceStation: case A::Terminal: case A::Factory: return 1;
+        default: return 0;
+    }
+}
+
 void build(MeshBuilder& mb, const BuildingDef& def, int32_t seed) {
     const float k = standing(def), was = scale::gPlot; scale::gPlot = k;
     // Footprint in world units, inset slightly so neighbouring buildings
     // never touch.
     const Vec3 foot{(float(def.sizeX) - 0.14f) / k, 0.0f, (float(def.sizeZ) - 0.14f) / k};
-    mb.pushMatrix(); mb.scale(k);
+    mb.pushMatrix(); mb.scale(k); mb.setRooms(roomsIn(def));
     const int floors = storeys(def); if (floors != def.floors) { BuildingDef taller = def; taller.floors = floors; draw(mb, taller, seed, foot); } else draw(mb, def, seed, foot);
-    mb.popMatrix(); scale::gPlot = was;
+    mb.setRooms(0); mb.popMatrix(); scale::gPlot = was;
 }
 
 namespace {

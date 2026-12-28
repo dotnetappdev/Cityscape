@@ -47,6 +47,7 @@ struct Budget {
 
 struct CityState {
     std::string name = "New Haven";
+    uint8_t region = 0;                 // which country it is in: region::Place
 
     // ---- time ----
     // The simulation's unit of time, which every "per day" rate below is

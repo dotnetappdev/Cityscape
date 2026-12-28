@@ -169,7 +169,8 @@ private:
     // Which quarters of a shoulder are carriageway, and whether a point on it is pavement.
     bool  paved(Coord c, int sx, int sz) const;
     void  buildWide(const WorldGrid& grid, Coord c, RoadClass rc, uint8_t mask, float wear);
-    void  addCrossing(const Vec3& centre, const Vec3& out, float from, float reach);
+    void  addCrossing(const Vec3& centre, const Vec3& out, float from, float reach, bool lights);
+    void  addBeacon(const Vec3& at);
     void  rebuildChunk(const WorldGrid& grid, int index);
     void  buildTile(const WorldGrid& grid, Coord c, RoadClass rc, uint8_t mask, float wear);
     void  buildMarkings(Coord c, RoadClass rc, uint8_t mask, const Vec3& centre, float width);

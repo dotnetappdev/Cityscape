@@ -53,7 +53,7 @@ public:
         bool  target = false; float bearing = 0, far = 0;
         float fade = 0;
         // Other worlds have their own gauges.
-        bool  bars = false; std::string barName[2], unit = "km/h", hint; float bar[2] = {1, 1};
+        bool  bars = false; std::string barName[2], unit = "mph", hint; float bar[2] = {1, 1};
     };
 
     bool on() const { return mode_ != Mode::Off; }

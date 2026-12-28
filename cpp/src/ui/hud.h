@@ -31,6 +31,7 @@ struct UiSettings {
     int  graphics       = -1;       // -1 whatever suits the card, or 0 low to 3 ultra
     int  sharpness      = 100;      // size the picture is drawn at, 75 to 200 percent
     std::string card;               // the graphics card asked for, by the system's name for it
+    int  region         = 0;        // where new cities are: 0 the USA, 1 the UK
     int  background     = 1;        // when you are doing something else: 0 pause, 1 carry on, 2 let the years go by
     bool load(const std::string& path);
     bool save(const std::string& path) const;

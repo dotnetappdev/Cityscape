@@ -77,8 +77,11 @@ void deck(MeshBuilder& mb, const Outline& o, float y, float unit, const Look& k,
     mb.pushSurface(surfaces::Metal); mb.addGroundedBox({m.x, y, m.z}, {r * 0.8f, unit * 0.62f, r * 0.55f}, palette::hex("9EA4A8")); for (int i = 0; i < 4; ++i) { const float a = 0.7f + float(i) * 1.57f; mb.addGroundedBox({m.x + std::cos(a) * r * 0.62f, y, m.z + std::sin(a) * r * 0.62f}, {r * 0.2f, unit * 0.3f, r * 0.2f}, palette::hex("B8BDBF")); mb.addCylinder({m.x + std::cos(a) * r * 0.62f, y + unit * 0.3f, m.z + std::sin(a) * r * 0.62f}, r * 0.07f, r * 0.07f, unit * 0.06f, 9, palette::hex("4A4E52"), true); } mb.popSurface();
 }
 void needle(MeshBuilder& mb, const Vec3& at, float h, float r, const Color& c, bool lamp = true) { mb.pushSurface(surfaces::Metal); mb.addCylinder(at, r, r * 0.55f, h * 0.55f, 9, c, false); mb.addCylinder(at + Vec3{0, h * 0.55f, 0}, r * 0.45f, r * 0.1f, h * 0.45f, 7, c, true); mb.popSurface(); if (lamp) mb.addFacetedSphere(at + Vec3{0, h, 0}, Vec3{r * 0.55f}, 5, 7, palette::hex("FF4B3A").withAlpha(0.0f)); }
-void bush(MeshBuilder& mb, const Vec3& at, float r, Rng& rng) { const Color greens[] = {palette::hex("4E7D3A"), palette::hex("5F8F42"), palette::hex("6F9A4B"), palette::hex("3F6E3C")}; mb.pushSurface(surfaces::Foliage); nature::foliage(mb, at, {r, r * 0.8f, r}, palette::jitter(greens[rng.range(0, 4)], rng, 0.04f), rng, 7, false, 0.9f); mb.popSurface(); }
-void sapling(MeshBuilder& mb, const Vec3& at, float h, Rng& rng) { mb.addCylinder(at, h * 0.035f, h * 0.025f, h * 0.55f, 6, palette::hex("6E5B45"), false); bush(mb, at + Vec3{0, h * 0.72f, 0}, h * 0.30f, rng); }
+void bush(MeshBuilder& mb, const Vec3& at, float r, Rng& rng) { const Color greens[] = {palette::hex("4E7D3A"), palette::hex("5F8F42"), palette::hex("6F9A4B"), palette::hex("3F6E3C")}; mb.pushSurface(surfaces::Foliage); nature::foliage(mb, at, {r, r * 0.8f, r}, palette::jitter(greens[rng.range(0, 4)], rng, 0.04f), rng, 12, false, 0.62f); mb.popSurface(); }
+void sapling(MeshBuilder& mb, const Vec3& at, float h, Rng& rng) {
+    // On the pavement people walk past them, so those are proper trees.
+    if (at.y < 0.6f) { mb.pushMatrix(); mb.translate(at); mb.scale(h / 0.86f); nature::buildStreetTree(mb, rng.range(1, 1 << 20), false, {}); mb.popMatrix(); return; }
+    mb.addCylinder(at, h * 0.035f, h * 0.025f, h * 0.55f, 6, palette::hex("6E5B45"), false); bush(mb, at + Vec3{0, h * 0.72f, 0}, h * 0.30f, rng); }
 
 using Shape = std::function<Outline(float)>;            // 0 at the pavement, 1 at the top
 struct Tower { float y = 0, h = 0; int floors = 1; bool stepped = false; float slab = 0; float ledge = 0; Lid lid; };

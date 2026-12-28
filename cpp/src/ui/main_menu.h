@@ -22,7 +22,7 @@ namespace cityscape {
 class MainMenu {
 public:
     enum class Screen { Title, NewCity, Load, Settings };
-    enum class Action { None, NewCity, LoadCity, Demo, Back, Quit, SettingsChanged };
+    enum class Action { None, NewCity, LoadCity, Demo, Back, Quit, SettingsChanged, RegionChanged };
 
     // `inGame` when a city is waiting behind the menu to go back to.
     void open(Screen screen, bool inGame);
@@ -33,6 +33,9 @@ public:
     const std::string& cityName() const { return name_; }
     int64_t startingFunds() const;
     int startingAge() const { return age_; }
+    // Which country: for a new city, and for the one that is open.
+    int  region() const { return region_; }
+    void setRegion(int r) { region_ = r; }
     const std::string& savePath() const { return chosen_; }
     void fail(const std::string& message) { message_ = message; }
     // Shown while a map is being built or a file read.
@@ -56,7 +59,7 @@ private:
 
     std::string name_ = "New Haven";
     bool   typing_ = false;
-    int    kind_ = 0, size_ = 1, money_ = 1, age_ = 0;
+    int    kind_ = 0, size_ = 1, money_ = 1, age_ = 0, region_ = 0;
     TerrainSettings terrain_;
     std::vector<Color> preview_;
     bool   previewStale_ = true;

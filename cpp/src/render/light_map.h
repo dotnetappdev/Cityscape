@@ -29,7 +29,7 @@ public:
     void rebuild(const WorldGrid& grid, const RoadNetwork& roads,
                  const BuildingRegistry& buildings, const UtilityNetworks& power);
     // Texture unit 3.
-    void apply(const Shader& shader, float homes, float work) const;
+    void apply(const Shader& shader, float homes, float work, float time = 0.0f) const;
     static void applyNone(const Shader& shader);
     int litLamps() const { return lit_; }
 

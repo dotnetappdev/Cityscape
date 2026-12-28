@@ -136,6 +136,9 @@ public:
     bool   empty()         const { return indices_.empty(); }
 
     void clear();
+    // While this is set, panes of glass have a room behind them: 1 an office, 2 a home, 3 a shop, 0 nothing.
+    void setRooms(int kind) { rooms_ = kind; }
+    int  rooms() const { return rooms_; }
 
     // --- transform stack ---
     void pushMatrix();
@@ -239,6 +242,7 @@ private:
     Mat4                  current_ = Mat4::identity();
     std::vector<Mat4>     stack_;
     Surface               surface_ = surfaces::Matt;
+    int                   rooms_ = 0;
     std::vector<Surface>  surfaceStack_;
 };
 

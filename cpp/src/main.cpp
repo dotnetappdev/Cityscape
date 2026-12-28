@@ -4,6 +4,7 @@
 // ---------------------------------------------------------------------------
 //  Cityscape entry point.
 // ---------------------------------------------------------------------------
+#include "world/region.h"
 #include "platform/platform.h"
 #include "platform/gl.h"
 #include "render/camera.h"
@@ -192,9 +193,9 @@ int main(int argc, char** argv) {
     std::string lookFor; float lookFrom = 0.8f, lookTurn = 35.0f; int lookId = -1;
     std::string filmPath, filmFollow; float filmSeconds = 10.0f, filmSpeed = 1.0f; int filmRate = 24, filmRide = -1; bool filmRateGiven = false; bool forcedPhoto = false;
     std::string playAs, playNear; std::vector<std::pair<float, std::string>> playScript;
-    int startAge = kAges - 1; int disastersOnly = -1; bool listBuildings = false;
+    int startAge = kAges - 1, startRegion = -1, switchTo = -1; int disastersOnly = -1; bool listBuildings = false;
     bool disastersOften = false, disasterLook = false, disasterRebuild = false;
-    float rideClock = 0.0f, disasterTime = 0.0f; std::string forcedDisaster, siteOf; float siteAt = 0.5f;
+    float rideClock = 0.0f, disasterTime = 0.0f; std::string forcedDisaster, siteOf, stand; int standAt[3] = {}; float siteAt = 0.5f;
     std::vector<std::vector<float>> filmShots;      // seconds, x, z, distance, pitch, yaw, height
     bool scratchTest = false, startNew = false;
     float settleSeconds = 0.0f;      // let the streets run this long before the first frame
@@ -236,6 +237,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--load") && i + 1 < argc) loadPath = argv[++i];
         else if (!std::strcmp(a, "--save-folder") && i + 1 < argc) savegame::setFolder(argv[++i]);
         else if (!std::strcmp(a, "--save-test") && i + 1 < argc) saveTest = argv[++i];
+        else if (!std::strcmp(a, "--stand") && i + 4 < argc) { stand = argv[i + 1]; for (int k = 0; k < 3; ++k) standAt[k] = std::atoi(argv[i + 2 + k]); i += 4; }      // for pictures: this building, here, facing that way
         else if (!std::strcmp(a, "--site") && i + 2 < argc) { siteOf = argv[++i]; siteAt = float(std::atof(argv[++i])); }
         else if (!std::strcmp(a, "--starter")) scratchTest = startNew = true;
         else if (!std::strcmp(a, "--sound-test") && i + 1 < argc) return Sound::tour(argv[++i]) ? 0 : 1;
@@ -254,6 +256,8 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--play-keys") && i + 2 < argc) { const float t = float(std::atof(argv[++i])); playScript.push_back({t, argv[++i]}); }
         else if (!std::strcmp(a, "--disasters-only") && i + 1 < argc) { disastersOften = true; disastersOnly = std::atoi(argv[++i]); }
         else if (!std::strcmp(a, "--age") && i + 1 < argc) startAge = std::clamp(std::atoi(argv[++i]), 0, kAges - 1);
+        else if (!std::strcmp(a, "--region-later") && i + 1 < argc) switchTo = !std::strcmp(argv[++i], "uk") ? 1 : 0;      // as if changed in the settings with the city open
+        else if (!std::strcmp(a, "--region") && i + 1 < argc) startRegion = !std::strcmp(argv[++i], "uk") || !std::strcmp(argv[i], "UK") ? 1 : 0;
         else if (!std::strcmp(a, "--list-buildings")) listBuildings = true;
         else if (!std::strcmp(a, "--disasters-often")) disastersOften = true;
         else if (!std::strcmp(a, "--disaster-look")) disasterLook = true;
@@ -393,6 +397,8 @@ int main(int argc, char** argv) {
     }
     groundShader.bind(); groundShader.set("uPeople", 7); groundShader.set("uDyes", 8); groundShader.set("uSharp", 9);
 
+    if (startRegion < 0) { UiSettings saved; startRegion = saved.load(kSettingsFile) ? saved.region : 0; }
+    region::here = region::Place(startRegion);
     if (showcaseName == "counts") { for (int d = 0; d < 3; ++d) { MeshBuilder mb; citizenmesh::build(mb, CitizenRole::Resident, 700, 3, d); std::printf("person, detail %d: %zu corners\n", d, mb.vertices().size()); } for (int k = 0; k < int(VehicleKind::Count); ++k) { std::printf("vehicle %d:", k); for (int d : {1, 0}) { MeshBuilder mb; vehiclemesh::build(mb, VehicleKind(k), 3000, d); std::printf(" %zu", mb.vertices().size()); } std::printf("\n"); } return 0; }
     if (!showcaseName.empty()) {
         MeshBuilder builder;
@@ -432,6 +438,7 @@ int main(int argc, char** argv) {
         gl::Clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
         groundShader.bind();
         applyLighting(groundShader, showcaseLight, showcaseCamera);
+        groundShader.set("uWindowsLit", Vec2{0.4f, 0.66f});
         if (showcaseName == "trees") gl::Disable(gl::CULL_FACE);
         mesh.draw();
         platform->present();
@@ -440,6 +447,7 @@ int main(int argc, char** argv) {
             std::printf("wrote %s\n", shotPath.c_str());
         return 0;
     }
+
 
     GenerationReport report;
     auto grid = terrain::generate(terrainSettings, &report);
@@ -496,7 +504,7 @@ int main(int argc, char** argv) {
         agents.follow(*grid, roads, busy);
     }
 
-    CityState city; city.ages.age = startAge;
+    CityState city; city.ages.age = startAge; city.region = uint8_t(startRegion);
     if (disastersOften) city.disasters.often = 2;
     if (disastersOnly >= 0) for (int k = 0; k < kCalamities; ++k) city.disasters.allow(Calamity(k), k == disastersOnly);
     if (demoTown && startAge >= 3) demo::planTown(*grid, roads, report.startingSite, city.districts, city.lines);
@@ -885,7 +893,8 @@ int main(int argc, char** argv) {
     };
     // Whatever kind of city just arrived, everything that draws it or lives in
     // it has to be told.
-    auto dressFor = [&] { citizenmesh::setAge(city.ages.age); roads.setAge(city.ages.age); registry.age = city.ages.age; };
+    auto dressFor = [&] { citizenmesh::setAge(city.ages.age); roads.setAge(city.ages.age); registry.age = city.ages.age; region::here = region::Place(city.region); roads.markAllDirty(); menu.setRegion(city.region); };
+    menu.setRegion(startRegion);
     auto settleIn = [&] {
         dressFor();
         registry.refresh(*grid);
@@ -917,7 +926,7 @@ int main(int argc, char** argv) {
         worthSaving = true;
         return true;
     };
-    auto openNew = [&](const TerrainSettings& settings, const std::string& name, int64_t funds, int age) {
+    auto openNew = [&](const TerrainSettings& settings, const std::string& name, int64_t funds, int age, int country) {
         terrainSettings = settings;
         GenerationReport made;
         grid = terrain::generate(settings, &made);
@@ -926,6 +935,7 @@ int main(int argc, char** argv) {
         sim.initialise(*grid, roads, settings.seed ^ 0x51A7);
         city = CityState{};
         city.name = name;
+        city.region = uint8_t(country); region::here = region::Place(country); hud.settings().region = country; hud.settings().save(kSettingsFile);
         city.funds = funds; city.ages.age = age; city.level = std::array<int, 5>{1, 2, 3, 5, 8}[size_t(age)];
         weather = WeatherSystem(uint32_t(settings.seed) ^ 0x5A17u);
         const Coord at = made.startingSite;
@@ -1027,6 +1037,18 @@ int main(int argc, char** argv) {
     const auto world = [&] { return Player::World{*grid, roads, registry, city, agents}; };
     OffWorld away; const auto fly = [&](int to) { hud.openWindow(Hud::Window::None); placement.setTool(nullptr); hud.closeCategory(); hud.setLayer(CityLayer::Normal); if (gameSpeed != 1.0f) gameSpeed = 1.0f; if (player.on()) player.leave(); away.begin(OffWorld::World(to), city.ages, city.life.seed); };
     const auto stepIn = [&](const Vec3& where, uint32_t as) { hud.openWindow(Hud::Window::None); placement.setTool(nullptr); hud.closeCategory(); hud.setLayer(CityLayer::Normal); if (gameSpeed != 1.0f) gameSpeed = 1.0f; player.enter(world(), where, as); };
+    if (const BuildingDef* d = stand.empty() ? nullptr : buildingdb::get(stand)) {
+        const Coord at{standAt[0], standAt[1]}; for (int z = 0; z < d->sizeZ; ++z) for (int x = 0; x < d->sizeX; ++x) registry.demolish(*grid, {at.x + x, at.z + z});
+        if (const int32_t id = registry.place(*grid, *d, at, standAt[2], 4100); id >= 0) for (BuildingInstance& b : registry.mutableBuildings()) if (b.def == d && b.origin == at) { b.buildProgress = 1.0f; b.staffedJobs = d->jobs; }
+        registry.refresh(*grid);
+    }
+    // The open city moves country: repaint every street, and swap every vehicle, parked ones too.
+    const auto moveTo = [&](int country) {
+        hud.settings().region = country; hud.settings().save(kSettingsFile); city.region = uint8_t(country);
+        dressFor(); roads.refresh(*grid); for (int z = 0; z < grid->depth(); z += 4) for (int x = 0; x < grid->width(); x += 4) registry.markDirty({x, z}); registry.refresh(*grid);
+        agents.initialise(*grid, roads, grid->seed() ^ 0x4A9E); agents.follow(*grid, roads, trafficPlan()); street.follow(*grid, roads, city.districts, city.lines, city.population); lightsAt = -1.0e9;
+    };
+    if (switchTo >= 0) moveTo(switchTo);
     if (!siteOf.empty()) {                                    // for pictures: the nearest of these goes back to being built
         BuildingInstance* best = nullptr; float near = 1e9f; for (BuildingInstance& b : registry.mutableBuildings()) if (b.def && (b.def->id == siteOf || siteOf == "any")) { const float d = std::hypot(b.worldCentre.x - camera.focus().x, b.worldCentre.z - camera.focus().z); if (d < near) { near = d; best = &b; } }
         if (best) { best->buildProgress = siteAt; best->occupants = 0; best->staffedJobs = construction::crew(*best); registry.markDirty(best->origin); registry.refresh(*grid); camera.setFocus({best->worldCentre.x, best->worldCentre.y, best->worldCentre.z}); std::printf("site     : %s at %.1f %.1f, %s\n", best->def->id.c_str(), double(best->worldCentre.x), double(best->worldCentre.z), construction::stage(siteAt)); }
@@ -1117,7 +1139,7 @@ int main(int argc, char** argv) {
         if (pending != MainMenu::Action::None) {
             const MainMenu::Action act = pending;
             pending = MainMenu::Action::None;
-            if (act == MainMenu::Action::NewCity) openNew(menu.terrain(), menu.cityName(), menu.startingFunds(), menu.startingAge());
+            if (act == MainMenu::Action::NewCity) openNew(menu.terrain(), menu.cityName(), menu.startingFunds(), menu.startingAge(), menu.region());
             if (act == MainMenu::Action::LoadCity && !openLoaded(menu.savePath())) {
                 const std::string why = "That city would not load. It may be damaged.";
                 menu.open(MainMenu::Screen::Load, cityBehind);
@@ -1524,12 +1546,12 @@ int main(int argc, char** argv) {
             // Heavy cloud means no hard shadows, because there is no hard sun.
             applyShadows(groundShader, shadows, 1.0f * sunny);
             applySkyOcclusion(groundShader, topDown);
-            if (!elsewhere) gridLight.apply(groundShader, now.homes, now.work);
+            if (!elsewhere) gridLight.apply(groundShader, now.homes, now.work, float(current));
             if (CityLayers::isMap(layer)) cityLayers.applyMap(groundShader, 1.0f, hud.settings().colourSafe, *grid);
             if (CityLayers::underground(layer)) groundShader.set("uGhost", 0.86f);
             drawSolidWorld(camera.viewProjection());
             if (grassy && turfToo) {
-                turf.shader.bind(); applyLighting(turf.shader, lit, camera); applyShadows(turf.shader, shadows, 1.0f * sunny); applySkyOcclusion(turf.shader, topDown); gridLight.apply(turf.shader, now.homes, now.work);
+                turf.shader.bind(); applyLighting(turf.shader, lit, camera); applyShadows(turf.shader, shadows, 1.0f * sunny); applySkyOcclusion(turf.shader, topDown); gridLight.apply(turf.shader, now.homes, now.work, float(current));
                 const Vec3 eye = camera.eye(), to = camera.focus() - eye; const float reach = clampf(above * 1.6f + 5.0f, 5.0f, 22.0f); const Vec3 flat = Vec3{to.x, 0, to.z}.normalised();
                 turf.draw(eye + flat * reach * 0.82f, reach, gQuality.blades, float(current), sky.wind, camera.viewProjection()); groundShader.bind();
             }
@@ -1566,7 +1588,7 @@ int main(int argc, char** argv) {
             waterShader.bind();
             applyLighting(waterShader, lit, camera);
             applyShadows(waterShader, shadows, 1.0f * sunny);
-            gridLight.apply(waterShader, now.homes, now.work);
+            gridLight.apply(waterShader, now.homes, now.work, float(current));
             waterShader.set("uTime", float(current));
             waterShader.set("uFar", camera.farPlane());
             waterShader.set("uNearPlane", camera.nearPlane());
@@ -1646,8 +1668,8 @@ int main(int argc, char** argv) {
                 const float h = b.heading * kDeg2Rad; const Vec3 f{std::sin(h), 0.0f, std::cos(h)};
                 if (b.hose) { particles.spray(b.at + f * 0.1f + Vec3{0.0f, 0.40f, 0.0f}, b.to, 77); continue; }
                 const bool flash = std::fmod(t * 2.6f, 1.0f) < 0.5f; const Vec3 side = Vec3{f.z, 0.0f, -f.x} * (flash ? -0.06f : 0.06f); const float roof = b.kind == Trouble::Crime ? 0.183f : b.kind == Trouble::Fire ? 0.352f : 0.324f;
-                particles.sprite(b.at + side + Vec3{0.0f, roof, 0.0f}, 0.10f, flash ? Color{1.0f, 0.22f, 0.16f, 1.0f} : Color{0.35f, 0.55f, 1.0f, 1.0f}, 1.0f, -1.0f);
-                particles.sprite(b.at + side + Vec3{0.0f, roof, 0.0f}, 0.50f, flash ? Color{1.0f, 0.12f, 0.08f, 0.35f + 0.3f * (1.0f - lit.sky.day)} : Color{0.15f, 0.32f, 1.0f, 0.35f + 0.3f * (1.0f - lit.sky.day)}, 1.0f, -1.0f);
+                particles.sprite(b.at + side + Vec3{0.0f, roof, 0.0f}, 0.10f, flash && !region::uk() ? Color{1.0f, 0.22f, 0.16f, 1.0f} : Color{0.35f, 0.55f, 1.0f, 1.0f}, 1.0f, -1.0f);
+                particles.sprite(b.at + side + Vec3{0.0f, roof, 0.0f}, 0.50f, flash && !region::uk() ? Color{1.0f, 0.12f, 0.08f, 0.35f + 0.3f * (1.0f - lit.sky.day)} : Color{0.15f, 0.32f, 1.0f, 0.35f + 0.3f * (1.0f - lit.sky.day)}, 1.0f, -1.0f);
             }
             for (const Responder& r : sim.emergencies().responders()) {
                 if (r.state == Responder::State::Returning) continue;
@@ -1656,8 +1678,8 @@ int main(int argc, char** argv) {
                 const float h = r.heading * kDeg2Rad;
                 const Vec3 side = Vec3{std::cos(h), 0.0f, -std::sin(h)} * (left ? -0.06f : 0.06f); const bool flash = left;
                 const float roof = r.kind == Trouble::Crime ? 0.183f : r.kind == Trouble::Fire ? 0.352f : 0.324f;
-                particles.sprite(r.position + side + Vec3{0.0f, roof, 0.0f}, 0.10f, flash ? Color{1.0f, 0.22f, 0.16f, 1.0f} : Color{0.35f, 0.55f, 1.0f, 1.0f}, 1.0f, -1.0f);
-                particles.sprite(r.position + side + Vec3{0.0f, roof, 0.0f}, 0.50f, flash ? Color{1.0f, 0.12f, 0.08f, 0.35f + 0.3f * (1.0f - lit.sky.day)} : Color{0.15f, 0.32f, 1.0f, 0.35f + 0.3f * (1.0f - lit.sky.day)}, 1.0f, -1.0f);
+                particles.sprite(r.position + side + Vec3{0.0f, roof, 0.0f}, 0.10f, flash && !region::uk() ? Color{1.0f, 0.22f, 0.16f, 1.0f} : Color{0.35f, 0.55f, 1.0f, 1.0f}, 1.0f, -1.0f);
+                particles.sprite(r.position + side + Vec3{0.0f, roof, 0.0f}, 0.50f, flash && !region::uk() ? Color{1.0f, 0.12f, 0.08f, 0.35f + 0.3f * (1.0f - lit.sky.day)} : Color{0.15f, 0.32f, 1.0f, 0.35f + 0.3f * (1.0f - lit.sky.day)}, 1.0f, -1.0f);
                 if (r.kind != Trouble::Fire || r.state != Responder::State::Working) continue;
                 for (const Incident& i : sim.emergencies().incidents()) {
                     if (i.id != r.incident) continue;
@@ -1867,6 +1889,7 @@ int main(int argc, char** argv) {
                 if (!cityBehind) { hud.reset(); worthSaving = act == MainMenu::Action::Demo; cityBehind = true; lastSaved = current; }
             }
             if (act == MainMenu::Action::SettingsChanged) hud.settings().save(kSettingsFile);
+            if (act == MainMenu::Action::RegionChanged) moveTo(menu.region());
             if (act == MainMenu::Action::Quit) break;
         } else if (player.on() || away.on()) {
             if (layers & 0x40) {

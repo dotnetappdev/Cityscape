@@ -1,3 +1,4 @@
+#include "world/region.h"
 #include "math/scale.h"
 #include "agents/agent_manager.h"
 #include "render/quality.h"
@@ -13,7 +14,7 @@
 namespace cityscape {
 namespace {
 
-// Vehicles drive on the right of the centre line, pedestrians keep to the kerb.
+// Vehicles keep to their own side of the centre line, pedestrians keep to the kerb.
 constexpr float kVehicleLane    = 0.17f;
 constexpr float kPedestrianLane = 0.44f;
 constexpr float kS = scale::kStreet;
@@ -806,7 +807,7 @@ void AgentManager::parkCars(const WorldGrid& grid, const RoadNetwork& roads, con
             if (was != bays_.end() && was->second.seen && std::fabs(was->second.at.y - b.at.y) < 0.01f) { now[id] = was->second; continue; }
             const uint32_t turn = uint32_t(clock_ / 75.0f + float(own % 64u) / 64.0f), h = mix(own + turn * 40503u); const float r = float(h % 1000u) * 0.001f, q = float((h >> 10) % 1000u) * 0.001f;
             // Fewer beside empty ground than outside somebody's door.
-            const float a = b.heading * kDeg2Rad; const Vec3 kerb{-std::cos(a), 0, std::sin(a)}, f{std::sin(a), 0, std::cos(a)}; const Coord by{int(std::floor(b.at.x + kerb.x * 0.5f)), int(std::floor(b.at.z + kerb.z * 0.5f))};
+            const float a = b.heading * kDeg2Rad; const Vec3 kerb = Vec3{-std::cos(a), 0, std::sin(a)} * region::side(), f{std::sin(a), 0, std::cos(a)}; const Coord by{int(std::floor(b.at.x + kerb.x * 0.5f)), int(std::floor(b.at.z + kerb.z * 0.5f))};
             b.full = r < (grid.inBounds(by) && grid.at(by).isOccupied() ? 0.72f : 0.40f); b.variant = uint8_t((h >> 20) % uint32_t(Traffic::kVariants));
             b.kind = age == 2 ? VehicleKind::VintageCar : age >= 4 && q > 0.55f ? VehicleKind::HoverCar : q < 0.17f ? VehicleKind::Hatchback : q < 0.29f ? VehicleKind::Car : q < 0.37f ? VehicleKind::Estate : q < 0.48f ? VehicleKind::Suv : q < 0.51f ? VehicleKind::Sports : q < 0.57f ? VehicleKind::Van : q < 0.61f ? VehicleKind::Pickup : q < 0.78f ? VehicleKind::Hatchback : q < 0.90f ? VehicleKind::Car : VehicleKind::Suv;
             const float l = vehiclemesh::length(b.kind) * 0.32f; b.pitch = std::atan2(roads.surfaceYAt(b.at.x + f.x * l, b.at.z + f.z * l) - roads.surfaceYAt(b.at.x - f.x * l, b.at.z - f.z * l), 2.0f * l) * kRad2Deg;

@@ -17,6 +17,9 @@ on your own graphics card.
 
 | | |
 | --- | --- |
+| ![People at work, seen through the glass](docs/images/rooms-office.jpg)<br>People at work, seen through the glass | ![Flats at night](docs/images/rooms-night.jpg)<br>Flats at night |
+| ![A junction in the USA](docs/images/region-usa.jpg)<br>A junction in the USA | ![The same junction in the UK](docs/images/region-uk.jpg)<br>The same junction in the UK |
+| ![Police, ambulance and fire, USA and UK](docs/images/region-vehicles.jpg)<br>Police, ambulance and fire, USA and UK | ![A shop with flats above](docs/images/rooms-shop.jpg)<br>A shop with flats above |
 | ![Nobody looks the same](docs/images/people.jpg)<br>Nobody looks the same | ![Out with the pram](docs/images/pram.jpg)<br>Out with the pram |
 | ![A newborn](docs/images/newborn.jpg)<br>A newborn | ![Stopping to talk](docs/images/chat.jpg)<br>Stopping to talk |
 | ![Home from school](docs/images/home-from-school.jpg)<br>Home from school | ![Toddler to grandmother](docs/images/elders.jpg)<br>Toddler to grandmother |
@@ -174,6 +177,12 @@ seconds at normal speed. The speeds are pause, 1x, 3x and 10x.
   bored and lonely, and decide where to go next from that, the time, the weather,
   how far it is and whether they liked it last time. Click one to see what they
   are doing and thinking, or to follow them.
+- **USA or UK.** Choose when you start a city, or change it later in the main menu
+  under Settings. It sets the side of the road people drive on, the road
+  markings, signs, traffic lights and roundabouts, and the look of police cars,
+  ambulances, fire engines, buses, taxis and number plates.
+- **Rooms behind the glass.** Offices have desks, screens and people at work in
+  the daytime, homes have living rooms, and shops have shelves and customers.
 - **Match days.** Football, American football, baseball and ice hockey are played
   every day with live scores. Click the ground to set the ticket price. The rink
   is open for skating before the evening match.
@@ -332,6 +341,8 @@ Useful while developing, and for reproducing a particular view.
 | `--settle S` | Let the streets run for S seconds before a screenshot |
 | `--incident NAME` | Set off a `fire`, `crime` or `medical` call |
 | `--age N` | The age to start in, 0 for the Stone Age to 4 for the Space Age |
+| `--region uk` | Streets and vehicles from the UK, or `usa` |
+| `--stand ID X Z TURN` | Puts one building on that square of the demo city, for pictures |
 | `--play moon`, `--play mars` | Go straight there. Add `--play-near land`, `walk`, `base` or `rover` |
 | `--site ID AMOUNT` | Put the nearest building of that kind back to being built, 0 to 1 of the way through |
 | `--play WHAT` | Begin in the street: `walk`, `car`, `fire`, `police`, `ambulance`, `heli`, `light`, `airliner`, `jet`, `work`, `penalties`, `ice`, `hoops`, `fieldgoals`, `batting`, `golf` or `rally` |

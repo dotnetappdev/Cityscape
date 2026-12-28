@@ -77,6 +77,110 @@ void main() {
 
 // Shared by the world, water and sky shaders, so what a window or a river
 // reflects is the same sky that is behind the hills.
+// The room behind a pane of glass. There is nothing modelled in there: the line
+// of sight is followed into a box the size of the room and tested against the
+// furniture, in metres, so it shifts properly as the camera moves.
+#define CITYSCAPE_ROOM_GLSL R"GLSL(
+struct Look { vec3 col; float glow; };       // colour, and how much light it gives of its own
+// Nearest face of a box, or a big number.
+float hitBox(vec3 ro, vec3 inv, vec3 c, vec3 h, out vec3 n) {
+    vec3 a = (c - ro) * inv, k = abs(inv) * h, t0 = a - k, t1 = a + k;
+    float near = max(max(t0.x, t0.y), t0.z), far = min(min(t1.x, t1.y), t1.z);
+    n = -sign(inv) * step(t0.yzx, t0.xyz) * step(t0.zxy, t0.xyz);
+    return near > far || near < 0.0 ? 1e5 : near;
+}
+float hitEgg(vec3 ro, vec3 rd, vec3 c, vec3 r, out vec3 n) {
+    vec3 o = (ro - c) / r, d = rd / r; float a = dot(d, d), b = dot(o, d), k = b * b - a * (dot(o, o) - 1.0);
+    n = vec3(0.0, 1.0, 0.0); if (k < 0.0) return 1e5;
+    float t = (-b - sqrt(k)) / a; if (t < 0.0) return 1e5;
+    n = normalize((o + d * t) / r); return t;
+}
+vec3 dye(float h) { return h < 0.22 ? vec3(0.62, 0.68, 0.76) : h < 0.40 ? vec3(0.05, 0.08, 0.17) : h < 0.54 ? vec3(0.70, 0.69, 0.66) : h < 0.66 ? vec3(0.30, 0.05, 0.06) : h < 0.78 ? vec3(0.06, 0.17, 0.15) : h < 0.90 ? vec3(0.10, 0.10, 0.11) : vec3(0.42, 0.27, 0.10); }
+vec3 skinOf(float h) { return mix(vec3(0.58, 0.34, 0.23), vec3(0.17, 0.085, 0.05), h * h); }
+vec3 hairOf(float h) { return h < 0.5 ? vec3(0.018, 0.013, 0.010) : h < 0.8 ? vec3(0.09, 0.045, 0.02) : h < 0.9 ? vec3(0.32, 0.20, 0.08) : vec3(0.33, 0.32, 0.31); }
+
+float tBest; vec3 nBest;
+void put(inout Look l, float t, vec3 n, vec3 col, float glow) { if (t < tBest) { tBest = t; nBest = n; l.col = col; l.glow = glow; } }
+// Somebody: head with hair, body, legs. `seat` is how high they sit; a stander passes 0.86.
+void body(inout Look l, vec3 ro, vec3 rd, vec3 at, float seat, bool sat, float who) {
+    vec3 n; float t = hitEgg(ro, rd, at + vec3(0.0, seat + 0.42, 0.0), vec3(1.0), n); if (t > 9e4) return;
+    float h2 = hash21(vec2(who, 3.7)), h3 = hash21(vec2(who, 8.1));
+    t = hitEgg(ro, rd, at + vec3(0.0, seat + 0.29, 0.0), vec3(0.205, 0.33, 0.125), n); put(l, t, n, dye(h2), 0.0);
+    for (float e = -1.0; e < 2.0; e += 2.0) { t = hitEgg(ro, rd, at + vec3(e * 0.215, seat + 0.27, sat ? 0.09 : 0.0), vec3(0.058, 0.25, sat ? 0.14 : 0.07), n); put(l, t, n, dye(h2) * 0.9, 0.0); }
+    t = hitEgg(ro, rd, at + vec3(0.0, seat + 0.60, 0.0), vec3(0.055, 0.09, 0.055), n); put(l, t, n, skinOf(h3), 0.0);
+    vec3 c = at + vec3(0.0, seat + 0.745, 0.01); t = hitEgg(ro, rd, c, vec3(0.082, 0.118, 0.098), n);
+    vec3 q = ro + rd * t - c; bool hair = q.y > 0.045 || (sat ? q.z < 0.035 : q.z > 0.0 && q.y > -0.05); put(l, t, n, hair ? hairOf(h3 * 0.7 + h2 * 0.3) : skinOf(h3), 0.0);
+    if (h2 > 0.55) { t = hitEgg(ro, rd, c + vec3(0.0, -0.06, sat ? -0.045 : 0.045), vec3(0.092, 0.16, 0.07), n); put(l, t, n, hairOf(h3 * 0.7 + h2 * 0.3), 0.0); }
+    if (!sat) for (float e = -1.0; e < 2.0; e += 2.0) { t = hitEgg(ro, rd, at + vec3(e * 0.085, 0.44, 0.0), vec3(0.082, 0.46, 0.09), n); put(l, t, n, vec3(0.035, 0.038, 0.05), 0.0); }
+}
+// kind 1 an office, 2 a home, 3 a shop. x across, y up from the floor, z in from the glass.
+Look roomAt(vec3 ro, vec3 rd, float W, float H, float D, int kind, float id, float busy, float t_, out vec3 p, out vec3 n) {
+    vec3 inv = 1.0 / (rd + vec3(1e-5) * (vec3(1.0) - abs(sign(rd)))); Look l; l.glow = 0.0; vec3 m; float t;
+    float r0 = hash21(vec2(id, 1.3)), r1 = hash21(vec2(id, 2.9)), r2 = hash21(vec2(id, 5.3)), r3 = hash21(vec2(id, 7.7));
+    // The six sides, from within.
+    vec3 lo = vec3(-W * 0.5, 0.0, -1.0), hi = vec3(W * 0.5, H, D), far = max((lo - ro) * inv, (hi - ro) * inv);
+    tBest = min(min(far.x, far.y), far.z); p = ro + rd * tBest;
+    vec3 paint = kind == 2 ? mix(vec3(0.62, 0.54, 0.42), vec3(0.46, 0.53, 0.52), r0) * (0.8 + 0.3 * r1) : kind == 3 ? vec3(0.62, 0.60, 0.55) : mix(vec3(0.60, 0.61, 0.60), vec3(0.42, 0.50, 0.56), step(0.7, r0));
+    if (tBest == far.y) {
+        nBest = vec3(0.0, -sign(rd.y), 0.0);
+        if (rd.y > 0.0) {
+            l.col = vec3(0.66);
+            if (kind != 2) { vec2 g = abs(fract(vec2(p.x / 2.1 + 0.5, p.z / 1.9)) - 0.5); if (g.x < 0.29 && g.y < 0.075) l.glow = 1.0; l.col *= 1.0 - 0.22 * step(0.485, max(abs(fract(p.x / 0.6) - 0.5), abs(fract(p.z / 0.6) - 0.5))); }
+        } else l.col = kind == 1 ? mix(vec3(0.12, 0.14, 0.17), vec3(0.22, 0.20, 0.17), step(0.5, r1)) * (0.9 + 0.2 * hash21(floor(p.xz * 2.0))) : kind == 2 ? vec3(0.26, 0.15, 0.075) * (0.75 + 0.5 * hash21(vec2(floor(p.x * 7.0), floor(p.z * 0.8)))) : vec3(0.42, 0.40, 0.37);
+    } else if (tBest == far.z) {
+        nBest = vec3(0.0, 0.0, -1.0); l.col = paint;
+        if (kind == 1) { if (abs(p.x - (r2 - 0.5) * W * 0.6) < 0.45 && p.y < 2.1) l.col = vec3(0.20, 0.13, 0.08); else if (p.y > 1.1 && p.y < 2.0 && abs(p.x + (r2 - 0.5) * W * 0.7) < 0.7) l.col = r3 > 0.5 ? vec3(0.78) : vec3(0.30, 0.42, 0.55); }
+        if (kind == 2 && p.y > 1.2 && p.y < 1.9 && abs(p.x - (r2 - 0.5) * 1.6) < 0.5) l.col = mix(vec3(0.5, 0.25, 0.12), vec3(0.12, 0.28, 0.42), step(0.5, hash21(floor(p.xy * 5.0) + r3)));
+    } else { nBest = vec3(-sign(rd.x), 0.0, 0.0); l.col = paint * 0.9; }
+
+    if (kind == 1) {
+        // Desks in two rows, a screen on each, and whoever is in today sitting at them.
+        float across = W > 3.4 ? 1.0 : 0.0;
+        for (int row = 0; row < 2; ++row) for (float e = -across; e < 1.5; e += 2.0) {
+            float seat = id * 7.0 + float(row) * 3.1 + e, a = hash21(vec2(seat, 11.0)), x = e * W * 0.245, z = 1.55 + 2.25 * float(row);
+            t = hitBox(ro, inv, vec3(x, 0.73, z), vec3(0.78, 0.02, 0.38), m); put(l, t, m, vec3(0.50, 0.38, 0.25), 0.0);
+            t = hitBox(ro, inv, vec3(x, 0.40, z + 0.34), vec3(0.76, 0.32, 0.012), m); put(l, t, m, vec3(0.33, 0.34, 0.36), 0.0);
+            t = hitBox(ro, inv, vec3(x - 0.62, 0.36, z), vec3(0.14, 0.34, 0.33), m); put(l, t, m, vec3(0.24, 0.25, 0.27), 0.0);
+            // One screen or two, tilted to nobody.
+            float two = step(0.6, a); for (float k = -two; k < two + 0.5; k += 2.0) {
+                vec3 c = vec3(x + 0.10 + k * 0.29, 1.06, z + 0.20); t = hitBox(ro, inv, c, vec3(0.27, 0.165, 0.014), m); vec3 q = (ro + rd * t - c) / vec3(0.27, 0.165, 1.0);
+                float on = step(0.25, a) * busy, face = step(m.z, -0.5) * step(max(abs(q.x), abs(q.y)), 0.92); vec3 s = vec3(0.012);
+                if (face > 0.5 && on > 0.5) { float line = step(0.45, fract(q.y * 6.0)) * step(q.x, hash21(vec2(floor(q.y * 6.0), seat)) * 1.5 - 0.6); s = a > 0.62 ? mix(vec3(0.80, 0.84, 0.90), vec3(0.16, 0.28, 0.55), line) : mix(vec3(0.03, 0.05, 0.09), vec3(0.25, 0.62, 0.60), line); if (q.y > 0.78) s = vec3(0.10, 0.28, 0.62); }
+                put(l, t, m, s, face * on * 0.8);
+                t = hitBox(ro, inv, c - vec3(0.0, 0.24, 0.0), vec3(0.03, 0.09, 0.03), m); put(l, t, m, vec3(0.05), 0.0);
+            }
+            t = hitBox(ro, inv, vec3(x + 0.10, 0.757, z - 0.10), vec3(0.21, 0.010, 0.07), m); put(l, t, m, vec3(0.06), 0.0);                              // keyboard
+            t = hitBox(ro, inv, vec3(x - 0.55, 0.79, z - 0.05), vec3(0.11, 0.04, 0.15), m); put(l, t, m, vec3(0.75, 0.74, 0.70), 0.0);                       // papers
+            vec3 chair = vec3(x + 0.10 + (hash21(vec2(seat, 4.0)) - 0.5) * 0.3, 0.0, z - 0.62);
+            t = hitBox(ro, inv, chair + vec3(0.0, 0.74, -0.20), vec3(0.21, 0.25, 0.025), m); put(l, t, m, vec3(0.030, 0.032, 0.036), 0.0);
+            t = hitBox(ro, inv, chair + vec3(0.0, 0.46, 0.0), vec3(0.22, 0.035, 0.21), m); put(l, t, m, vec3(0.030, 0.032, 0.036), 0.0);
+            t = hitBox(ro, inv, chair + vec3(0.0, 0.22, 0.0), vec3(0.028, 0.22, 0.028), m); put(l, t, m, vec3(0.25), 0.0);
+            if (a * 0.999 > 1.0 - 0.80 * busy) body(l, ro, rd, chair + vec3(0.0, 0.0, 0.03 + 0.012 * sin(t_ * 0.9 + a * 40.0)), 0.50, true, seat);
+        }
+        if (r3 < 0.42 * busy) body(l, ro, rd, vec3((r2 - 0.5) * W * 0.55, 0.0, 2.75 + r1), 0.86, false, id + 9.0);
+        if (r1 > 0.45) { t = hitBox(ro, inv, vec3(W * 0.5 - 0.32, 0.20, 0.45), vec3(0.15, 0.20, 0.15), m); put(l, t, m, vec3(0.62), 0.0); for (int i = 0; i < 3; ++i) { float f = float(i); t = hitEgg(ro, rd, vec3(W * 0.5 - 0.32 + 0.10 * sin(f * 2.4), 0.72 + 0.20 * f, 0.45 + 0.08 * cos(f * 2.4)), vec3(0.24 - 0.04 * f, 0.20, 0.22), m); put(l, t, m, vec3(0.04, 0.13, 0.035) * (0.8 + 0.3 * f), 0.0); } }
+    } else if (kind == 2) {
+        float s = r1 < 0.5 ? -1.0 : 1.0; vec3 cloth = dye(r3) * 0.6 + 0.08;
+        t = hitBox(ro, inv, vec3(s * 0.35, 0.24, D - 1.0), vec3(0.95, 0.22, 0.42), m); put(l, t, m, cloth, 0.0);
+        t = hitBox(ro, inv, vec3(s * 0.35, 0.56, D - 0.62), vec3(0.95, 0.36, 0.12), m); put(l, t, m, cloth * 0.9, 0.0);
+        t = hitBox(ro, inv, vec3(s * 0.35, 0.22, D - 2.1), vec3(0.45, 0.20, 0.25), m); put(l, t, m, vec3(0.20, 0.11, 0.05), 0.0);
+        t = hitBox(ro, inv, vec3(-s * (W * 0.5 - 0.28), 0.80, D - 0.4), vec3(0.24, 0.80, 0.30), m); put(l, t, m, mix(vec3(0.24, 0.13, 0.06), dye(hash21(floor((ro + rd * t).yx * vec2(3.2, 14.0)))), 0.5), 0.0);
+        vec3 lamp = vec3(s * (W * 0.5 - 0.35), 1.45, D - 0.7); t = hitEgg(ro, rd, lamp, vec3(0.20, 0.17, 0.20), m); put(l, t, m, vec3(0.85, 0.68, 0.42), 0.9); t = hitBox(ro, inv, lamp - vec3(0.0, 0.75, 0.0), vec3(0.02, 0.70, 0.02), m); put(l, t, m, vec3(0.06), 0.0);
+        if (r2 < 0.40) body(l, ro, rd, vec3(s * (r3 - 0.2), 0.0, 1.1 + r0), 0.86, false, id); else if (r2 < 0.62) body(l, ro, rd, vec3(s * 0.6, 0.0, D - 1.05), 0.52, false, id);
+    } else {
+        // Shelves of goods down both sides and along the back, a counter, and people looking.
+        for (int i = 0; i < 3; ++i) {
+            vec3 c = i == 2 ? vec3(0.0, 0.95, D - 0.25) : vec3((i == 0 ? -1.0 : 1.0) * (W * 0.5 - 0.22), 0.95, D * 0.55), h = i == 2 ? vec3(W * 0.42, 0.95, 0.22) : vec3(0.20, 0.95, D * 0.36);
+            t = hitBox(ro, inv, c, h, m); vec3 q = ro + rd * t; float a = i == 2 ? q.x : q.z; float shelf = fract(q.y / 0.38), k = hash21(vec2(floor(a / 0.13), floor(q.y / 0.38) + float(i) * 9.0) + r0 * 7.0);
+            put(l, t, m, abs(m.y) > 0.5 || shelf < 0.09 ? vec3(0.55, 0.52, 0.47) : shelf > 0.55 + 0.35 * k ? vec3(0.07) : mix(vec3(0.75, 0.18, 0.10), mix(vec3(0.10, 0.34, 0.62), vec3(0.85, 0.66, 0.16), step(0.6, fract(k * 7.0))), step(0.35, k)), 0.0);
+        }
+        t = hitBox(ro, inv, vec3((r1 - 0.5) * W * 0.3, 0.5, 1.9), vec3(0.62, 0.5, 0.30), m); put(l, t, m, vec3(0.34, 0.21, 0.11), 0.0);
+        if (busy > 0.25) { body(l, ro, rd, vec3((r1 - 0.5) * W * 0.3 + 0.1, 0.0, 2.5), 0.86, false, id + 2.0); if (r2 < 0.7) body(l, ro, rd, vec3((r3 - 0.5) * W * 0.5, 0.0, 1.0 + r0 * 0.4), 0.86, false, id + 5.0); }
+    }
+    p = ro + rd * tBest; n = nBest; return l;
+}
+)GLSL"
+
 #define CITYSCAPE_SKY_GLSL R"GLSL(
 uniform vec3  uTrueSun;      // towards the sun, up or down
 uniform vec3  uMoon;         // towards the moon
@@ -142,7 +246,7 @@ vec3 skyAt(vec3 d) {
 
 inline constexpr const char* kVertexColorLitFS = R"GLSL(
 #version 330 core
-)GLSL" CITYSCAPE_SKY_GLSL R"GLSL(
+)GLSL" CITYSCAPE_SKY_GLSL CITYSCAPE_ROOM_GLSL R"GLSL(
 
 in vec3 vNormal;
 in vec4 vColor;
@@ -188,6 +292,7 @@ uniform float     uFieldColoured;       // the map is colours already
 uniform float     uFieldSafe;           // orange to blue instead of red to green
 uniform float     uGhost;               // 1 fades the town to look underneath
 uniform float     uAge;                 // 0 dirt tracks, 1 cobbles, 2 and on tarmac
+uniform float     uRoomTime;            // so people in rooms are not quite still
 uniform vec2      uWindowsLit;          // share of rooms with a light on: homes, work
 
 out vec4 FragColor;
@@ -479,6 +584,11 @@ void main() {
     float metalness = vSurface.y;
     float specular  = vSurface.z;
     int person = int(vSurface.w * 255.0 + 0.5); if (person == 27) person = 0;      // that one is a sidewalk
+    // Glass with a room behind it says where on the pane this is in place of how rough and how metal.
+    bool pane = person == 28; vec2 onPane = vSurface.xy; float paneUp = 0.0, paneWide = 0.0, pixel = 0.0;
+    { vec2 du = vec2(dFdx(onPane.x), dFdy(onPane.x)), dv = vec2(dFdx(onPane.y), dFdy(onPane.y)); vec3 px = dFdx(vWorldPos), py = dFdy(vWorldPos);
+      float det = du.x * dv.y - du.y * dv.x; paneWide = length(px * dv.y - py * dv.x) / max(abs(det), 1e-12); paneUp = length(py * du.x - px * du.y) / max(abs(det), 1e-12); pixel = length(px) + length(py); }
+    if (pane) { person = 0; roughness = 0.11; metalness = 0.0; specular = 0.59; }
     vec3 worn = vec3(0.0); float thin = 0.0;
     if (person >= 21) {
         // Skin, cloth, hair or an eye, from the photographs, dyed if a dye is given.
@@ -524,7 +634,7 @@ void main() {
     // Surface colours are authored in gamma and have to be decoded. Light
     // colours are intensities, not pictures of anything, so they are already
     // linear: decoding them as well darkened the whole scene twice over.
-    int  material = int(vSurface.w * 255.0 + 0.5);
+    int  material = pane ? 4 : int(vSurface.w * 255.0 + 0.5);
     vec3 albedo = person >= 21 ? worn : surfaceTexture(material, toLinear(vColor.rgb), vWorldPos, n, roughness);
     if (person == 21) material = 18; else if (person == 22) material = 19; else if (person >= 23) material = 20;
     if (material == 14 || material == 15) {
@@ -658,7 +768,7 @@ void main() {
         vec3 wobble = (vec3(hash21(floor(vWorldPos.xz * 7.0) + floor(vWorldPos.y * 3.5)),
                             hash21(floor(vWorldPos.zx * 7.0) + 7.0), 0.5) - 0.5) * 0.10;
         vec3 mirror = skyAt(normalize(reflect(-v, normalize(n + wobble))));
-        float f = 0.16 + 0.84 * pow(1.0 - ndv, 4.0);
+        float f = (pane ? 0.075 : 0.16) + (pane ? 0.925 : 0.84) * pow(1.0 - ndv, pane ? 5.0 : 4.0);
         lit = room * (0.5 + 0.5 * open) + mirror * f + direct;
         mirrorAdd = mirror * f * 0.5;
     }
@@ -677,7 +787,34 @@ void main() {
     // Emissive mask: alpha below 1 marks lamps and signs, which keep their
     // colour at night rather than going dark with the rest. On glass it is the
     // room's number instead.
-    if (material == 4) {
+    if (material == 4 && pane) {
+        const float metre = 0.1163; vec3 along = normalize(vec3(n.z, 0.0, -n.x)); float a = floor(vColor.a * 255.0 + 0.5) / 255.0;      // whole steps, or every pixel would pick its own
+        float tall = clamp(paneUp, 0.05, 40.0), floors = max(1.0, floor(tall / 0.47 + 0.4)), storey = tall / floors, up = onPane.y * floors, level = floor(up); up = fract(up);
+        float high = storey / metre, wide = clamp(paneWide / metre, 0.3, 200.0);
+        int code = int(vSurface.z * 255.0 + 0.5), kind = code / 64; float pick = float(code - kind * 64) / 64.0;
+        // A window in a wall belongs to a room of its own; a wall of glass is cut into bays.
+        bool sheet = high > 2.35 || wide > 5.0; float H = sheet ? max(high, 2.6) : 2.8, big = sheet ? H / 3.0 : 1.0, W = sheet ? 5.0 : max(wide + 0.9, 3.3), D = (kind == 2 ? 4.2 : 6.2) * big;
+        float s = dot(vWorldPos, along) / metre, cell = floor(s / W), sill = sheet ? 0.0 : clamp(2.45 - high, 0.0, 1.0);
+        vec3 ro = vec3(sheet ? s - (cell + 0.5) * W : (onPane.x - 0.5) * wide, up * high + sill, 0.0) / big;
+        float id = hash21(vec2((sheet ? cell : 0.0) + level * 17.0, pick * 91.0 + (sheet ? 0.0 : a * 40.0))) * 60.0;
+        vec3 rd = vec3(dot(-v, along), -v.y, max(dot(v, n), 0.02)); rd = normalize(rd);
+        float number = a > 0.09 && !sheet ? a - 0.1 : a <= 0.09 ? 0.02 : hash21(vec2(id, 4.4)), share = mix(uWindowsLit.x, uWindowsLit.y, kind == 2 ? 0.0 : 1.0);
+        float on = step(number, share) * supplied * (kind == 2 ? smoothstep(0.25, 0.75, dark) : 1.0), busy = kind == 2 ? 1.0 : smoothstep(0.18, 0.55, uWindowsLit.y);
+        float tone = hash21(vec2(id, 3.0)); vec3 bulb = kind == 2 ? mix(vec3(1.0, 0.60, 0.27), vec3(1.0, 0.76, 0.46), tone) : mix(vec3(1.0, 0.86, 0.68), vec3(0.92, 0.96, 1.0), step(0.4, tone));
+        // Too far off to make anything out: just the usual brightness of a room.
+        float near = 1.0 - smoothstep(0.022, 0.055, pixel); vec3 inside = vec3(0.24, 0.23, 0.21); float glow = kind == 2 ? 0.0 : 0.10, depth = 2.4; vec3 face = vec3(0.0, 0.0, -1.0);
+        if (near > 0.0) { vec3 at, m; Look l = roomAt(ro, rd, W / big, H / big, D / big, kind, id, busy, uRoomTime, at, m); inside = mix(inside, l.col, near); glow = mix(glow, l.glow, near); depth = mix(depth, at.z, near); face = mix(face, m, near); }
+        // Daylight comes in at the glass and dies away; the lamps are overhead.
+        vec3 day = (ambient * 0.75 + sunCol * visible * 0.10) * (0.10 + 0.62 * exp(-depth * 0.42)) * (0.62 + 0.38 * max(-face.z, 0.0) + 0.12 * face.y);
+        vec3 lamps = bulb * on * mix(0.62, 0.80, dark) * (0.62 + 0.38 * max(face.y, 0.0) + 0.16 * max(-face.z, 0.0));
+        vec3 seen = inside * (day * (kind == 2 ? 3.0 : 2.8) + lamps * 1.35) + inside * glow * mix(on, 1.0, step(0.75, glow) * step(glow, 0.85) * busy) * mix(1.1, 1.9, dark) * bulb;
+        // Blinds part way down on some, curtains drawn back in homes.
+        float drawn = kind == 1 ? max(0.0, hash21(vec2(id, 6.6)) - 0.62) * 1.5 : 0.0, soft = pixel / storey;
+        if (kind == 2) { float x = abs(onPane.x - 0.5) * 2.0, edge = 0.66 + 0.30 * hash21(vec2(id, 9.1)); if (!sheet && x > edge) seen = (0.5 + 0.35 * dye(fract(pick * 7.3)) ) * (day * 0.9 + lamps * 0.42) * (0.75 + 0.25 * sin(x * 60.0)); }
+        else if (up > 1.0 - drawn) seen = vec3(0.60, 0.59, 0.55) * (day * 0.9 + lamps * 0.35) * mix(0.88, 0.70 + 0.36 * step(0.25, fract(up * high / 0.07)), 1.0 - smoothstep(0.1, 0.4, pixel / metre / 0.07));
+        if (sheet && kind != 3) seen *= mix(1.0, 0.25, smoothstep(0.90, 0.96, up) * near);                             // the floor above
+        lit = seen * mix(vec3(1.0), albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.05), 0.42) * 0.92 + mirrorAdd * 2.0 * mix(1.0, 0.7, on * dark) + direct;
+    } else if (material == 4) {
         float a = vColor.a;
         if (a < 0.999 && dark > 0.02) {
             vec3 inward = vWorldPos - n * 0.2;

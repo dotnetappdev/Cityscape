@@ -1,5 +1,6 @@
 #include "agents/traffic.h"
 #include "math/scale.h"
+#include "world/region.h"
 #include "world/gridmath.h"
 
 #include <algorithm>
@@ -15,8 +16,8 @@ constexpr float kBrake = 2.2f;
 
 Vec3 centreOf(Coord c) { return {float(c.x) + 0.5f, 0.0f, float(c.z) + 0.5f}; }
 Vec3 dirOf(Coord a, Coord b) { return {float(b.x - a.x), 0.0f, float(b.z - a.z)}; }
-// Towards the near kerb, which is on the right: everything here follows from this line.
-Vec3 kerbOf(const Vec3& d) { return {-d.z, 0.0f, d.x}; }
+// Towards the near kerb, on the right or the left by country: everything here follows from this line.
+Vec3 kerbOf(const Vec3& d) { return {-d.z * region::side(), 0.0f, d.x * region::side()}; }
 float dot2(const Vec3& a, const Vec3& b) { return a.x * b.x + a.z * b.z; }
 int waysOf(uint8_t m) { return int(m & 1u) + int((m >> 1) & 1u) + int((m >> 2) & 1u) + int((m >> 3) & 1u); }
 
@@ -79,7 +80,7 @@ Vec3 Traffic::lanePoint(const RoadNetwork& roads, const std::vector<Coord>& path
         const Vec3 a = enter - c, b = leave - c;
         float a0 = std::atan2(a.z, a.x), a1 = std::atan2(b.z, b.x);
         // Which way round follows from which side we drive on.
-        while (a1 > a0) a1 -= kTwoPi;
+        if (region::uk()) while (a1 < a0) a1 += kTwoPi; else while (a1 > a0) a1 -= kTwoPi;
         const float u = clampf((t - 0.18f) / 0.64f, 0.0f, 1.0f);
         const float ang = lerpf(a0, a1, u);
         const Vec3 ring = c + Vec3{std::cos(ang), 0.0f, std::sin(ang)} * kIsland;
@@ -647,7 +648,7 @@ float Traffic::room(const RoadNetwork& roads, size_t self, bool round) const {
                 const float a = o.heading * kDeg2Rad; const Vec3 od{std::sin(a), 0.0f, std::cos(a)}; if (std::fabs(dot2(od, in)) < 0.75f && (o.waiting > me.waiting || (o.waiting == me.waiting && j < self))) hold = true;
             }
             // A stop sign means stop, even with nobody about.
-            if (!hold && me.halted != c && k > 0 && me.speed < 9.0f) { Vec3 post; float facing; const Coord from = me.path[size_t(k - 1)]; for (int d = 0; d < 4; ++d) if (c + gridmath::kNeighbours4[size_t(d)] == from && roads.stopSignAt(c, d, post, facing)) { clear = std::min(clear, line - front); hold = true; } if (hold) break; }
+            if (!region::uk() && !hold && me.halted != c && k > 0 && me.speed < 9.0f) { Vec3 post; float facing; const Coord from = me.path[size_t(k - 1)]; for (int d = 0; d < 4; ++d) if (c + gridmath::kNeighbours4[size_t(d)] == from && roads.stopSignAt(c, d, post, facing)) { clear = std::min(clear, line - front); hold = true; } if (hold) break; }
             if (hold && (!patient || me.waiting < 5.0f + float(self % 5))) { clear = std::min(clear, line - front); break; }
         }
 
@@ -845,8 +846,13 @@ void Traffic::eachLamp(const RoadNetwork& roads, const std::function<void(const 
             if (!roads.signalAt(c, d, at, facing)) continue;
             const Light l = signal(roads, c, d >= 2);
             // Red goes straight to green over here. One head over the lane, one on the post.
-            const int lit = l == Light::Green ? 2 : l == Light::Amber ? 1 : 0; const float a = facing * kDeg2Rad;
-            Vec3 heads[4]; const int count = roads.signalHeads(c, d, heads); for (int q = 0; q < count; ++q) { const Vec3& h = heads[q]; emit(at + Vec3{h.x * std::cos(a) + h.z * std::sin(a), h.y, -h.x * std::sin(a) + h.z * std::cos(a)}, facing, lit); }
+            const float a = facing * kDeg2Rad; Vec3 heads[4]; const int count = roads.signalHeads(c, d, heads);
+            for (int q = 0; q < count; ++q) {
+                const Vec3 h = heads[q], from = at + Vec3{h.x * std::cos(a) + h.z * std::sin(a), h.y, -h.x * std::sin(a) + h.z * std::cos(a)};
+                if (!region::uk()) { emit(from, facing, l == Light::Green ? 2 : l == Light::Amber ? 1 : 0); continue; }
+                // Two-faced, and red comes back with amber before it is green.
+                for (float turn : {0.0f, 180.0f}) { if (l == Light::Red || l == Light::RedAmber) emit(from, facing + turn, 0); if (l == Light::Amber || l == Light::RedAmber) emit(from, facing + turn, 1); if (l == Light::Green) emit(from, facing + turn, 2); }
+            }
             emit(at, facing, l == Light::Red ? 4 : 3);          // the red and green man
         }
 }

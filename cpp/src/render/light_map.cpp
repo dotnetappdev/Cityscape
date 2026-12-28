@@ -85,14 +85,14 @@ void LightMap::rebuild(const WorldGrid& grid, const RoadNetwork& roads,
     gl::ActiveTexture(gl::TEXTURE0);
 }
 
-void LightMap::apply(const Shader& shader, float homes, float work) const {
+void LightMap::apply(const Shader& shader, float homes, float work, float time) const {
     if (texture_ == 0) { applyNone(shader); return; }
     gl::ActiveTexture(gl::TEXTURE0 + 3);
     gl::BindTexture(gl::TEXTURE_2D, texture_);
     gl::ActiveTexture(gl::TEXTURE0);
     shader.set("uLightMap", 3);
     shader.set("uLightScale", Vec2{float(kPerTile) / float(width_), float(kPerTile) / float(depth_)});
-    shader.set("uWindowsLit", Vec2{homes, work});
+    shader.set("uWindowsLit", Vec2{homes, work}); shader.set("uRoomTime", time);
 }
 
 void LightMap::applyNone(const Shader& shader) {

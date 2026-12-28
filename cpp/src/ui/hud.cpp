@@ -1,3 +1,4 @@
+#include "world/region.h"
 #include "sim/construction.h"
 #include "ui/hud.h"
 #include "buildings/mods.h"
@@ -59,6 +60,7 @@ bool UiSettings::load(const std::string& path) {
         if (key == "colours")  colourSafe   = value != 0;
         if (key == "sound")    soundPercent = std::clamp(value, 0, 100);
         if (key == "music")    musicPercent = std::clamp(value, 0, 100);
+        if (key == "region") region = std::clamp(value, 0, 1);
         if (key == "background") background = std::clamp(value, 0, 2);
     }
     return true;
@@ -66,7 +68,7 @@ bool UiSettings::load(const std::string& path) {
 bool UiSettings::save(const std::string& path) const {
     std::ofstream out(path);
     out << "text " << textPercent << "\ncontrast " << int(highContrast)
-        << "\ncolours " << int(colourSafe) << "\nsound " << soundPercent << "\nmusic " << musicPercent << "\nbackground " << background << "\ngraphics " << graphics << "\nsharpness " << sharpness << "\ncard " << card << "\n";
+        << "\ncolours " << int(colourSafe) << "\nsound " << soundPercent << "\nmusic " << musicPercent << "\nbackground " << background << "\nregion " << region << "\ngraphics " << graphics << "\nsharpness " << sharpness << "\ncard " << card << "\n";
     return bool(out);
 }
 
@@ -1298,7 +1300,7 @@ void Hud::drawJunction(Frame& f) {
     f.close(x + w - 44, y + 12);
     f.text(x + 16, y + 54, 13, junction_.jam > 0.6f ? t.bad : t.dim, junction_.jam > 0.6f ? "Badly jammed" : junction_.jam > 0.3f ? "Busy, but moving" : "Flowing well");
     RoadNetwork::Control c = junction_.control; const RoadNetwork::Control was = c;
-    const struct { J k; const char* n; } kinds[] = {{J::Automatic, "Automatic"}, {J::Lights, "Traffic lights"}, {J::Roundabout, "Roundabout"}, {J::GiveWay, "Stop signs"}};
+    const struct { J k; const char* n; } kinds[] = {{J::Automatic, "Automatic"}, {J::Lights, "Traffic lights"}, {J::Roundabout, "Roundabout"}, {J::GiveWay, region::uk() ? "Give way" : "Stop signs"}};
     for (int i = 0; i < 4; ++i) { const bool can = kinds[i].k != J::Roundabout || junction_.ways == 4; if (f.button(x + 14 + float(i % 2) * 152, y + 74 + float(i / 2) * 42, 148, 36, kinds[i].n, c.kind == kinds[i].k, can, 13)) c.kind = kinds[i].k; }
     static const char* say[] = {"The city decides what suits it.", "Best where two busy roads cross.", "Keeps moving. Good for steady traffic.", "Fine for quiet streets."};
     f.text(x + 16, y + 176, 13, t.dim, junction_.ways < 4 && c.kind == J::Automatic ? "Three ways in, so no roundabout here." : say[int(c.kind)]);

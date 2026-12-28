@@ -165,7 +165,7 @@ void MainMenu::refreshPreview() {
 void MainMenu::newCity(Frame& f) {
     if (previewStale_) refreshPreview();
     const bool wide = f.W() >= 860;
-    const float w = std::min(f.W() - 20, wide ? 880.0f : 460.0f), h = std::min(f.H() - 16, wide ? 620.0f : 660.0f);
+    const float w = std::min(f.W() - 20, wide ? 880.0f : 460.0f), h = std::min(f.H() - 16, wide ? 682.0f : 722.0f);
     const float x = (f.W() - w) * 0.5f, y = (f.H() - h) * 0.5f;
     f.panel(x, y, w, h);
     f.text(x + 26, y + 36, 24, kGold, "Start a new city");
@@ -209,6 +209,9 @@ void MainMenu::newCity(Frame& f) {
     };
     choice("Size", size_, 3, [](int i) { return std::string(kSizes[i].name); }, [](int i) { return std::to_string(kSizes[i].tiles) + " tiles across"; }, true);
     choice("Money to start with", money_, 3, [](int i) { return std::string(kMoney[i].name); }, [](int i) { return "$" + commas(kMoney[i].funds); }, false);
+    f.text(lx, cy + 8, 14, kDim, "Streets and vehicles");
+    { const float cw = (lw - 8) * 0.5f; const char* names[] = {"USA", "UK"}; for (int i = 0; i < 2; ++i) if (f.item(lx + float(i) * (cw + 8), cy + 20, cw, 34, names[i], true, region_ == i, "", 15, TextAlign::Centre)) region_ = i; }
+    cy += 62;
     f.text(lx, cy + 8, 14, kDim, "Start in the");
     for (int i = 0; i < kAges; ++i) { const float cw = (lw - 8 * float(kAges - 1)) / float(kAges); std::string n = Ages::name(i); if (f.item(lx + float(i) * (cw + 8), cy + 20, cw, 34, n, true, age_ == i, "", lw > 420 ? 11.5f : 10.5f, TextAlign::Centre)) age_ = i; }
     cy += 64;
@@ -265,7 +268,7 @@ void MainMenu::load(Frame& f) {
 }
 
 void MainMenu::settingsScreen(Frame& f) {
-    const float w = std::min(f.W() - 20, 480.0f), h = 436, x = (f.W() - w) * 0.5f, y = std::max(8.0f, (f.H() - h) * 0.5f);
+    const float w = std::min(f.W() - 20, 480.0f), h = 500, x = (f.W() - w) * 0.5f, y = std::max(8.0f, (f.H() - h) * 0.5f);
     f.panel(x, y, w, h);
     f.text(x + 26, y + 36, 24, kGold, "Settings");
     f.text(x + 26, y + 88, 16, kInk, "Text and menu size");
@@ -286,6 +289,7 @@ void MainMenu::settingsScreen(Frame& f) {
     };
     level(y + 246, "Sounds", f.settings.soundPercent);
     level(y + 298, "Music", f.settings.musicPercent);
+    f.text(x + 26, y + 372, 16, kInk, "Streets and vehicles"); for (int i = 0; i < 2; ++i) if (f.item(x + w - 200 + float(i) * 88, y + 350, 82, 42, i ? "UK" : "USA", true, region_ == i, "", 16, TextAlign::Centre) && region_ != i) { region_ = i; action_ = Action::RegionChanged; }
     if (f.item(x + 26, y + h - 62, 110, 42, "Back", true, false, "", 17, TextAlign::Centre)) open(Screen::Title, inGame_);
 }
 
@@ -294,7 +298,7 @@ MainMenu::Action MainMenu::draw(UiRenderer& ui, const InputState& input, UiSetti
     const float base = clampf(float(ui.screenHeight()) / pixelScale / 900.0f, 0.8f, 3.0f);
     // Never so large that a screen's own buttons fall off the edge.
     const float want = base * float(settings.textPercent) / 100.0f;
-    const float fit = std::min(float(ui.screenWidth()) / pixelScale / 480.0f, float(ui.screenHeight()) / pixelScale / (screen_ == Screen::NewCity ? 620.0f : 560.0f));
+    const float fit = std::min(float(ui.screenWidth()) / pixelScale / 480.0f, float(ui.screenHeight()) / pixelScale / (screen_ == Screen::NewCity ? 690.0f : 560.0f));
     Frame f{*this, ui, input, settings, std::min(want, std::max(fit, 0.6f)) * pixelScale, time};
 
     if (count_ > 0 && !input.pressed(Key::Enter)) {

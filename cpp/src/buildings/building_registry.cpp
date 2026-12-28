@@ -7,6 +7,7 @@
 
 namespace cityscape {
 
+
 const char* describe(PlacementResult result) {
     switch (result) {
         case PlacementResult::Ok:               return "Ready to build";
