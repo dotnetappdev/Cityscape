@@ -1,5 +1,6 @@
 #include "world/region.h"
 #include "agents/player.h"
+#include "agents/indoors.h"
 
 #include "mesh/aircraft_mesh.h"
 #include "mesh/building_mesh.h"
@@ -208,7 +209,7 @@ void Player::update(World w, const Controls& c, float dt) {
 }
 
 void Player::walk(World& w, const Controls& c, float dt) {
-    Life& me = w.city.life;
+    Life& me = w.city.life; me.pass(dt);
     heading_ -= c.turn; pitch_ = clampf(pitch_ + c.look, -60, 50);
     const Vec3 f = facing(heading_), r = rightOf(f); Vec3 go = f * c.ahead + r * c.side; const float n = go.length(); if (n > 1) go = go / n;
     float level = 0; const bool water = wet(w, at_, level); swimming_ = water && at_.y < level + 0.05f && level - w.grid.sampleHeight(at_.x, at_.z) > 0.12f;
@@ -391,6 +392,7 @@ void Player::openDoor(World& w, const BuildingInstance& b) {
     // Shops you walk round. The older ages keep to stalls.
     const bool hospital = b.def->archetype == BuildingArchetype::Hospital && (b.def->id == "hospital" || b.def->id == "clinic");
     if (hospital && w.city.ages.age >= 2 && b.hasPower && b.staffedJobs > 0) { place_ = door_ = b.id; pace_ = 0; return; }
+    if (w.city.ages.age >= 2 && Indoors::fits(*b.def) && (b.def->residents > 0 || (b.hasPower && b.staffedJobs > 0))) { place_ = door_ = b.id; pace_ = 0; return; }
     if (b.isShop() && w.city.ages.age >= 2 && b.def->id != "market" && b.def->id != "travel_agent") {
         if (b.hasPower && b.staffedJobs > 0) { place_ = door_ = b.id; pace_ = 0; return; }
         say(b.hasPower ? "Closed. Nobody has come to work here." : "Closed. The power is off."); cues_.push_back(Cue::Miss); return;
@@ -424,7 +426,7 @@ void Player::choose(World& w, int what) {
     switch (what) {
         case kDoctor: me.health = 100; fade_ = 1.2f; say("Good as new."); break;
         case kEat: me.energy = 100; me.health = std::min(100.0f, me.health + 8); say("That hit the spot. Your energy is full."); break;
-        case kClothes: me.seed = me.seed * 1664525u + 1013904223u; me.outfit = 0; role_ = 0; say("A whole new you."); break;
+        case kClothes: me.wear = 1 + rng_.range(0, 4) + 8 * rng_.range(0, 8); me.outfit = 0; role_ = 0; say("A whole new you."); break;
         case kRest: me.energy = 100; me.health = std::min(100.0f, me.health + 25); fade_ = 1.8f; w.city.clockOffset += std::fmod(7.5 - std::fmod(w.city.elapsedDays + w.city.clockOffset, 24.0) + 24.0, 24.0); say("Good morning."); break;
         case kClass: ++me.skill; fade_ = 1.2f; say("Class passed. You will earn more from now on."); break;
         case kLight: fly(w, Craft::Light); break;
@@ -659,10 +661,10 @@ void Player::describe(const World& w) {
 }
 
 int Player::body(int pose, bool keeper) {
-    const uint32_t seed = keeper ? 5151u : seed_; const int role = keeper ? 0 : role_; const int64_t key = (int64_t(seed) << 24) ^ (int64_t(role) << 16) ^ (int64_t(pose) << 1) ^ int64_t(keeper);
+    const uint32_t seed = keeper ? 5151u : seed_; const int role = keeper ? 0 : role_; const int64_t key = (int64_t(seed) << 24) ^ (int64_t(role) << 16) ^ (int64_t(pose) << 1) ^ int64_t(keeper) ^ (int64_t(wear_) << 56) ^ (int64_t(sex_) << 62);
     if (const auto it = models_.find(key); it != models_.end()) return it->second;
     citizenmesh::Kit kit; kit.top = palette::hex("E8B92C"); kit.legs = palette::hex("22262C"); kit.shorts = true;
-    return models_[key] = batch_.add([&](MeshBuilder& mb) { citizenmesh::build(mb, CitizenRole(std::clamp(role, 0, int(CitizenRole::Count) - 1)), int32_t(seed & 0x7FFFFFFF), pose, 1, keeper ? &kit : nullptr); });
+    return models_[key] = batch_.add([&](MeshBuilder& mb) { const citizenmesh::Look me = citizenmesh::self(seed, sex_); if (!keeper) citizenmesh::wearing(wear_); citizenmesh::build(mb, CitizenRole(std::clamp(role, 0, int(CitizenRole::Count) - 1)), int32_t(seed & 0x7FFFFFFF), pose, 1, keeper ? &kit : nullptr, keeper ? nullptr : &me); citizenmesh::wearing(0); });
 }
 
 int Player::machine(const Ride& r) {
@@ -678,7 +680,7 @@ int Player::machine(const Ride& r) {
 }
 
 void Player::place(const World& w, float dt) {
-    (void)dt; batch_.begin(); seed_ = w.city.life.seed;
+    (void)dt; batch_.begin(); seed_ = w.city.life.seed; wear_ = w.city.life.wear; sex_ = w.city.life.sex;
     enum { kRotor = -100000, kBall, kPuck, kOval, kBat, kArrow, kSmall, kTennis, kRacket, kStick };
     const auto model = [&](int64_t key, auto&& build) { const auto it = models_.find(key); return it != models_.end() ? it->second : models_[key] = batch_.add(build); };
     const auto craft = [&](const Ride& r) {

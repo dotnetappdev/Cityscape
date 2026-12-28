@@ -9,6 +9,8 @@
 
 #include "agents/player.h"
 
+#include <array>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -16,11 +18,21 @@ namespace cityscape {
 
 class Indoors {
 public:
-    enum class Kind : uint8_t { Grocer = 0, Clothes, Books, Cafe, Hospital, Count };
+    enum class Kind : uint8_t { Grocer = 0, Clothes, Books, Cafe, Hospital, Home, Flats, Office, Count };
     static constexpr int kShops = 4;
     enum class Exit : uint8_t { None = 0, Door, Work, Ambulance, Helicopter };
 
     bool on() const { return on_; }
+    // What there is inside a building, or Count for nothing to walk round.
+    static Kind insideOf(const BuildingDef& d);
+    static bool fits(const BuildingDef& d) { return insideOf(d) != Kind::Count; }
+    float hour = 12;
+    bool takeSleep() { const bool s = slept_; slept_ = false; return s; }
+    // For tests and pictures: straight to a storey, or something to do.
+    void visitStorey(int n, bool mine, Life& me) { if (kind_ == Kind::Home) { floor_ = std::clamp(n, 0, 1); blocks_ = storey_[floor_].blocks; open_ = storey_[floor_].open; } else if (kind_ > Kind::Home) { if (n != floor_) layStorey(n); if (mine) { me.flat = homeFlat_ = floor_ * 10 + 2; me.home = building_; own_ = true; layFlat(true); } } }
+    int  storey() const { return floor_; }
+    void trial(Life& me);
+    void doing(int what, Life& me) { begun_ = -1; act(what, me); }
     Kind kind() const { return kind_; }
     void begin(const BuildingInstance& b, const Life& me, const AgentManager& agents, float hour, bool wet, int force = -1);
     void end() { on_ = false; }
@@ -28,9 +40,9 @@ public:
     void update(const Player::Controls& c, Life& me, float dt);
     void look(Camera& camera) const;
     // The room and everybody in it; the ceiling is left out when shadows are cast from the lamps.
-    void drawRoom(bool ceiling) const { room_.draw(); if (ceiling) ceiling_.draw(); batch_.draw(); }
+    void drawRoom(bool ceiling) const { if (kind_ == Kind::Home && !flat_) { if (ceiling || floor_ == 0) room_.draw(); if (ceiling || floor_ == 1) upper_.draw(); } else room_.draw(); if (ceiling) ceiling_.draw(); batch_.draw(); }
     // What can be seen through the window.
-    void drawStreet() const { street_.draw(); traffic_.draw(); }
+    void drawStreet() const { if (kind_ != Kind::Flats || floor_ == 0 || flat_) street_.draw(); if (floor_ == 0 || kind_ == Kind::Home) traffic_.draw(); }
     const Player::View& view() const { return view_; }
     std::vector<Player::Cue> takeCues() { std::vector<Player::Cue> c; c.swap(cues_); return c; }
     Exit wants() const { return exit_; }
@@ -51,11 +63,11 @@ private:
     struct Block { float x, z, hw, hd, tall; };
     struct Spot  { Vec3 at; float face; int good; };        // somewhere to stand, and what is in reach
     struct Seat  { Vec3 at; float face; Vec3 step; int who = -1; };
-    enum class Doing : uint8_t { Browse, Look, Queue, Pay, ToSeat, Sit, Leave, Away, Keep, Doctor, Called, Seen, Rounds, Tend, Bed };
+    enum class Doing : uint8_t { Browse, Look, Queue, Pay, ToSeat, Sit, Leave, Away, Keep, Doctor, Called, Seen, Rounds, Tend, Bed, Desk };
     struct Someone {
         uint32_t seed = 1; CitizenRole role = CitizenRole::Resident; citizenmesh::Look look; std::string name, thought;
         Vec3 at{}; float face = 0, stride = 0, pace = 0; Doing doing = Doing::Browse; float left = 0; int spot = -1, seat = -1, visits = 0, pose = 0, place = -1, said = 0;
-        Vec3 to{}, aim{}; std::vector<uint16_t> far; float stuck = 0, idle = 0; bool bag = false, coat = false; int ticket = 0;
+        Vec3 to{}, aim{}; std::vector<uint16_t> far; float stuck = 0, idle = 0; bool bag = false, coat = false; int ticket = 0, age = 30, storey = 0;
     };
 
     void  lay(uint32_t seed, bool large);
@@ -71,6 +83,24 @@ private:
     bool  care(Someone& s, int index, float dt);            // true if it has seen to them
     void  visit(const Player::Controls& c, Life& me, float dt);
     std::string standing(const Life& me) const;
+    // Homes, flats and offices: more than one storey, and things to do in them.
+    enum What { Leave = 1, Toilet, Basin, Shower, BedDo, Wardrobe, Telly, Fridge, Cooker, Phone, Lift, StairsUp, StairsDown, FlatDoor, Reception, Desk, Coffee, Claim,
+                Wee, Poo, Hands, Teeth, Shave, Night, Nap, Cuddle, Wear0, Wear1, Wear2, Wear3, Wear4, Wear5, Football, News, Film, Cartoon, Play, Off, Cook, Snack, Ask0, Ask1, Ask2, Chat, Flirt, Hug, Kiss, Dance, Together, Bye, Work_, Car_, Heli_, Class_, Go0 = 200 };
+    struct Thing { Vec3 at; int what; float reach; Vec3 stand; float face; int storey; };
+    struct Storey { std::vector<Block> blocks; std::vector<uint8_t> open; };
+    void  house(uint32_t seed);
+    void  layFlat(bool from);                                // your own flat, from the landing
+    void  layStorey(int n);                                  // a storey of flats or offices
+    void  arrive(const BuildingInstance& b, const Life& me, const AgentManager& agents, float hour, bool wet);
+    void  dwell(const Player::Controls& c, Life& me, float dt);
+    void  act(int what, Life& me);
+    void  done(int what, Life& me);
+    bool  romance(const Life& me) const;                    // a man and a woman, both grown up, and neither with anybody else
+    void  potter(Someone& s, float dt);
+    void  tellyGame(const Player::Controls& c, Life& me, float dt);
+    void  placeThings();
+    int   thing(uint64_t key, const std::function<void(MeshBuilder&)>& build);
+    float under(const Vec3& p) const;                        // how high the floor is
     void  street(uint32_t seed);
     void  send(Someone& s, const Vec3& to);
     bool  goes(Someone& s, float dt);                       // true once there
@@ -93,6 +123,12 @@ private:
     // Waiting your turn. `doctorWith_` is who is in there: nobody, a person, or you.
     static constexpr int kYou = 999; int tickets_ = 0, myTicket_ = 0, doctorWith_ = -1, chair_ = -1; float seeing_ = 0; bool menu_ = false, treated_ = false; std::string doctor_; std::vector<Vec3> bedside_; std::vector<float> bedsideFace_;
     std::string note_; float noteFor_ = 0;
+    int floor_ = 0, floors_ = 1, beginFloor_ = 0, begun_ = 0, channel_ = 0, friend_ = -1, coming_ = -1; bool flat_ = false, slept_ = false, own_ = false, evening_ = false; uint32_t seed_ = 1; const BuildingDef* def_ = nullptr;
+    std::vector<Thing> things_; Storey storey_[2]; Mesh upper_; std::vector<std::pair<std::string, int>> ask_; std::string asking_;
+    Vec3 telly_{}; float tellyFace_ = 0, begunFor_ = 0, streetDrop_ = 0, black_ = 0, comesIn_ = 0, chatty_ = 0; Vec3 actAt_{}, actBack_{}; float actFace_ = 0; int actPose_ = 0, sofa_ = -1; std::vector<Vec3> beds_; Vec3 curtain_{}; Color cover_;
+    float liftOpen_ = 1, liftFor_ = -1, liftWhole_ = 1; float startZ_ = 1.0f; int liftTo_ = 0; bool liftHalf_ = false; int homeFlat_ = -1;
+    struct { bool on = false; float ballX = 0, ballY = 0.2f, vx = 0.5f, vy = 0.7f, bat = 0; int score = 0, lives = 3, level = 1; std::array<uint8_t, 40> brick{}; } game_;
+    std::vector<Someone> friends_;
     Mesh room_, ceiling_, street_; ActorBatch batch_, traffic_; std::vector<int> cars_; std::unordered_map<uint64_t, int> bodies_;
     std::vector<Player::Cue> cues_; Player::View view_; Rng rng_{7};
 };

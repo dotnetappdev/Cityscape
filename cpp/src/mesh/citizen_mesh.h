@@ -32,7 +32,7 @@ inline constexpr int kWalkPoses = 16, kRun = kWalkPoses;       // and the next s
 inline constexpr int kStand = kWalkPoses * 2, kWork = kStand + 1, kCheer = kStand + 2, kPoses = kStand + 3;
 // On a bicycle (eight positions of the pedals), and sitting down with the hips
 // just above y=0. These are not part of kPoses.
-inline constexpr int kRide = 100, kSit = 120, kSitCheer = 121, kBench = 122, kBenchCheer = 123;      // a bench is low, with the row below to put your feet on
+inline constexpr int kRide = 100, kSit = 120, kSitCheer = 121, kBench = 122, kBenchCheer = 123, kDesk = 124, kHandUp = 125;      // a bench is low, with the row below to put your feet on
 // Two more ways of standing about: talking with the hands, and on the phone.
 inline constexpr int kTalk = 130, kPhone = 131;
 // Ground an adult covers in one full stride.
@@ -57,6 +57,10 @@ struct Look { bool woman = false; Stage stage = Stage::Adult; bool expecting = f
 // few hundred shapes serve a city where nobody looks quite like anybody else.
 struct Dye { enum { Skin = 0, Hair, Eye, Lip, Top, Legs, Shoe, Inner, Extra, Count }; Color c[Count]; };
 Dye dress(uint32_t seed, const Color& skin, const Color& hair, const Color& eye, bool woman, Stage stage);
+// What the player has put on, from the wardrobe: 0 for their usual clothes, otherwise the style and, times eight, the colour. Only for bodies built while it is set.
+void wearing(int what);
+// The player's own body: the same person whatever they are dressed as.
+Look self(uint32_t seed, int sex);
 Color skinColour(float tone);                               // 0 palest, 1 darkest
 // The same for a photographed body, where the marks are the first few dyes.
 struct Dyes { uint8_t of[16] = {}; };

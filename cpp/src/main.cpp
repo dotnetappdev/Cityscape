@@ -194,7 +194,7 @@ int main(int argc, char** argv) {
     std::string lookFor; float lookFrom = 0.8f, lookTurn = 35.0f; int lookId = -1;
     std::string filmPath, filmFollow; float filmSeconds = 10.0f, filmSpeed = 1.0f; int filmRate = 24, filmRide = -1; bool filmRateGiven = false; bool forcedPhoto = false;
     std::string playAs, playNear; std::vector<std::pair<float, std::string>> playScript;
-    int startAge = kAges - 1, startRegion = -1, switchTo = -1, shopKind = -1; bool shopAt = false, shopTest = false; float hurt = 0; float shopX = 0, shopZ = 0, shopYaw = 0; int disastersOnly = -1; bool listBuildings = false;
+    int startAge = kAges - 1, startRegion = -1, switchTo = -1, shopKind = -1; bool shopAt = false, shopTest = false; float hurt = 0; float shopX = 0, shopZ = 0, shopYaw = 0; int disastersOnly = -1; bool listBuildings = false; int roomFloor = -1; bool roomMine = false; std::vector<int> roomDo;
     bool disastersOften = false, disasterLook = false, disasterRebuild = false;
     float rideClock = 0.0f, disasterTime = 0.0f; std::string forcedDisaster, siteOf, stand; int standAt[3] = {}; float siteAt = 0.5f;
     std::vector<std::vector<float>> filmShots;      // seconds, x, z, distance, pitch, yaw, height
@@ -262,6 +262,9 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--hurt") && i + 1 < argc) hurt = float(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--shop-test")) shopTest = true;
         else if (!std::strcmp(a, "--shop-at") && i + 3 < argc) { shopAt = true; shopX = float(std::atof(argv[++i])); shopZ = float(std::atof(argv[++i])); shopYaw = float(std::atof(argv[++i])); }
+        else if (!std::strcmp(a, "--room-floor") && i + 1 < argc) roomFloor = std::atoi(argv[++i]);
+        else if (!std::strcmp(a, "--room-mine")) roomMine = true;
+        else if (!std::strcmp(a, "--room-do") && i + 1 < argc) roomDo.push_back(std::atoi(argv[++i]));
         else if (!std::strcmp(a, "--region") && i + 1 < argc) startRegion = !std::strcmp(argv[++i], "uk") || !std::strcmp(argv[i], "UK") ? 1 : 0;
         else if (!std::strcmp(a, "--list-buildings")) listBuildings = true;
         else if (!std::strcmp(a, "--disasters-often")) disastersOften = true;
@@ -1070,8 +1073,8 @@ int main(int argc, char** argv) {
         }
         stepIn(camera.focus(), 0); if (!playNear.empty() && !player.goTo(world(), playNear)) std::printf("play     : no %s\n", playNear.c_str());
         static const char* crafts[] = {"car", "heli", "light", "airliner", "jet"}; static const char* games[] = {"penalties", "ice", "hoops", "fieldgoals", "batting", "golf", "rally"}; bool ok = playAs == "walk";
-        if (playAs == "shop") for (const BuildingInstance& b : registry.buildings()) if ((b.isShop() || b.def->id == playNear) && b.def->id != "travel_agent" && b.def->id != "market" && !ok && (playNear.empty() || b.def->id == playNear)) { player.goTo(world(), b.def->id); room.begin(b, city.life, agents, city.hour, false, shopKind); if (shopAt) room.stand(shopX, shopZ, shopYaw); if (hurt > 0) city.life.health = hurt; ok = true;
-            if (shopTest) for (int k = 0; k < 4; ++k) { if (k && room.kind() == Indoors::Kind::Hospital) break; room.begin(b, city.life, agents, 13.0f, false, k); room.stand(-2.2f, 3.4f, 0.0f); int bad = 0, worst = 0; const int frames = 30 * 600; for (int f = 0; f < frames; ++f) { Player::Controls c; c.ahead = (f / 60) % 3 ? 1.0f : 0.0f; c.turn = float((f * 7919) % 11 - 5) * 1.6f; room.update(c, city.life, 1.0f / 30.0f); (void)room.takeCues(); const int n = room.tangled(); bad += n; worst = std::max(worst, n); } std::printf("shop test: %s kind %d, %d customers, %d served in ten minutes, %d gave up on a path, tangled %.3f on average, %d at worst, %d shelves out of reach\n", b.def->id.c_str(), k, room.customers(), room.served(), room.gaveUp(), double(bad) / frames, worst, room.cutOff()); std::fflush(stdout); } }
+        if (playAs == "shop") for (const BuildingInstance& b : registry.buildings()) if ((b.isShop() || b.def->id == playNear) && b.def->id != "travel_agent" && b.def->id != "market" && !ok && (playNear.empty() || b.def->id == playNear)) { player.goTo(world(), b.def->id); room.begin(b, city.life, agents, city.hour, false, shopKind); for (int i = 0; i < 3; ++i) room.update({}, city.life, 0.02f); if (roomFloor >= 0) room.visitStorey(roomFloor, roomMine, city.life); if (shopAt) room.stand(shopX, shopZ, shopYaw); for (int what : roomDo) { if (what < 0) { for (int i = 0; i < -what; ++i) { Player::Controls c; room.update(c, city.life, 0.1f); } } else room.doing(what, city.life); } (void)room.takeCues(); if (hurt > 0) city.life.health = hurt; ok = true;
+            if (shopTest && room.kind() > Indoors::Kind::Hospital) room.trial(city.life); else if (shopTest) for (int k = 0; k < 4; ++k) { if (k && room.kind() >= Indoors::Kind::Hospital) break; room.begin(b, city.life, agents, 13.0f, false, k); room.stand(-2.2f, 3.4f, 0.0f); int bad = 0, worst = 0; const int frames = 30 * 600; for (int f = 0; f < frames; ++f) { Player::Controls c; c.ahead = (f / 60) % 3 ? 1.0f : 0.0f; c.turn = float((f * 7919) % 11 - 5) * 1.6f; room.update(c, city.life, 1.0f / 30.0f); (void)room.takeCues(); const int n = room.tangled(); bad += n; worst = std::max(worst, n); } std::printf("shop test: %s kind %d, %d customers, %d served in ten minutes, %d gave up on a path, tangled %.3f on average, %d at worst, %d shelves out of reach\n", b.def->id.c_str(), k, room.customers(), room.served(), room.gaveUp(), double(bad) / frames, worst, room.cutOff()); std::fflush(stdout); } }
         for (int i = 1; i < 5; ++i) if (playAs == crafts[i]) ok = player.fly(world(), Player::Craft(i));
         for (int i = 0; i < 7; ++i) if (playAs == games[i]) ok = player.play(world(), Player::Game(i));
         if (playAs == "police" || playAs == "fire" || playAs == "ambulance") { player.drive(world(), playAs == "police" ? VehicleKind::PoliceCar : playAs == "fire" ? VehicleKind::FireEngine : VehicleKind::Ambulance, 0); ok = true; } if (playAs == "car") { player.drive(world(), VehicleKind::Sports, 1); ok = true; } if (playAs == "work") ok = player.work(world());
@@ -1367,8 +1370,9 @@ int main(int argc, char** argv) {
                 else { if (gameSpeed > 0.0f) away.update(c, city.ages, city.funds, std::min(dt, 0.1f)); cue(away.takeCues()); if (away.wantsHome()) { backHome(); hud.notify("Home again, and the whole city is out to meet you", current); sound.play(Sfx::Cheer, 0.9f * float(hud.settings().soundPercent) / 100.0f); } else away.look(camera); }
             } else
             if (room.on()) {
-                if (keys.pressed(Key::Escape)) c.back = true;
+                if (keys.pressed(Key::Escape)) c.back = true; room.hour = city.hour;
                 if (gameSpeed > 0.0f) room.update(c, city.life, std::min(dt, 0.1f)); cue(room.takeCues());
+                if (room.takeSleep()) city.clockOffset += std::fmod(7.5 - std::fmod(city.elapsedDays + city.clockOffset, 24.0) + 24.0, 24.0);
                 if (room.wants() != Indoors::Exit::None) { const int to = int(room.wants()) - 1; room.end(); player.comeOut(world(), to); player.look(camera, world()); } else room.look(camera);
             } else {
             if (keys.pressed(Key::Escape)) { if (player.mode() == Player::Mode::Walk || player.mode() == Player::Mode::Drive || player.mode() == Player::Mode::Fly) { const Vec3 where = player.at(); player.leave(); camera.stepOff(); camera.setFocus(where); camera.setDistance(18.0f); camera.setPitch(26.0f); hud.notify("You are the mayor again", current); } else c.back = true; }
@@ -2021,7 +2025,7 @@ int main(int argc, char** argv) {
                 agents.initialise(*grid, roads, grid->seed() ^ 0x4A9E ^ city.ages.age); agents.follow(*grid, roads, trafficPlan()); shopsAt = -1.0; lightsAt = -1.0e9;
                 sim.announce(city, std::string("Welcome to the ") + Ages::name(city.ages.age), Ages::info(city.ages.age).opens, 1, camera.focus()); if (city.ages.age == int(Age::Machine)) sim.announce(city, "Time for electricity", "Build a power station, and brick houses will replace the old ones a few at a time", 0, camera.focus()); sound.play(Sfx::Fanfare, float(hud.settings().soundPercent) / 100.0f); sound.play(Sfx::Cheer, 0.7f * float(hud.settings().soundPercent) / 100.0f);
             }
-            if (act.walk) { Vec3 where = camera.focus(); if (act.walkAs) for (int i = 0; i < agents.personCount(); ++i) if (const AgentManager::Person p = agents.person(i); p.valid && p.seed == act.walkAs) where = p.at; letGo(); stepIn(where, act.walkAs); }
+            if (act.walk) { Vec3 where = camera.focus(); if (act.walkAs) for (int i = 0; i < agents.personCount(); ++i) if (const AgentManager::Person p = agents.person(i); p.valid && p.seed == act.walkAs) { where = p.at; city.life.age = p.age; city.life.sex = p.look.woman ? 2 : 1; city.life.partner = 0; city.life.together = 0; city.life.close = 0; } letGo(); stepIn(where, act.walkAs); }
             if (act.junction) { roads.setControl(hud.junction().at, hud.junction().control); roads.refresh(*grid); agents.follow(*grid, roads, trafficPlan()); sound.play(Sfx::Road, 0.6f * float(hud.settings().soundPercent) / 100.0f); }
             if (act.disaster >= 0) { if (city.disasters.begin(Calamity(act.disaster), *grid, registry)) { hud.openWindow(Hud::Window::None); if (gameSpeed <= 0.0f || gameSpeed > 1.0f) gameSpeed = 1.0f; const Disasters& d = city.disasters; camera.setFocus(d.kind == Calamity::Tornado ? d.from + d.heading * 18.0f : d.at); camera.setDistance(std::clamp(camera.distance(), 26.0f, 45.0f)); sayDisaster = true; } else hud.notify("There is nowhere here for that to happen", current); }
             if (act.rebuild) { const int back = city.disasters.rebuild(*grid, roads, registry, city.funds); hud.notify(back == 1 ? "One building stands again" : std::to_string(back) + " buildings stand again", current); sound.play(Sfx::Build, 0.8f * float(hud.settings().soundPercent) / 100.0f); }

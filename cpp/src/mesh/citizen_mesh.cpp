@@ -368,6 +368,10 @@ Dye dress(uint32_t seed, const Color& skinTone, const Color& hairTone, const Col
 
 static void drawBaby(MeshBuilder& mb, const Dye& dye);
 static void drawPram(MeshBuilder& mb, const Color& hood);
+static int gWear = 0;
+void wearing(int what) { gWear = what; }
+Look self(uint32_t seed, int sex) { Rng rng(int32_t(seed & 0x7FFFFFFF)); (void)rng.chance(0.14f); Look l; l.woman = rng.chance(0.5f); if (sex) l.woman = sex == 2; l.stage = Stage::Adult; return l; }
+
 static void draw(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int detail, const Kit* kit, const Look* look);
 // Drawn at their own size, and stood down to the city's.
 void baby(MeshBuilder& mb, const Dye& dye) { mb.pushMatrix(); mb.scale(scale::inPlot()); drawBaby(mb, dye); mb.popMatrix(); }
@@ -596,7 +600,7 @@ static void draw(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int 
     } else if (pose == kTalk) { arm[0] = 0.30f; elbow[0] = 1.35f; inward[0] = -0.05f; arm[1] = 0.16f; elbow[1] = 1.0f; inward[1] = 0.25f; turn = 0.08f; }
     else if (pose == kPhone) { arm[1] = 0.42f; elbow[1] = 1.70f; inward[1] = 0.35f; arm[0] = 0.02f; turn = -0.05f; }
     else if (pose >= kSit) {
-        for (int s = 0; s < 2; ++s) { swing[s] = pose >= kBench ? 2.00f : 1.42f; knee[s] = pose >= kBench ? 1.86f : 1.32f; { const bool up = pose == kSitCheer || pose == kBenchCheer; arm[s] = up ? 2.75f - 0.2f * float(s) : pose >= kBench ? 0.80f : 0.62f; elbow[s] = up ? 0.2f : 0.62f; } }
+        for (int s = 0; s < 2; ++s) { const bool low = pose == kBench || pose == kBenchCheer; swing[s] = low ? 2.00f : 1.42f; knee[s] = low ? 1.86f : 1.32f; if (pose >= kDesk) { const bool high = pose == kHandUp && s == 0; arm[s] = high ? 2.95f : 0.98f; elbow[s] = high ? 0.12f : 0.92f; inward[s] = high ? 0.0f : 0.22f; } else { const bool up = pose == kSitCheer || pose == kBenchCheer; arm[s] = up ? 2.75f - 0.2f * float(s) : low ? 0.80f : 0.62f; elbow[s] = up ? 0.2f : 0.62f; } }
     } else if (pose >= kRide) {
         // Feet on the pedals: work back from each to the hip and the knee.
         const float a = float(pose - kRide) / 8.0f * kTwoPi;
@@ -650,6 +654,16 @@ static void draw(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int 
                 }
                 if ((w.legs == Legs::Jeans || w.legs == Legs::DarkJeans || w.legs == Legs::Shorts) && asIs) w.legsTint = 0;
                 if (w.top == Top::Suit) { if (cut & 8u) w.topTint = 0; w.legsTint = w.topTint; } if (w.top == Top::Jacket && cut & 8u) w.topTint = 0; if (w.top == Top::WhiteTee && cut & 8u) w.topTint = 0;
+                if (gWear) {
+                    static const char* cloth[] = {"2F5D8C", "8C3A32", "3F7A55", "2B2E36", "C9A24A", "6A4A78", "D9D6CC", "2E7E86"}; const Color a = palette::hex(cloth[(gWear / 8) % 8]), dark = palette::hex("2A2D35");
+                    switch (gWear % 8) {
+                        case 1: dyed(woman ? Top::FittedTee : Top::Tee, a, Legs::Jeans, a); w.legsTint = 0; break;
+                        case 2: if (woman) dyed(Top::Blouse, a, Legs::SuitTrousers, dark); else { dyed(Top::Suit, dark, Legs::SuitTrousers, dark); if (gWear / 8 % 2) w.topTint = w.legsTint = 0; } break;
+                        case 3: dyed(woman ? Top::FittedTee : Top::Tee, a, Legs::Joggers, dark); w.hem = 0; break;
+                        case 4: dyed(Top::Jacket, a, Legs::DarkJeans, dark); w.legsTint = 0; break;
+                        default: dyed(Top::Striped, a, Legs::Joggers, palette::shade(a, -0.12f)); break;
+                    }
+                }
             }
         }
         if (w.top == Top::Shirt && w.legs == Legs::Shorts) w.top = Top::Tee;

@@ -154,7 +154,7 @@ private:
     ActorBatch batch_;
     std::unordered_map<int64_t, int> models_;
     std::unordered_map<int, std::vector<vehiclemesh::Wheel>> wheels_;
-    uint32_t seed_ = 1;
+    uint32_t seed_ = 1; int wear_ = 0, sex_ = 0;
     Rng rng_{90210};
     std::vector<Traffic::Sighting> cars_;
 };
