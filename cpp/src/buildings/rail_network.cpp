@@ -48,6 +48,7 @@ const char* RailNetwork::refuses(const WorldGrid& grid, const RoadNetwork& roads
     if (roads.hasRoad(c)) {
         const RoadClass rc = roads.classAt(c);
         if (rc == RoadClass::Bridge) return "Cannot cross a bridge";
+        if (roads.isWide(c) || roads.isShoulder(c)) return "Cannot cross a wide avenue";
         if (roads.maskAt(c) != 0x3 && roads.maskAt(c) != 0xC) return "Can only cross a straight street";
     }
     return nullptr;

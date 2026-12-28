@@ -299,9 +299,9 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
     int bridges = 0;
 
     dragRoad(grid, roads, {centre.x - radius, centre.z}, {centre.x + radius, centre.z},
-             RoadClass::Avenue, bridges);
+             age >= 3 ? RoadClass::Boulevard : RoadClass::Avenue, bridges);
     dragRoad(grid, roads, {centre.x, centre.z - radius}, {centre.x, centre.z + radius},
-             RoadClass::Avenue, bridges);
+             age >= 3 ? RoadClass::Boulevard : RoadClass::Avenue, bridges);
 
     for (int offset = block; offset <= radius; offset += block) {
         for (int sign = -1; sign <= 1; sign += 2) {
@@ -325,6 +325,8 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
             dragRoad(grid, roads, {centre.x + along, centre.z + side * (radius + 1)},
                      {centre.x + along, centre.z + side * (radius + reach)}, RoadClass::Dirt, bridges);
     }
+
+    roads.settleWide(grid);
 
     // Take up bridges that never reached the far bank, and fragments of road
     // cut off from the rest.

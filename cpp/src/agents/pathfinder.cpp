@@ -28,6 +28,7 @@ void Pathfinder::initialise(int width, int depth) {
 
 bool Pathfinder::find(const RoadNetwork& roads, Coord from, Coord to, bool onFoot,
                       std::vector<Coord>& out) {
+    from = roads.spineOf(from); to = roads.spineOf(to);
     out.clear();
     lastExplored_ = 0;
     if (nodes_.empty()) return false;

@@ -100,6 +100,7 @@ void PlacementController::applyRoadDrag(WorldGrid& grid, RoadNetwork& roads,
         }
     }
     if (laid > 0) {
+        roads.settleWide(grid);
         roads.grade(grid, fresh);
         roads.refresh(grid);
         registry.reseat(grid);

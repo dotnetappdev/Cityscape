@@ -209,6 +209,14 @@ vec2 courses(vec2 uv, vec2 size, float joint, float bond) {
 // Every surface texture in the game, worked out from world position. Buildings
 // only ever turn by right angles, so projecting along the dominant axis works.
 vec3 surfaceTexture(int m, vec3 albedo, vec3 p, vec3 n, inout float roughness) {
+    if (m == 27) {                                  // a poured concrete sidewalk, scored into squares
+        float w = fwidth(p.x) + fwidth(p.z), near = 1.0 - smoothstep(0.02, 0.09, w);
+        vec2 g = abs(n.y) > 0.75 ? p.xz / 0.1786 : vec2((p.x + p.z) / 0.1786, 0.5), cell = floor(g), f = abs(fract(g) - 0.5);
+        float joint = smoothstep(0.462, 0.482, max(f.x, f.y)) * near;
+        vec3 c = albedo * vec3(0.50, 0.485, 0.455) * (0.80 + 0.12 * hash21(cell) + 0.30 * fbm(p.xz * 2.3 + 5.0)) * (0.96 + 0.08 * mix(0.5, vnoise(p.xz * 160.0), near));
+        c *= 1.0 - 0.10 * smoothstep(0.80, 0.86, vnoise(p.xz * 19.0));
+        return c * (1.0 - 0.42 * joint) * (abs(n.y) > 0.75 ? 1.0 : 0.80);
+    }
     if (m == 0 || m == 4 || m == 9 || m >= 18) return albedo;
     // Bricks, blocks, tiles and slabs were laid out for a coarser scale than the city's.
     if (m == 1 || m == 2 || m == 3 || m == 13 || m == 17) p *= 1.9; else if (m == 11) p *= 1.8;
@@ -470,7 +478,7 @@ void main() {
     float roughness = max(vSurface.x, 0.045);
     float metalness = vSurface.y;
     float specular  = vSurface.z;
-    int person = int(vSurface.w * 255.0 + 0.5);
+    int person = int(vSurface.w * 255.0 + 0.5); if (person == 27) person = 0;      // that one is a sidewalk
     vec3 worn = vec3(0.0); float thin = 0.0;
     if (person >= 21) {
         // Skin, cloth, hair or an eye, from the photographs, dyed if a dye is given.

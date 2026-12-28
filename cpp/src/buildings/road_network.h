@@ -21,7 +21,10 @@ namespace cityscape {
 struct SaveAccess;
 
 enum class RoadClass : uint8_t {
-    None = 0, Footpath, Dirt, Street, Avenue, Highway, Bridge, Count
+    None = 0, Footpath, Dirt, Street, Avenue, Highway, Bridge,
+    // A wide avenue is three squares across. Traffic keeps to the middle one, the
+    // spine; the outer lanes and the pavements spread over a shoulder either side.
+    Boulevard, Shoulder, Count
 };
 
 class RoadNetwork {
@@ -35,6 +38,22 @@ public:
     // Streets with a painted cycle lane, one byte a tile. Rebuilds what changed.
     void setCycleLanes(const std::vector<uint8_t>& lanes);
     bool hasCycleLane(Coord c) const { return !cycle_.empty() && inBounds(c) && cycle_[size_t(index(c))] != 0; }
+
+    // --- wide avenues: two lanes each way and one in the middle to turn from ---
+    static constexpr float kLaneTurn = 0.0f, kLaneInner = 0.395f, kLaneOuter = 0.79f, kWideHalf = 0.99f, kWideWalk = 1.25f;
+    bool  isWide(Coord c) const { return classAt(c) == RoadClass::Boulevard; }
+    bool  isShoulder(Coord c) const { return classAt(c) == RoadClass::Shoulder; }
+    // Where traffic bound for this tile actually goes: the middle of a wide avenue, for its edges.
+    Coord spineOf(Coord c) const;
+    // Whether the road through a junction running along x (or z) is a wide one.
+    bool  wideAlong(Coord c, bool alongX) const { return isWide(c) && (alongX ? isWide({c.x + 1, c.z}) || isWide({c.x - 1, c.z}) : isWide({c.x, c.z + 1}) || isWide({c.x, c.z - 1})); }
+    // Tidies wide avenues that stop short of what they were meant to join: the last
+    // squares become an ordinary avenue that does.
+    void  settleWide(WorldGrid& grid);
+    // How much further back than usual to stop for a junction, coming along x (or z).
+    float setBack(Coord c, bool alongX) const { return wideAlong(c, !alongX) ? kWideHalf - 0.37f : 0.0f; }
+    // How far from the middle people walk, beside the road that runs along x (or z).
+    float walkLane(Coord c, bool alongX, float usual) const { return wideAlong(c, alongX) ? kWideWalk : usual; }
 
     int tileCount() const { return tileCount_; }
 
@@ -122,6 +141,8 @@ public:
     // The signal that faces traffic arriving along arm `d` of a junction: on
     // the far corner, with an arm out over the lane.
     bool  signalAt(Coord c, int d, Vec3& base, float& facing) const;
+    // Its heads, one to a lane and one on the post. Returns how many.
+    int   signalHeads(Coord c, int d, Vec3 out[4]) const;
     float surfaceY(Coord c) const;
     // Dirt tracks and cobbles have no lamps, lights or roundabouts.
     void setAge(int age) { if (age != age_) { age_ = age; markAllDirty(); } }
@@ -141,6 +162,14 @@ public:
 private:
     void  refreshMasksAround(Coord c);
     void  refreshMask(Coord c);
+    void  setClass(WorldGrid& grid, Coord c, RoadClass rc);
+    bool  roomForWide(const WorldGrid& grid, Coord c) const;
+    // Whether a side street runs in across this shoulder from direction `out`.
+    bool  isMouth(Coord c, Coord& out) const;
+    // Which quarters of a shoulder are carriageway, and whether a point on it is pavement.
+    bool  paved(Coord c, int sx, int sz) const;
+    void  buildWide(const WorldGrid& grid, Coord c, RoadClass rc, uint8_t mask, float wear);
+    void  addCrossing(const Vec3& centre, const Vec3& out, float from, float reach);
     void  rebuildChunk(const WorldGrid& grid, int index);
     void  buildTile(const WorldGrid& grid, Coord c, RoadClass rc, uint8_t mask, float wear);
     void  buildMarkings(Coord c, RoadClass rc, uint8_t mask, const Vec3& centre, float width);
@@ -181,7 +210,7 @@ private:
     // The island in the middle of a roundabout, kerbed and planted.
     void  addRoundaboutIsland(const Vec3& centre, float radius);
     // A signal head on a pole, facing the given heading in degrees.
-    void  addTrafficSignal(const Vec3& pos, float facing, const std::string& street);
+    void  addTrafficSignal(const Vec3& pos, float facing, const std::string& street, const Vec3* heads, int count);
     void  addStopSign(const Vec3& pos, float facing);
     void  addHydrant(const Vec3& pos, float facing);
     // Letters laid on the road. `along` runs the way they are read, `up` to their tops; both in metres of map.

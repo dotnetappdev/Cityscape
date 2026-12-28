@@ -90,7 +90,7 @@ void Disasters::hit(BuildingInstance& b, float harm, WorldGrid& grid, BuildingRe
 
 void Disasters::tear(Coord c, WorldGrid& grid, RoadNetwork& roads) {
     const RoadClass rc = roads.classAt(c);
-    if (rc == RoadClass::None || rc == RoadClass::Bridge) return;
+    if (rc == RoadClass::None || rc == RoadClass::Bridge || roads.isShoulder(c) || roads.isWide(c)) return;
     torn.push_back({c, rc}); roads.remove(grid, c); landChanged = true;
 }
 

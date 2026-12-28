@@ -88,8 +88,9 @@ public:
 
     // The point on the lane `s` tiles from the middle of a route's first tile.
     // `lanePoint` is the bare line; `ride` is the smooth one that is driven.
-    static Vec3 ride(const RoadNetwork& roads, const std::vector<Coord>& path, float s);
-    static Vec3 lanePoint(const RoadNetwork& roads, const std::vector<Coord>& path, float s, float lane = 0.17f);
+    static Vec3 ride(const RoadNetwork& roads, const std::vector<Coord>& path, float s, float pick = 0.0f);
+    // `pick` is the lane on a wide avenue: 0 the inner, 1 the outer, -1 the middle.
+    static Vec3 lanePoint(const RoadNetwork& roads, const std::vector<Coord>& path, float s, float lane = 0.17f, float pick = 0.0f);
 
     enum class Light { Red, RedAmber, Green, Amber };
 public:
@@ -124,6 +125,8 @@ private:
         uint32_t crew = 0, trip = 0; Duty duty = Duty::None;
         // How far over from the lane, towards the kerb: the front wheels, the back ones, and whatever is towed.
         float aside = 0.0f, trail = 0.0f, tow = 0.0f, barge = 0.0f;
+        // Which lane of a wide avenue: where it is, and where it would like to be.
+        float pick = 0.0f, wants = 0.0f, settled = 0.0f, limit = 1.0e9f;
     };
     // Which tiles a siren is about to come down, and how far along its route each is.
     struct Siren { size_t car = 0; std::unordered_map<int64_t, int> tiles; };
@@ -137,7 +140,10 @@ private:
     float gapFor(const RoadNetwork& roads, size_t self, float aside) const;
     static constexpr uint32_t kStranger = 0xFFFFFFFFu;
     static float halfWidth(const Car& c) { return c.length > 0.72f || c.tows != VehicleKind::Count ? 0.146f : 0.106f; }
-    static Vec3 wheels(const RoadNetwork& roads, const std::vector<Coord>& path, float s, float aside);
+    static Vec3 wheels(const RoadNetwork& roads, const std::vector<Coord>& path, float s, float aside, float pick = 0.0f);
+    void  choose(const RoadNetwork& roads, size_t self, float dt);
+    // Everybody going over a junction, out to the far kerb of a wide one.
+    void  inside(const RoadNetwork& roads, Coord junction, std::vector<int>& who) const;
     bool  nextLeg(const RoadNetwork& roads, Car& car);
     static bool isLorry(VehicleKind k) { return k == VehicleKind::BoxTruck || k == VehicleKind::Truck || k == VehicleKind::Tipper || k == VehicleKind::Tanker || k == VehicleKind::TractorUnit; }
     std::vector<std::vector<Coord>> stops_ = std::vector<std::vector<Coord>>(BusLines::kMost);

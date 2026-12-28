@@ -104,6 +104,7 @@ void Emergencies::reach(const RoadNetwork& roads, const BuildingRegistry& buildi
         call.door = {clampf(road.x, float(b.origin.x), float(b.origin.x + b.sizeX())), b.worldCentre.y,
                      clampf(road.z, float(b.origin.z), float(b.origin.z + b.sizeZ()))};
     }
+    call.road = roads.spineOf(call.road);
 }
 
 bool Emergencies::withYou(const Incident& call) const {

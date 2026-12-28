@@ -129,7 +129,7 @@ bool AgentManager::chooseRoute(const RoadNetwork& roads, Agent& agent, Rng& rng)
         if (gridmath::manhattan(from, to) < 6) continue;
         if (pathfinder_.find(roads, from, to, agent.onFoot, agent.path)) {
             agent.pathIndex = 0;
-            if (agent.position.x == 0.0f && agent.position.z == 0.0f) agent.position = {float(from.x) + 0.5f + (rng.chance(0.5f) ? 0.44f : -0.44f), agent.position.y, float(from.z) + 0.5f + (rng.chance(0.5f) ? 0.44f : -0.44f)};
+            if (agent.position.x == 0.0f && agent.position.z == 0.0f) agent.position = {float(from.x) + 0.5f + (rng.chance(0.5f) ? 1.0f : -1.0f) * roads.walkLane(from, false, 0.44f), agent.position.y, float(from.z) + 0.5f + (rng.chance(0.5f) ? 1.0f : -1.0f) * roads.walkLane(from, true, 0.44f)};
             layOut(roads, agent, nullptr);
             return true;
         }
@@ -291,6 +291,8 @@ void AgentManager::layOut(const RoadNetwork& roads, Agent& a, const Vec3* door) 
     a.way.clear(); a.next = 0; a.crossing = false; a.waited = 0.0f; const std::vector<Coord>& p = a.path; const int n = int(p.size()); if (!n) return;
     const auto mid = [&](int i) { return Vec3{float(p[size_t(i)].x) + 0.5f, 0, float(p[size_t(i)].z) + 0.5f}; };
     const auto lane = [&](int i) { return roads.classAt(p[size_t(i)]) == RoadClass::Footpath ? 0.12f : kPedestrianLane; };
+    // Beside the road that runs along x, or the one along z: further out where it is a wide avenue.
+    const auto beside = [&](int i, bool alongX) { return roads.walkLane(p[size_t(i)], alongX, lane(i)); };
     const auto rightOf = [](const Vec3& d) { return Vec3{d.z, 0, -d.x}; };
     const auto ways = [&](int i) { return roads.waysAt(p[size_t(i)]); };
     const auto dirAt = [&](int i) {
@@ -303,7 +305,7 @@ void AgentManager::layOut(const RoadNetwork& roads, Agent& a, const Vec3* door) 
     const Vec3 to = door ? Vec3{door->x, 0, door->z} : Vec3{}; const float want = door ? (dot(to - mid(n - 1), rightOf(end)) < 0.0f ? -1.0f : 1.0f) : 0.0f;
     static const float cx[] = {1, -1, -1, 1}, cz[] = {1, 1, -1, -1}; static const int armBetween[] = {2, 1, 3, 0};      // the arm between a corner and the next one round
     const auto corner = [](const Vec3& v) { return v.z >= 0 ? (v.x >= 0 ? 0 : 1) : (v.x < 0 ? 2 : 3); };
-    const auto cornerAt = [&](int i, int k) { return mid(i) + Vec3{cx[k] * lane(i), 0, cz[k] * lane(i)}; };
+    const auto cornerAt = [&](int i, int k) { return mid(i) + Vec3{cx[k] * beside(i, false), 0, cz[k] * beside(i, true)}; };
     for (int i = 0; i < n; ++i) {
         const Vec3 in = i > 0 ? dirAt(i - 1) : dirAt(0), out = dirAt(i); const bool final = i == n - 1;
         if (ways(i) >= 3) {
@@ -323,23 +325,24 @@ void AgentManager::layOut(const RoadNetwork& roads, Agent& a, const Vec3* door) 
             for (int k = from; k != goal;) { const int arm = armFrom(k, by); k = (k + by + 4) & 3; add(cornerAt(i, k), i, mask & (1u << arm) ? arm : -1); }
             side = then; continue;
         }
-        if (i == 0 && !final) continue;
-        if (!final) { Vec3 at = mid(i) + rightOf(in) * (side * lane(i)); if (std::fabs(dot(in, out)) < 0.5f) at += rightOf(out) * (side * lane(i)); add(at, i); continue; }
+        if ((i == 0 || roads.isShoulder(p[size_t(i)])) && !final) continue;
+        if (!final) { Vec3 at = mid(i) + rightOf(in) * (side * beside(i, std::fabs(in.x) > 0.5f)); if (std::fabs(dot(in, out)) < 0.5f) at += rightOf(out) * (side * beside(i, std::fabs(out.x) > 0.5f)); add(at, i); continue; }
         // The last stretch: abreast of the door, and over the road if need be.
-        const Vec3 at = mid(i) + end * (door ? clampf(dot(to - mid(i), end), -0.42f, 0.42f) : 0.0f); add(at + rightOf(end) * (side * lane(i)), i);
-        if (want != 0.0f && want != side) add(at + rightOf(end) * (want * lane(i)), i, 4);
+        const Vec3 at = mid(i) + end * (door ? clampf(dot(to - mid(i), end), -0.42f, 0.42f) : 0.0f); const float out_ = beside(i, std::fabs(end.x) > 0.5f); add(at + rightOf(end) * (side * out_), i);
+        if (want != 0.0f && want != side) add(at + rightOf(end) * (want * out_), i, 4);
     }
 }
 
 // Wait for the lights where there are some, and for a gap where there are not.
 bool AgentManager::mayCross(const RoadNetwork& roads, const Agent& a, const Agent::Step& step) const {
     if (alarm_) return true;
-    const Vec3 half{(a.position.x + step.at.x) * 0.5f, 0, (a.position.z + step.at.z) * 0.5f}; const bool lights = step.cross < 4 && roads.isSignalised(step.junction);
+    const Vec3 way{step.at.x - a.position.x, 0, step.at.z - a.position.z}; const int looks = way.length() > 1.4f ? 5 : 1; const bool lights = step.cross < 4 && roads.isSignalised(step.junction);
     if (lights && !traffic_.heldAt(roads, step.junction, step.cross >= 2)) return false;
     // At a zebra people go over together and then let the traffic through.
     if (!lights && step.cross < 4 && cars_.size() > 8 && std::fmod(clock_ + float((step.junction.x * 5 + step.junction.z * 11) % 8), 8.0f) > 3.2f) return false;
     const bool bold = a.waited > (step.cross < 4 ? 2.5f : 9.0f);        // nobody waits for ever
-    for (const Traffic::Sighting& c : cars_) {
+    for (int q = 0; q < looks; ++q) for (const Traffic::Sighting& c : cars_) {
+        const Vec3 half = Vec3{a.position.x, 0, a.position.z} + way * (looks == 1 ? 0.5f : 0.11f + 0.195f * float(q));
         const float dx = half.x - c.at.x, dz = half.z - c.at.z; if (std::fabs(dx) > 1.7f || std::fabs(dz) > 1.7f || std::fabs(c.at.y - a.position.y) > 0.5f) continue;
         const float h = c.heading * kDeg2Rad, along = dx * std::sin(h) + dz * std::cos(h), across = dx * std::cos(h) - dz * std::sin(h), body = vehiclemesh::length(c.kind) * 0.5f;
         if (std::fabs(across) > 0.40f) continue;
@@ -358,11 +361,12 @@ bool AgentManager::goSomewhere(const RoadNetwork& roads, Agent& agent, int index
     Outing o = decide(agent.mind, places_, agent.homeId, from, role, hour_, wet_, rng_);
     if (alarm_) for (const Spot& p : places_.of[size_t(Want::Home)]) if (p.id == agent.homeId) o = {&p, Want::Home, 9.0f};
     agent.mind.want = o.want; agent.mind.going = o.place ? o.place->id : -1; agent.mind.where = o.place ? o.place->name : std::string();
-    if (!o.place || !roads.isWalkable(o.place->road)) { agent.mind.want = Want::Stroll; return false; }
-    if (from == o.place->road) agent.path.assign(1, from);
-    else if (!pathfinder_.find(roads, from, o.place->road, true, agent.path)) { agent.mind.want = Want::Stroll; return false; }
+    const Coord to = o.place ? roads.spineOf(o.place->road) : Coord::invalid();
+    if (!o.place || !roads.isWalkable(to)) { agent.mind.want = Want::Stroll; return false; }
+    if (from == to) agent.path.assign(1, from);
+    else if (!pathfinder_.find(roads, from, to, true, agent.path)) { agent.mind.want = Want::Stroll; return false; }
     agent.pathIndex = 0;
-    if (agent.position.x == 0.0f && agent.position.z == 0.0f) agent.position = {float(from.x) + 0.5f + (rng_.chance(0.5f) ? 0.44f : -0.44f), 0.0f, float(from.z) + 0.5f + (rng_.chance(0.5f) ? 0.44f : -0.44f)};
+    if (agent.position.x == 0.0f && agent.position.z == 0.0f) agent.position = {float(from.x) + 0.5f + (rng_.chance(0.5f) ? 1.0f : -1.0f) * roads.walkLane(from, false, 0.44f), 0.0f, float(from.z) + 0.5f + (rng_.chance(0.5f) ? 1.0f : -1.0f) * roads.walkLane(from, true, 0.44f)};
     agent.errand = Agent::Errand::Walking;
     agent.shopId = o.place->id;
     agent.door   = o.place->door;
@@ -427,7 +431,7 @@ bool AgentManager::runErrand(const RoadNetwork& roads, Agent& agent, float dt) {
         const Vec3 mid{float(kerbTile.x) + 0.5f, 0.0f, float(kerbTile.z) + 0.5f};
         Vec3 side{agent.door.x - mid.x, 0.0f, agent.door.z - mid.z};
         if (std::fabs(side.x) > std::fabs(side.z)) side.z = 0.0f; else side.x = 0.0f;
-        goal = mid + side.normalised() * kPedestrianLane;
+        goal = mid + side.normalised() * roads.walkLane(kerbTile, side.x == 0.0f, kPedestrianLane);
     }
     const Vec3 to{goal.x - agent.position.x, 0.0f, goal.z - agent.position.z};
     const float d = to.length();
@@ -608,7 +612,7 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
         }
         const Coord here{int(std::floor(flat.x)), int(std::floor(flat.z))}, there = agent.path[std::min(size_t(step.tile), agent.path.size() - 1)];
         if (roads.isCrossingShut(there) && !roads.isCrossingShut(here)) walking = false;
-        const float pace = walking ? agent.speed * agent.room * (agent.crossing ? 1.25f : 1.0f) * (alarm_ ? 2.4f : wet_ ? 1.35f : 1.0f) : 0.0f;
+        const float pace = walking ? agent.speed * agent.room * (agent.crossing ? (roads.isWide(step.junction) ? 1.9f : 1.25f) : 1.0f) * (alarm_ ? 2.4f : wet_ ? 1.35f : 1.0f) : 0.0f;
         const float went = walking ? carryOn(agent, std::atan2(forward.x, forward.z) * kRad2Deg, pace, dt) : (carryOn(agent, distance > 0.05f ? std::atan2(forward.x, forward.z) * kRad2Deg : agent.heading, 0.0f, dt), 0.0f);
         const Vec3 to = flat + forward * std::min(distance, went);
         const Coord on{int(std::floor(to.x)), int(std::floor(to.z))}; float ground = roads.walkYAt(to.x, to.z);
@@ -747,7 +751,13 @@ void AgentManager::standClear(const WorldGrid& grid, const RoadNetwork& roads, f
         if (!a.crossing && a.with < 0 && a.errand != Agent::Errand::ToDoor && a.errand != Agent::Errand::Leaving) {
             // Keep to the pavement.
             const Coord c{int(std::floor(at.x)), int(std::floor(at.z))}; const RoadClass rc = roads.classAt(c);
-            if (rc != RoadClass::None && rc != RoadClass::Footpath) {
+            if (rc == RoadClass::Boulevard || rc == RoadClass::Shoulder) {
+                // Off the carriageway of a wide avenue, whichever side is nearer.
+                const float x = at.x - float(c.x) - 0.5f, z = at.z - float(c.z) - 0.5f; const Coord mid = roads.isWide(c) ? c : Coord{c.x + (roads.isWide({c.x + 1, c.z}) ? 1 : roads.isWide({c.x - 1, c.z}) ? -1 : 0), c.z + (roads.isWide({c.x, c.z + 1}) ? 1 : roads.isWide({c.x, c.z - 1}) ? -1 : 0)};
+                const uint8_t mouth = rc == RoadClass::Shoulder ? roads.maskAt(c) : uint8_t(0); const bool onRoad = roads.walkYAt(at.x, at.z) < roads.surfaceYAt(at.x, at.z) + 0.5f * RoadNetwork::kKerb;
+                if (onRoad && roads.isWide(mid) && !roads.isJunction(mid)) { const float go = std::min(1.0f, dt * 9.0f), edge = RoadNetwork::kWideHalf + 0.02f; const bool alongX = roads.wideAlong(mid, true); float& w = alongX ? at.z : at.x; const float m = (alongX ? float(mid.z) : float(mid.x)) + 0.5f; strays_ += edge - std::fabs(w - m) > 0.07f; w = lerpf(w, m + std::copysign(edge, w - m), go); }
+                else if (onRoad && mouth != 0) { const float go = std::min(1.0f, dt * 9.0f); float& w = mouth & 3u ? at.z : at.x; const float o = mouth & 3u ? z : x; if (std::fabs(o) > 0.2f) w += (std::copysign(0.39f, o) - o) * go; }
+            } else if (rc != RoadClass::None && rc != RoadClass::Footpath) {
                 const float edge = roads.halfWidthAt(c) + 0.018f, go = std::min(1.0f, dt * 9.0f); const uint8_t m = roads.maskAt(c); const bool ew = m & 3u, ns = m & 12u; float x = at.x - float(c.x) - 0.5f, z = at.z - float(c.z) - 0.5f;
                 const bool nearX = std::fabs(x) > std::fabs(z), lost = ew && ns ? std::fabs(x) < edge && std::fabs(z) < edge : ew ? std::fabs(z) < edge : std::fabs(x) < edge;
                 if (lost) { const float in = edge - (ew && ns ? std::max(std::fabs(x), std::fabs(z)) : ew ? std::fabs(z) : std::fabs(x)); strays_ += in > 0.07f; float& w = ew && ns ? (nearX ? x : z) : ew ? z : x; w = lerpf(w, std::copysign(edge, w), go); at.x = float(c.x) + 0.5f + x; at.z = float(c.z) + 0.5f + z; }

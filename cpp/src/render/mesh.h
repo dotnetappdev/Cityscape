@@ -59,6 +59,7 @@ inline constexpr Surface Lamp     {120,   0,  40, LampTex};   // lit by the grid
 inline constexpr Surface Felt     {235,   0,  26, FeltTex};
 inline constexpr Surface Skin     {138,   0,  50, 18};       // light goes a little way in
 inline constexpr Surface Cloth    {238,   0,  30, 19};       // a soft bloom at the edges
+inline constexpr Surface Sidewalk {228,   0,  30, 27};       // poured concrete, scored into squares
 inline constexpr Surface Hair     {118,   0,  70, 20};
 }  // namespace surfaces
 

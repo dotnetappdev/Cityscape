@@ -55,7 +55,7 @@ void shelter(MeshBuilder& mb, const Color& line) {
     mb.addBox({0, 0.25f, -0.047f}, {0.36f, 0.3f, 0.004f}, glass);
     mb.popMatrix();
 }
-float half(RoadClass r) { return r == RoadClass::Avenue ? 0.43f : r == RoadClass::Highway ? 0.475f : r == RoadClass::Bridge ? 0.40f : r == RoadClass::Dirt ? 0.33f : 0.37f; }
+float half(RoadClass r) { return r == RoadClass::Avenue ? 0.43f : r == RoadClass::Boulevard ? RoadNetwork::kWideHalf : r == RoadClass::Highway ? 0.475f : r == RoadClass::Bridge ? 0.40f : r == RoadClass::Dirt ? 0.33f : 0.37f; }
 
 } // namespace
 
@@ -137,10 +137,10 @@ void StreetLife::update(const RoadNetwork& roads, const Traffic& traffic, const 
             if (b.retry <= 0.0f && !route(roads, b)) { b.retry = rng_.range(0.4f, 1.6f); if (b.path.size() < 2 || b.s > float(b.path.size()) - 1.3f) b.path.clear(); }
             if (b.path.size() < 2) continue;
         }
-        const int here = std::clamp(int(std::floor(b.s + 0.5f)), 0, int(b.path.size()) - 1), next = std::min(here + 1, int(b.path.size()) - 1);
+        const int here = std::clamp(int(std::floor(b.s + 0.5f)), 0, int(b.path.size()) - 1); int next = std::min(here + 1, int(b.path.size()) - 1);
         float want = b.top * 0.68f;
-        const Coord a = b.path[size_t(here)], n = b.path[size_t(next)];
-        const float line = float(next) - 0.62f - b.s;
+        const Coord a = b.path[size_t(here)]; Coord n = b.path[size_t(next)]; if (roads.isShoulder(n) && here + 2 < int(b.path.size())) { n = b.path[size_t(++next)]; }
+        const float line = float(next) - 0.62f - (roads.isJunction(n) ? roads.setBack(n, a.x != n.x) : 0.0f) - b.s;
         if (next > here && line > -0.02f && line < 0.4f && ((roads.isSignalised(n) && traffic.signal(roads, n, a.x == n.x) != Traffic::Light::Green) || roads.isCrossingShut(n))) want = 0.0f;
         if (traffic.kerbTaken(b.at, b.heading)) want = 0.0f;
         // Hang back behind anyone slower.
@@ -150,7 +150,7 @@ void StreetLife::update(const RoadNetwork& roads, const Traffic& traffic, const 
         }
         b.speed += clampf(want - b.speed, -2.2f * dt, 0.7f * dt); b.speed = std::max(0.0f, b.speed);
         b.s += b.speed * dt; b.turned += b.speed * dt / (0.21f * scale::kStreet);
-        b.lane += clampf(half(roads.classAt(a)) - 0.055f - b.lane, -0.12f * dt, 0.12f * dt);
+        b.lane += clampf(half(roads.isWide(a) ? RoadClass::Street : roads.classAt(a)) - 0.055f - b.lane, -0.12f * dt, 0.12f * dt);
         const Vec3 f = Traffic::lanePoint(roads, b.path, b.s + 0.055f, b.lane), r = Traffic::lanePoint(roads, b.path, b.s - 0.055f, b.lane);
         b.at = (f + r) * 0.5f; const float fy = roads.surfaceYAt(f.x, f.z), ry = roads.surfaceYAt(r.x, r.z); b.at.y = (fy + ry) * 0.5f;
         if ((f - r).length() > 0.012f) b.heading = std::atan2(f.x - r.x, f.z - r.z) * kRad2Deg;

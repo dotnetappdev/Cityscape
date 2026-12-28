@@ -183,8 +183,26 @@ void buildPlaceables() {
         d.requiredLevel = 3;
         d.xpReward      = 2;
         d.iconColor     = palette::hex("44484E");
-        d.description   = "Four lanes and a planted median. Moves real traffic.";
+        d.description   = "A wider street with a solid centre line. Moves more traffic.";
         d.shortcut      = "3";
+        add(std::move(d));
+    }
+    {
+        BuildingDef d;
+        d.id            = "road_boulevard";
+        d.displayName   = "Wide avenue";
+        d.category      = BuildCategory::Roads;
+        d.isRoadTool    = true;
+        d.cost          = 60;
+        d.upkeepPerDay  = 6;
+        d.requiresRoad  = false;
+        d.requiresFlat  = false;
+        d.maxSlope      = 1.3f;
+        d.rotatable     = false;
+        d.requiredLevel = 4;
+        d.xpReward      = 4;
+        d.iconColor     = palette::hex("3E4248");
+        d.description   = "Two lanes each way and a turning lane down the middle. Three squares wide, so leave room.";
         add(std::move(d));
     }
     {
