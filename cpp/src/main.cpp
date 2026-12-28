@@ -33,6 +33,7 @@
 #include "sim/construction.h"
 #include "agents/crowds.h"
 #include "agents/offworld.h"
+#include "agents/indoors.h"
 #include "agents/player.h"
 #include "audio/listener.h"
 #include "audio/sound.h"
@@ -193,7 +194,7 @@ int main(int argc, char** argv) {
     std::string lookFor; float lookFrom = 0.8f, lookTurn = 35.0f; int lookId = -1;
     std::string filmPath, filmFollow; float filmSeconds = 10.0f, filmSpeed = 1.0f; int filmRate = 24, filmRide = -1; bool filmRateGiven = false; bool forcedPhoto = false;
     std::string playAs, playNear; std::vector<std::pair<float, std::string>> playScript;
-    int startAge = kAges - 1, startRegion = -1, switchTo = -1; int disastersOnly = -1; bool listBuildings = false;
+    int startAge = kAges - 1, startRegion = -1, switchTo = -1, shopKind = -1; bool shopAt = false, shopTest = false; float shopX = 0, shopZ = 0, shopYaw = 0; int disastersOnly = -1; bool listBuildings = false;
     bool disastersOften = false, disasterLook = false, disasterRebuild = false;
     float rideClock = 0.0f, disasterTime = 0.0f; std::string forcedDisaster, siteOf, stand; int standAt[3] = {}; float siteAt = 0.5f;
     std::vector<std::vector<float>> filmShots;      // seconds, x, z, distance, pitch, yaw, height
@@ -257,6 +258,9 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--disasters-only") && i + 1 < argc) { disastersOften = true; disastersOnly = std::atoi(argv[++i]); }
         else if (!std::strcmp(a, "--age") && i + 1 < argc) startAge = std::clamp(std::atoi(argv[++i]), 0, kAges - 1);
         else if (!std::strcmp(a, "--region-later") && i + 1 < argc) switchTo = !std::strcmp(argv[++i], "uk") ? 1 : 0;      // as if changed in the settings with the city open
+        else if (!std::strcmp(a, "--shop") && i + 1 < argc) shopKind = std::atoi(argv[++i]);      // for pictures: 0 food, 1 clothes, 2 books, 3 a cafe
+        else if (!std::strcmp(a, "--shop-test")) shopTest = true;
+        else if (!std::strcmp(a, "--shop-at") && i + 3 < argc) { shopAt = true; shopX = float(std::atof(argv[++i])); shopZ = float(std::atof(argv[++i])); shopYaw = float(std::atof(argv[++i])); }
         else if (!std::strcmp(a, "--region") && i + 1 < argc) startRegion = !std::strcmp(argv[++i], "uk") || !std::strcmp(argv[i], "UK") ? 1 : 0;
         else if (!std::strcmp(a, "--list-buildings")) listBuildings = true;
         else if (!std::strcmp(a, "--disasters-often")) disastersOften = true;
@@ -1035,7 +1039,7 @@ int main(int argc, char** argv) {
     Movie tape; std::vector<uint8_t> tapeFrame; int tapeW = 0, tapeH = 0; double tapeFrom = 0.0; std::string tapePath; std::future<std::string> squeezing;
     int framesDrawn = 0;
     const auto world = [&] { return Player::World{*grid, roads, registry, city, agents}; };
-    OffWorld away; const auto fly = [&](int to) { hud.openWindow(Hud::Window::None); placement.setTool(nullptr); hud.closeCategory(); hud.setLayer(CityLayer::Normal); if (gameSpeed != 1.0f) gameSpeed = 1.0f; if (player.on()) player.leave(); away.begin(OffWorld::World(to), city.ages, city.life.seed); };
+    Indoors room; OffWorld away; const auto fly = [&](int to) { hud.openWindow(Hud::Window::None); placement.setTool(nullptr); hud.closeCategory(); hud.setLayer(CityLayer::Normal); if (gameSpeed != 1.0f) gameSpeed = 1.0f; if (player.on()) player.leave(); away.begin(OffWorld::World(to), city.ages, city.life.seed); };
     const auto stepIn = [&](const Vec3& where, uint32_t as) { hud.openWindow(Hud::Window::None); placement.setTool(nullptr); hud.closeCategory(); hud.setLayer(CityLayer::Normal); if (gameSpeed != 1.0f) gameSpeed = 1.0f; player.enter(world(), where, as); };
     if (const BuildingDef* d = stand.empty() ? nullptr : buildingdb::get(stand)) {
         const Coord at{standAt[0], standAt[1]}; for (int z = 0; z < d->sizeZ; ++z) for (int x = 0; x < d->sizeX; ++x) registry.demolish(*grid, {at.x + x, at.z + z});
@@ -1065,6 +1069,8 @@ int main(int argc, char** argv) {
         }
         stepIn(camera.focus(), 0); if (!playNear.empty() && !player.goTo(world(), playNear)) std::printf("play     : no %s\n", playNear.c_str());
         static const char* crafts[] = {"car", "heli", "light", "airliner", "jet"}; static const char* games[] = {"penalties", "ice", "hoops", "fieldgoals", "batting", "golf", "rally"}; bool ok = playAs == "walk";
+        if (playAs == "shop") for (const BuildingInstance& b : registry.buildings()) if (b.isShop() && b.def->id != "travel_agent" && b.def->id != "market" && !ok && (playNear.empty() || b.def->id == playNear)) { player.goTo(world(), b.def->id); room.begin(b, city.life, agents, city.hour, false, shopKind); if (shopAt) room.stand(shopX, shopZ, shopYaw); ok = true;
+            if (shopTest) for (int k = 0; k < 4; ++k) { room.begin(b, city.life, agents, 13.0f, false, k); room.stand(-2.2f, 3.4f, 0.0f); int bad = 0, worst = 0; const int frames = 30 * 600; for (int f = 0; f < frames; ++f) { Player::Controls c; c.ahead = (f / 60) % 3 ? 1.0f : 0.0f; c.turn = float((f * 7919) % 11 - 5) * 1.6f; room.update(c, city.life, 1.0f / 30.0f); (void)room.takeCues(); const int n = room.tangled(); bad += n; worst = std::max(worst, n); } std::printf("shop test: %s kind %d, %d customers, %d served in ten minutes, %d gave up on a path, tangled %.3f on average, %d at worst, %d shelves out of reach\n", b.def->id.c_str(), k, room.customers(), room.served(), room.gaveUp(), double(bad) / frames, worst, room.cutOff()); std::fflush(stdout); } }
         for (int i = 1; i < 5; ++i) if (playAs == crafts[i]) ok = player.fly(world(), Player::Craft(i));
         for (int i = 0; i < 7; ++i) if (playAs == games[i]) ok = player.play(world(), Player::Game(i));
         if (playAs == "police" || playAs == "fire" || playAs == "ambulance") { player.drive(world(), playAs == "police" ? VehicleKind::PoliceCar : playAs == "fire" ? VehicleKind::FireEngine : VehicleKind::Ambulance, 0); ok = true; } if (playAs == "car") { player.drive(world(), VehicleKind::Sports, 1); ok = true; } if (playAs == "work") ok = player.work(world());
@@ -1089,7 +1095,7 @@ int main(int argc, char** argv) {
         previous = current;
 
         // Down in the city yourself, the keys are yours and not the mayor's.
-        const bool was = away.on(); if (inMenu && !cityBehind && was) { away.end(); camera.stepOff(); }
+        const bool was = away.on(); if (inMenu && !cityBehind && was) { away.end(); camera.stepOff(); } if (room.on() && ((inMenu && !cityBehind) || !player.on())) room.end();
         if (inMenu && player.on() && !cityBehind) { player.leave(); camera.stepOff(); }
         const bool playing = (player.on() || away.on()) && !inMenu; int answered = -1;
         if (playing) {
@@ -1359,10 +1365,17 @@ int main(int argc, char** argv) {
                 if (keys.pressed(Key::Escape)) { backHome(); hud.notify("Mission called off", current); }
                 else { if (gameSpeed > 0.0f) away.update(c, city.ages, city.funds, std::min(dt, 0.1f)); cue(away.takeCues()); if (away.wantsHome()) { backHome(); hud.notify("Home again, and the whole city is out to meet you", current); sound.play(Sfx::Cheer, 0.9f * float(hud.settings().soundPercent) / 100.0f); } else away.look(camera); }
             } else
+            if (room.on()) {
+                if (keys.pressed(Key::Escape)) c.back = true;
+                if (gameSpeed > 0.0f) room.update(c, city.life, std::min(dt, 0.1f)); cue(room.takeCues());
+                if (room.wants() != Indoors::Exit::None) { const bool toWork = room.wants() == Indoors::Exit::Work; room.end(); player.comeOut(world(), toWork); player.look(camera, world()); } else room.look(camera);
+            } else {
             if (keys.pressed(Key::Escape)) { if (player.mode() == Player::Mode::Walk || player.mode() == Player::Mode::Drive || player.mode() == Player::Mode::Fly) { const Vec3 where = player.at(); player.leave(); camera.stepOff(); camera.setFocus(where); camera.setDistance(18.0f); camera.setPitch(26.0f); hud.notify("You are the mayor again", current); } else c.back = true; }
             if (player.on()) {
                 if (gameSpeed > 0.0f) player.update(world(), c, std::min(dt, 0.1f)); player.look(camera, world());
                 cue(player.takeCues());
+                if (const int32_t shop = player.takeDoor(); shop >= 0 && size_t(shop) < registry.buildings().size() && registry.buildings()[size_t(shop)].def) { room.begin(registry.buildings()[size_t(shop)], city.life, agents, city.hour, weather.state().precipitation > 0.25f, shopKind); room.look(camera); }
+            }
             }
         }
 
@@ -1386,7 +1399,7 @@ int main(int argc, char** argv) {
         if (pace) work.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
         listener.ownSiren = !away.on() && player.on() ? player.siren() : -1; listener.engine = away.on() ? away.engine() : player.on() ? player.engine() : 0.0f; listener.engineKind = away.on() ? 2 : player.craft() == Player::Craft::Car ? 0 : player.craft() == Player::Craft::Helicopter ? 1 : 2;
         listener.hear(sound, camera, *grid, roads, registry, sim, city, agents, movers, boats, crowds, rockets, rides, matchDay, sky, Daylight::at(city.hour, city.season01).day, inMenu, gameSpeed > 0.0f,
-                      float(hud.settings().soundPercent) / 100.0f * (away.on() ? 0.25f : 1.0f), float(hud.settings().musicPercent) / 100.0f, float(dt));
+                      float(hud.settings().soundPercent) / 100.0f * (away.on() ? 0.25f : room.on() ? 0.35f : 1.0f), float(hud.settings().musicPercent) / 100.0f, float(dt));
 
         // Snow settling on the ground is baked into the terrain mesh, so it
         // is only rebuilt when there is enough change to see.
@@ -1416,8 +1429,14 @@ int main(int argc, char** argv) {
         lit.exposure    = lerpf(1.25f, light.exposure, now.day) + 0.45f * now.glow * now.day;
         if (flash > 0.01f) { lit.skyColor = lit.skyColor + palette::hex("C8D6FF") * (1.3f * flash); lit.exposure *= 1.0f + 0.7f * flash; }
         lit.fogDensity  = light.fogDensity * 0.22f + weather.fogBoost() * 0.5f;
-        const bool elsewhere = away.on() && !inMenu; const float sunny = elsewhere ? 1.0f : weather.sunFactor(); gSpace = 0.0f;
-        if (elsewhere) {
+        const bool indoors = room.on() && !inMenu, offWorld = away.on() && !inMenu, elsewhere = offWorld || indoors; const float sunny = elsewhere ? 1.0f : weather.sunFactor(); gSpace = 0.0f;
+        const Lighting outdoors = lit;
+        if (indoors) {
+            // Lamps in the ceiling stand in for the sun, and white walls throw a good deal of it about.
+            const bool cosy = room.kind() == Indoors::Kind::Cafe || room.kind() == Indoors::Kind::Books; lit.sky = Daylight{}; lit.sunDirection = lit.sky.sun = lit.sky.light = Vec3{0.16f, 0.95f, -0.26f}.normalised(); lit.sky.day = 1; lit.sky.glow = 0; lit.overcast = 0;
+            lit.sunColor = palette::hex(cosy ? "FFDDB0" : "FFF4E4") * 0.95f; lit.skyColor = palette::hex(cosy ? "FFE6C8" : "F4F5F4") * 0.52f; lit.groundColor = palette::hex(cosy ? "E8C8A0" : "E4E1DA") * 0.62f; lit.exposure = light.exposure; lit.fogDensity = 0.0f;
+        }
+        if (offWorld) {
             // No air on the Moon: a hard sun, a black sky and almost nothing in between.
             const bool mars = away.world() == OffWorld::World::Mars; gSpace = mars ? 2.0f : 1.0f; lit.sky = Daylight{}; lit.sky.sun = lit.sky.light = OffWorld::sun(away.world()); if (!mars) lit.sky.light = OffWorld::earth(); lit.sky.day = 1; lit.sky.glow = 0; lit.overcast = 0; lit.sunDirection = lit.sky.sun;
             lit.sunColor = palette::hex(mars ? "FFD9B4" : "FFF8EE") * (mars ? 1.25f : 1.75f); lit.skyColor = palette::hex(mars ? "B07A5C" : "8FA0C0") * (mars ? 0.42f : 0.05f); lit.groundColor = palette::hex(mars ? "8A4A2C" : "8A8880") * (mars ? 0.30f : 0.10f); lit.exposure = light.exposure; lit.fogDensity = mars ? 0.0085f : 0.0f;
@@ -1464,6 +1483,7 @@ int main(int argc, char** argv) {
         // cannot disagree about what casts and what does not.
         auto drawSolidWorld = [&](const Mat4& seenBy) {
             Mesh::look(seenBy);
+            if (indoors) { room.drawRoom(false); return; }
             if (elsewhere) { away.drawSolid(); return; }
             if (layers & 0x01) terrainView.drawGround();
             if (layers & 0x02) roads.draw();
@@ -1530,7 +1550,7 @@ int main(int argc, char** argv) {
             gl::Disable(gl::BLEND);
             gl::Disable(gl::CULL_FACE);
             skyShader.bind();
-            applyLighting(skyShader, lit, camera);
+            applyLighting(skyShader, indoors ? outdoors : lit, camera);
             skyShader.set("uInverse", camera.viewProjection().inverted());
             gl::BindVertexArray(skyVao);
             gl::DrawArrays(gl::TRIANGLES, 0, 3);
@@ -1549,6 +1569,11 @@ int main(int argc, char** argv) {
             if (!elsewhere) gridLight.apply(groundShader, now.homes, now.work, float(current));
             if (CityLayers::isMap(layer)) cityLayers.applyMap(groundShader, 1.0f, hud.settings().colourSafe, *grid);
             if (CityLayers::underground(layer)) groundShader.set("uGhost", 0.86f);
+            if (indoors) {
+                Mesh::look(camera.viewProjection()); LightMap::applyNone(groundShader); groundShader.set("uPowered", 0.0f); room.drawRoom(true);
+                // Through the window it is whatever time and weather it is.
+                applyLighting(groundShader, outdoors, camera); applyShadows(groundShader, shadows, 0.0f); gridLight.apply(groundShader, now.homes, now.work, float(current)); LightMap::applyNone(groundShader); groundShader.set("uPowered", 1.0f); room.drawStreet(); groundShader.set("uPowered", 0.0f);
+            } else
             drawSolidWorld(camera.viewProjection());
             if (grassy && turfToo) {
                 turf.shader.bind(); applyLighting(turf.shader, lit, camera); applyShadows(turf.shader, shadows, 1.0f * sunny); applySkyOcclusion(turf.shader, topDown); gridLight.apply(turf.shader, now.homes, now.work, float(current));
@@ -1631,7 +1656,7 @@ int main(int argc, char** argv) {
             const float t = float(city.elapsedDays * double(CitySimulation::kSecondsPerDay));
             particles.begin(camera, t);
             const Vec3 look = camera.focus();
-            if (elsewhere) away.effects(particles); else {
+            if (indoors) {} else if (elsewhere) away.effects(particles); else {
             // Traffic lights glow, so they can be read from up here.
             if (city.ages.age >= 2 && camera.distance() < 70.0f) agents.eachLamp(roads, [&](const Vec3& at, float facing, int which) {
                 if (which > 2 || flat2(at - look) > 42.0f) return; static const Color glow[] = {{1.0f, 0.16f, 0.10f, 1}, {1.0f, 0.62f, 0.12f, 1}, {0.14f, 1.0f, 0.42f, 1}};
@@ -1894,7 +1919,7 @@ int main(int argc, char** argv) {
         } else if (player.on() || away.on()) {
             if (layers & 0x40) {
                 hud.setClock(current); HudInput in; in.mouseX = keys.mouseX; in.mouseY = keys.mouseY; in.clicked = keys.pressed(MouseButton::Left) && player.choosing(); in.held = keys.down(MouseButton::Left); in.next = keys.pressed(Key::Tab) && !keys.shift(); in.previous = keys.pressed(Key::Tab) && keys.shift(); in.activate = keys.pressed(Key::Enter) && player.choosing();
-                ui.begin(w, h); const HudActions act = hud.drawPlayer(ui, city, sim, registry, thumbnails, away.on() ? away.view() : player.view(), !away.on() && player.mode() == Player::Mode::Walk, away.on() || player.craft() != Player::Craft::Helicopter, in, float(superSample)); ui.end(); if (act.answer >= 0 && playerClick) *playerClick = act.answer;
+                ui.begin(w, h); const HudActions act = hud.drawPlayer(ui, city, sim, registry, thumbnails, away.on() ? away.view() : room.on() ? room.view() : player.view(), !away.on() && !room.on() && player.mode() == Player::Mode::Walk, away.on() || player.craft() != Player::Craft::Helicopter, in, float(superSample)); ui.end(); if (act.answer >= 0 && playerClick) *playerClick = act.answer;
             }
         } else if (layers & 0x40) {
             hud.setClock(current);

@@ -88,6 +88,10 @@ public:
     void drive(World w, VehicleKind kind, int variant);
     bool play(World w, Game g);
     bool work(World w);
+    // The shop somebody has just gone into, to be walked round; -1 for none.
+    int32_t takeDoor() { const int32_t d = door_; door_ = -1; return d; }
+    // Out on the pavement again, or behind the counter.
+    void comeOut(World w, bool toWork);
 
 private:
     struct Shell { int w = 0, d = 0; std::vector<uint8_t> wall, tall; std::vector<float> low, high; };
@@ -133,7 +137,7 @@ private:
     Ride  ride_; std::vector<Ride> parked_;
     struct Burst { Vec3 at; float age; }; std::vector<Burst> bursts_;
 
-    int32_t place_ = -1; std::vector<Choice> choices_; std::string title_, detail_;
+    int32_t place_ = -1, door_ = -1; std::vector<Choice> choices_; std::string title_, detail_;
     // A shift: either addresses to visit, or a row of moments to hit.
     // Calls for help: the one you are going to, and whether three of them make up a shift.
     int call_ = 0; bool shiftCalls_ = false; float radio_ = 0, begun_ = 1; std::string callAt_;

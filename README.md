@@ -19,6 +19,8 @@ on your own graphics card.
 | --- | --- |
 | ![People at work, seen through the glass](docs/images/rooms-office.jpg)<br>People at work, seen through the glass | ![Flats at night](docs/images/rooms-night.jpg)<br>Flats at night |
 | ![A school at work](docs/images/rooms-school.jpg)<br>A school at work | ![Wards in the hospital](docs/images/rooms-ward.jpg)<br>Wards in the hospital |
+| ![Walking round a grocer's](docs/images/shop-grocer.jpg)<br>Walking round a grocer's | ![A clothes shop](docs/images/shop-clothes.jpg)<br>A clothes shop |
+| ![A bookshop in the evening](docs/images/shop-books.jpg)<br>A bookshop in the evening | ![A cafe](docs/images/shop-cafe.jpg)<br>A cafe |
 | ![A junction in the USA](docs/images/region-usa.jpg)<br>A junction in the USA | ![The same junction in the UK](docs/images/region-uk.jpg)<br>The same junction in the UK |
 | ![Police, ambulance and fire, USA and UK](docs/images/region-vehicles.jpg)<br>Police, ambulance and fire, USA and UK | ![A shop with flats above](docs/images/rooms-shop.jpg)<br>A shop with flats above |
 | ![Nobody looks the same](docs/images/people.jpg)<br>Nobody looks the same | ![Out with the pram](docs/images/pram.jpg)<br>Out with the pram |
@@ -182,6 +184,11 @@ seconds at normal speed. The speeds are pause, 1x, 3x and 10x.
   under Settings. It sets the side of the road people drive on, the road
   markings, signs, traffic lights and roundabouts, and the look of police cars,
   ambulances, fire engines, buses, taxis and number plates.
+- **Walk into the shops.** Step into the city on foot and press E at a shop door.
+  There are grocers, clothes shops, bookshops and cafes. Take things off the
+  shelves, pay at the till, sit down with a coffee, or talk to the customers, who
+  live in your city. New clothes change how you look, and a textbook means better
+  pay. B puts everything back and Esc leaves. A shop with no power or staff is shut.
 - **Rooms behind the glass.** Offices have desks, screens and people at work in
   the daytime, homes have living rooms, shops have shelves and customers, schools
   have classes with a teacher, and hospitals have wards with patients and nurses.
@@ -345,6 +352,8 @@ Useful while developing, and for reproducing a particular view.
 | `--settle S` | Let the streets run for S seconds before a screenshot |
 | `--incident NAME` | Set off a `fire`, `crime` or `medical` call |
 | `--age N` | The age to start in, 0 for the Stone Age to 4 for the Space Age |
+| `--play shop --shop 0` | Starts inside a shop: 0 a grocer, 1 clothes, 2 books, 3 a cafe |
+| `--shop-test` | With `--play shop`: runs ten minutes in every kind of shop and reports how customers got on |
 | `--region uk` | Streets and vehicles from the UK, or `usa` |
 | `--stand ID X Z TURN` | Puts one building on that square of the demo city, for pictures |
 | `--play moon`, `--play mars` | Go straight there. Add `--play-near land`, `walk`, `base` or `rover` |

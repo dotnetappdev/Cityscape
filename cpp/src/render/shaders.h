@@ -348,6 +348,7 @@ uniform float     uTopDepthRange;       // world units covered by 0..1
 // The power grid as light: r supplied, g lamplight, b a workplace,
 // a height of the ground.
 uniform sampler2D uLightMap;
+uniform float     uPowered;             // with no map: whether the houses have electricity
 uniform vec2      uLightScale;          // world to texture; 0 switches it off
 uniform sampler2D uFieldMap;            // r how good, g whether to show it
 uniform vec2      uFieldScale;
@@ -841,7 +842,7 @@ void main() {
     // What the grid lights. Lamplight falls from above, so the ground takes it
     // in full and walls only up to about the height of the lamp.
     float dark = 1.0 - uDay;
-    vec4 grid = uLightScale.x > 0.0 ? texture(uLightMap, vWorldPos.xz * uLightScale) : vec4(0.0);
+    vec4 grid = uLightScale.x > 0.0 ? texture(uLightMap, vWorldPos.xz * uLightScale) : vec4(uPowered, 0.5 * uPowered, 0.0, 0.0);
     float above = vWorldPos.y - (grid.a * 40.0 - 6.0);         // over the ground here
     grid.g *= 1.0 - smoothstep(0.45, 1.05, above);
     float supplied = step(0.5, grid.r);

@@ -385,7 +385,14 @@ void Player::pilot(World& w, const Controls& c, float dt) {
 
 // --- through a door -------------------------------------------------------------
 
+void Player::comeOut(World w, bool toWork) { mode_ = Mode::Walk; pace_ = 0; heading_ = face_ + 180.0f; cues_.push_back(Cue::Door); if (toWork) work(w); }
+
 void Player::openDoor(World& w, const BuildingInstance& b) {
+    // Shops you walk round. The older ages keep to stalls.
+    if (b.isShop() && w.city.ages.age >= 2 && b.def->id != "market" && b.def->id != "travel_agent") {
+        if (b.hasPower && b.staffedJobs > 0) { place_ = door_ = b.id; pace_ = 0; return; }
+        say(b.hasPower ? "Closed. Nobody has come to work here." : "Closed. The power is off."); cues_.push_back(Cue::Miss); return;
+    }
     const Life& me = w.city.life; const BuildingDef& d = *b.def; place_ = b.id; title_ = d.displayName; detail_.clear(); choices_.clear(); mode_ = Mode::Inside; pace_ = 0; cues_.push_back(Cue::Door);
     const auto add = [&](const std::string& s, int what, int cost = 0) { if (choices_.size() < 6) choices_.push_back({s + (cost ? "  " + cash(cost) : std::string()), what, cost}); };
     const Matches::Game* g = w.city.matches.at(b.id);

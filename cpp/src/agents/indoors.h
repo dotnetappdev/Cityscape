@@ -1,0 +1,88 @@
+// ---------------------------------------------------------------------------
+//  Inside a shop, on foot. A real room: shelves you walk round, goods you pick
+//  up, a till to pay at, and customers who are people from the city.
+//
+//  Everything in here is laid out in metres, with the door in the wall at z = 0
+//  and the shop beyond it, and stood down to the city's scale as it is drawn.
+// ---------------------------------------------------------------------------
+#pragma once
+
+#include "agents/player.h"
+
+#include <string>
+#include <vector>
+
+namespace cityscape {
+
+class Indoors {
+public:
+    enum class Kind : uint8_t { Grocer = 0, Clothes, Books, Cafe, Count };
+    enum class Exit : uint8_t { None = 0, Door, Work };
+
+    bool on() const { return on_; }
+    Kind kind() const { return kind_; }
+    void begin(const BuildingInstance& b, const Life& me, const AgentManager& agents, float hour, bool wet, int force = -1);
+    void end() { on_ = false; }
+
+    void update(const Player::Controls& c, Life& me, float dt);
+    void look(Camera& camera) const;
+    // The room and everybody in it; the ceiling is left out when shadows are cast from the lamps.
+    void drawRoom(bool ceiling) const { room_.draw(); if (ceiling) ceiling_.draw(); batch_.draw(); }
+    // What can be seen through the window.
+    void drawStreet() const { street_.draw(); traffic_.draw(); }
+    const Player::View& view() const { return view_; }
+    std::vector<Player::Cue> takeCues() { std::vector<Player::Cue> c; c.swap(cues_); return c; }
+    Exit wants() const { return exit_; }
+    int  buildingId() const { return building_; }
+
+    // For tests: how many people are standing in something solid or in each other.
+    int  tangled() const;
+    int  customers() const { return int(people_.size()) - 1; }
+    int  bought() const { return sold_; }
+    int  served() const { return served_; }
+    int  gaveUp() const { return gaveUp_; }
+    // Places to stand that cannot be reached from the door.
+    int  cutOff() const { int n = 0; for (const Spot& s : spots_) n += solid(s.at.x, s.at.z, 0.2f); return n; }
+    void stand(float x, float z, float yaw) { at_ = {x, 0, z}; yaw_ = face_ = yaw; fade_ = 0; }
+
+private:
+    struct Block { float x, z, hw, hd, tall; };
+    struct Spot  { Vec3 at; float face; int good; };        // somewhere to stand, and what is in reach
+    struct Seat  { Vec3 at; float face; Vec3 step; int who = -1; };
+    enum class Doing : uint8_t { Browse, Look, Queue, Pay, ToSeat, Sit, Leave, Away, Keep };
+    struct Someone {
+        uint32_t seed = 1; CitizenRole role = CitizenRole::Resident; citizenmesh::Look look; std::string name, thought;
+        Vec3 at{}; float face = 0, stride = 0, pace = 0; Doing doing = Doing::Browse; float left = 0; int spot = -1, seat = -1, visits = 0, pose = 0, place = -1, said = 0;
+        Vec3 to{}, aim{}; std::vector<uint16_t> far; float stuck = 0, idle = 0; bool bag = false;
+    };
+
+    void  lay(uint32_t seed, bool large);
+    void  shelf(MeshBuilder& mb, const Vec3& at, float yaw, float length, float height, const std::vector<int>& goods, bool wood, bool cold, Rng& rng);
+    void  rail(MeshBuilder& mb, const Vec3& at, float yaw, float length, const std::vector<int>& goods, Rng& rng);
+    void  block(float x, float z, float w, float d, float tall) { blocks_.push_back({x, z, w * 0.5f, d * 0.5f, tall}); }
+    bool  solid(float x, float z, float r) const;
+    void  street(uint32_t seed);
+    void  send(Someone& s, const Vec3& to);
+    bool  goes(Someone& s, float dt);                       // true once there
+    void  live(Someone& s, int index, float dt);
+    int   freeSpot(int not_) ;
+    int   body(const Someone& s, int pose);
+    int   mine(const Life& me, int pose);
+    void  place(const Life& me);
+    void  say(const std::string& s, float t = 4.0f) { note_ = s; noteFor_ = t; }
+    std::string list() const;
+
+    bool on_ = false; Kind kind_ = Kind::Grocer; Exit exit_ = Exit::None; int building_ = -1; std::string title_;
+    float W_ = 9.6f, D_ = 13.0f, H_ = 3.3f, doorX_ = -2.6f; Vec3 till_{}, keeper_{}; float keeperFace_ = 180;
+    std::vector<Block> blocks_; std::vector<Spot> spots_; std::vector<Seat> seats_;
+    std::vector<uint8_t> open_; int cols_ = 0, rows_ = 0;   // a grid of where there is room to walk
+    std::vector<Someone> people_, waiting_;                 // the first is the shopkeeper
+    std::vector<int> basket_; int sold_ = 0, served_ = 0, gaveUp_ = 0;
+
+    Vec3 at_{}; float yaw_ = 0, pitch_ = -6, face_ = 0, stride_ = 0, pace_ = 0, clock_ = 0, fade_ = 0; bool first_ = false; int mySeat_ = -1;
+    std::string note_; float noteFor_ = 0;
+    Mesh room_, ceiling_, street_; ActorBatch batch_, traffic_; std::vector<int> cars_; std::unordered_map<uint64_t, int> bodies_;
+    std::vector<Player::Cue> cues_; Player::View view_; Rng rng_{7};
+};
+
+} // namespace cityscape
