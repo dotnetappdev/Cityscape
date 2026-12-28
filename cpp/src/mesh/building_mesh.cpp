@@ -1,3 +1,4 @@
+#include "mesh/high_street.h"
 #include "math/scale.h"
 #include "mesh/building_mesh.h"
 #include "mesh/skyline.h"
@@ -1550,7 +1551,7 @@ namespace { void draw(MeshBuilder& mb, const BuildingDef& def, int32_t seed, con
 
 // What is behind the windows: 1 desks, 2 a living room, 3 shelves, 4 a class, 5 beds, 0 leave the glass plain.
 static int roomsIn(const BuildingDef& d) {
-    using A = BuildingArchetype;
+    using A = BuildingArchetype; if (d.id == "bank") return 1;
     switch (d.archetype) {
         case A::Cottage: case A::House: case A::Townhouse: case A::ApartmentBlock: case A::Farmhouse: return 2;
         case A::Shop: case A::BigBox: case A::Market: return 3;
@@ -1570,6 +1571,7 @@ void build(MeshBuilder& mb, const BuildingDef& def, int32_t seed) {
     mb.pushMatrix(); mb.scale(k); mb.setRooms(roomsIn(def));
     const int floors = storeys(def); if (floors != def.floors) { BuildingDef taller = def; taller.floors = floors; draw(mb, taller, seed, foot); } else draw(mb, def, seed, foot);
     mb.setRooms(0); mb.popMatrix(); scale::gPlot = was;
+    for (const Vec3& p : highstreet::cashMachines(def, seed)) { mb.pushMatrix(); mb.translate(p + Vec3{0, 0.004f, 0}); mb.scale(scale::kMetre); highstreet::cashMachine(mb); mb.popMatrix(); }
 }
 
 namespace {
@@ -1625,7 +1627,7 @@ void draw(MeshBuilder& mb, const BuildingDef& def, int32_t seed, const Vec3& foo
         case BuildingArchetype::Townhouse:      townhouse(mb, foot, def, rng); break;
         case BuildingArchetype::ApartmentBlock: apartmentBlock(mb, foot, def, rng); break;
         case BuildingArchetype::Tower:          if (def.id == "airport_hotel") landmarks::hotel(mb, foot, def.floors, rng); else tall(mb, foot, def, seed, rng); break;
-        case BuildingArchetype::Shop:           shop(mb, foot, def, rng); break;
+        case BuildingArchetype::Shop:           if (!highstreet::build(mb, def.id, foot, kFloor, rng)) shop(mb, foot, def, rng); break;
         case BuildingArchetype::BigBox:         landmarks::bigBox(mb, foot, rng); break;
         case BuildingArchetype::OfficeBlock:    skyline::offices(mb, styleOf(def, seed), foot, kFloor, std::max(3, def.floors == 1 ? 5 : def.floors), rng); break;
         case BuildingArchetype::Warehouse:      landmarks::warehouse(mb, foot, rng); break;

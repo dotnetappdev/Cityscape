@@ -498,6 +498,9 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
                 }
         if (spot.valid() && registry.place(grid, *def, spot, turn, 3) >= 0) { ++report.buildings; std::printf("harbour  : dock at %d %d\n", spot.x, spot.z); }
     }
+    Rng street(seed ^ 0x51); if (age == 2 || age == 3) for (const char* id : {"bank", "cinema", "gym", "bank"}) if (const BuildingDef* def = buildingdb::get(id))
+        for (int attempt = 0; attempt < 4000; ++attempt) { const float a = street.range(0.0f, kTwoPi), d = street.range(3.0f, float(radius) * 0.8f); if (tryPlace(grid, registry, *def, {centre.x + int(std::cos(a) * d) - 1, centre.z + int(std::sin(a) * d) - 1}, street, report.buildings, report.rejected)) break; }
+
     if (age >= 3) report.buildings += buildAirport(grid, roads, registry, centre, radius);
     report.buildings += buildOutpost(grid, roads, registry, centre, radius, "naval_yard", 3, Shore::Touching);
     report.buildings += buildOutpost(grid, roads, registry, centre, radius, "ferry_terminal", 1, Shore::Touching);

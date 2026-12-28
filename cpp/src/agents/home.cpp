@@ -17,7 +17,8 @@ Color lit(const char* c) { return palette::hex(c).withAlpha(0.0f); }
 
 // Pictures for the television, 1.24 by 0.70 metres, a few for each channel.
 constexpr int kFrames = 8;
-void screen(MeshBuilder& mb, int channel, int f) {
+}
+void televised(MeshBuilder& mb, int channel, int f) {
     const float t = float(f) / float(kFrames), a = t * kTwoPi; const auto box = [&](float x, float y, float w, float h, const char* c, float z = 0.004f) { const float l = std::max(-0.62f, x - w * 0.5f), r = std::min(0.62f, x + w * 0.5f), b = std::max(-0.35f, y - h * 0.5f), u = std::min(0.35f, y + h * 0.5f); if (r > l && u > b) mb.addBox({(l + r) * 0.5f, (b + u) * 0.5f, z}, {r - l, u - b, 0.002f}, lit(c)); };
     const auto disc = [&](float x, float y, float r, const char* c, float z) { for (int i = -4; i <= 4; ++i) { const float v = float(i) / 4.5f; box(x, y + v * r, 2 * r * std::sqrt(1 - v * v), r * 0.235f, c, z); } };
     switch (channel) {
@@ -35,11 +36,12 @@ void screen(MeshBuilder& mb, int channel, int f) {
         default: box(0, 0, 1.24f, 0.70f, "101A34"); for (int i = 0; i < 30; ++i) box(-0.60f + 0.0411f * float((i * 11) % 30), -0.33f + 0.0227f * float((i * 7) % 30), 0.005f, 0.005f, "6E86B8", 0.005f); break;
     }
 }
+namespace {
 void telly(MeshBuilder& mb, const Vec3& at, float yaw) { Piece p(mb, at, yaw); mb.pushSurface(surfaces::Matt); mb.addChamferedBox({0, 0.10f, 0.20f}, {1.7f, 0.36f, 0.38f}, 0.02f, kWood); for (float x : {-0.56f, 0.0f, 0.56f}) mb.addBox({x, 0.28f, 0.394f}, {0.53f, 0.31f, 0.012f}, palette::shade(kWood, 0.10f)); legs(mb, 1.6f, 0.34f, 0.10f, 0.04f, kDark, 0.20f); mb.addChamferedBox({0.55f, 0.46f, 0.22f}, {0.30f, 0.07f, 0.22f}, 0.02f, kDark); mb.addBox({0.62f, 0.495f, 0.332f}, {0.02f, 0.01f, 0.004f}, lit("58D26A")); mb.addBox({0, 0.52f, 0.10f}, {0.30f, 0.12f, 0.05f}, kDark); mb.addGroundedBox({0, 0.46f, 0.14f}, {0.55f, 0.02f, 0.22f}, kDark); mb.addBox({0, 0.95f, 0.10f}, {1.30f, 0.76f, 0.045f}, kDark); mb.addBox({0, 0.95f, 0.124f}, {1.25f, 0.71f, 0.004f}, kGlowOff); mb.popSurface(); }
 } // namespace
 
 Indoors::Kind Indoors::insideOf(const BuildingDef& d) {
-    using A = BuildingArchetype; if (d.id == "airport_hotel" || d.id == "car_park" || d.age > 3) return Kind::Count;
+    using A = BuildingArchetype; if (d.id == "bank") return Kind::Bank; if (d.id == "cinema") return Kind::Cinema; if (d.id == "gym") return Kind::Gym; if (d.id == "airport_terminal") return Kind::Airport; if (d.id == "train_station") return Kind::Station; if (d.archetype == A::Church) return d.age <= 2 && d.id != "monastery" ? Kind::Church : Kind::Count; if (d.archetype == A::Factory && d.jobs > 0 && d.category != BuildCategory::Power && d.category != BuildCategory::WaterWorks) return Kind::Factory; if (d.id == "airport_hotel" || d.id == "car_park" || d.age > 3) return Kind::Count;
     if (d.archetype == A::Cottage || d.archetype == A::House || d.archetype == A::Townhouse) return d.residents > 0 && d.id.rfind("grow_res", 0) == 0 ? Kind::Home : Kind::Count;
     if (d.archetype == A::ApartmentBlock || (d.archetype == A::Tower && d.residents > 0)) return Kind::Flats;
     if (d.archetype == A::OfficeBlock || (d.archetype == A::Tower && d.jobs > 0) || d.archetype == A::CivicHall || d.archetype == A::PoliceStation || d.archetype == A::FireStation) return d.jobs > 0 && d.id != "space_centre" && d.id != "army_base" && d.id != "air_base" && d.id != "naval_yard" ? Kind::Office : Kind::Count;
@@ -167,7 +169,7 @@ void Indoors::act(int what, Life& me) {
         case Enrol: { const int fee = region::uk() ? 0 : 20 + me.skill * 15; if (fee > me.cash) { say("You need " + cash(fee) + " for that."); break; } me.cash -= fee; if (fee) cues_.push_back(Player::Cue::Cash); joined_ = true; if (class_) period_ = std::max(period_, 70.0f); else period_ = std::min(period_, 6.0f); say("\"You're in. The classroom is through there, on the left. Take any empty desk.\"", 8); break; }
         case Dinner: if (me.cash < 4) { say("You haven't enough money."); break; } me.cash -= 4; me.energy = std::min(100.0f, me.energy + 45); me.fun = std::min(100.0f, me.fun + 4); cues_.push_back(Player::Cue::Cash); say("Pie, peas and sponge pudding. Take a seat anywhere.", 5); break;
         case Answer0: case Answer0 + 1: case Answer0 + 2: case Answer0 + 3: answer(what - Answer0, me); break;
-        default: if (what >= Go0) { liftTo_ = what - Go0; liftWhole_ = std::min(7.0f, 2.6f + 0.55f * float(std::abs(liftTo_ - floor_))); liftFor_ = liftWhole_; liftHalf_ = false; } break;
+        default: if (deal(what, me)) break; if (what >= Go0) { liftTo_ = what - Go0; liftWhole_ = std::min(7.0f, 2.6f + 0.55f * float(std::abs(liftTo_ - floor_))); liftFor_ = liftWhole_; liftHalf_ = false; } break;
     }
 }
 
@@ -206,8 +208,9 @@ void Indoors::tellyGame(const Player::Controls& c, Life& me, float dt) {
 void Indoors::placeThings() {
     const auto at = [](const Vec3& p, float yaw) { return Mat4::translation(p * M) * Mat4::rotationY(yaw * kDeg2Rad); }; const auto scaled = [](auto&& f) { return [f](MeshBuilder& mb) { mb.scale(M); f(mb); }; };
     if (kind_ == Kind::School) { drawBoard(); return; }
+    if (kind_ > Kind::School && kind_ < Kind::Home) { drawVenue(); return; }
     if (kind_ == Kind::Home || flat_) {
-        if (channel_) { const int f = channel_ == 5 ? 0 : int(clock_ * (channel_ == 2 ? 4.0f : 7.0f)) % kFrames, ch = channel_; const Mat4 t = at(telly_, tellyFace_); batch_.place(thing(uint64_t(1000 + ch * 16 + f), scaled([ch, f](MeshBuilder& mb) { screen(mb, ch, f); })), t);
+        if (channel_) { const int f = channel_ == 5 ? 0 : int(clock_ * (channel_ == 2 ? 4.0f : 7.0f)) % kFrames, ch = channel_; const Mat4 t = at(telly_, tellyFace_); batch_.place(thing(uint64_t(1000 + ch * 16 + f), scaled([ch, f](MeshBuilder& mb) { televised(mb, ch, f); })), t);
             if (game_.on) { static const char* row[] = {"E2483A", "F09A2E", "F2D544", "4CB85C"}; for (int i = 0; i < 40; ++i) if (game_.brick[size_t(i)]) { const int r = i / 10; batch_.place(thing(uint64_t(1200 + r), scaled([r](MeshBuilder& mb) { mb.addBox({0, 0, 0.010f}, {0.112f, 0.042f, 0.004f}, lit(row[r])); })), t * Mat4::translation(Vec3{-0.54f + 0.12f * float(i % 10), 0.27f - 0.05f * float(r), 0} * M)); }
                 batch_.place(thing(1210, scaled([](MeshBuilder& mb) { mb.addBox({0, 0, 0.010f}, {0.20f, 0.022f, 0.004f}, lit("F4F6FA")); })), t * Mat4::translation(Vec3{game_.bat, -0.292f, 0} * M)); batch_.place(thing(1211, scaled([](MeshBuilder& mb) { mb.addBox({0, 0, 0.012f}, {0.022f, 0.022f, 0.004f}, lit("FFFFFF")); mb.addBox({0, 0, 0.012f}, {0.030f, 0.012f, 0.004f}, lit("FFFFFF")); mb.addBox({0, 0, 0.012f}, {0.012f, 0.030f, 0.004f}, lit("FFFFFF")); })), t * Mat4::translation(Vec3{game_.ballX, game_.ballY, 0} * M)); } }
         if (begunFor_ > 0 && actPose_ < 0) { const Color c = cover_; batch_.place(thing(1302, scaled([c](MeshBuilder& mb) { mb.pushSurface(surfaces::Cloth); for (int i = 0; i < 9; ++i) { const float z = -0.32f + 0.15f * float(i), h = i < 3 ? 0.21f : i < 7 ? 0.19f : i == 7 ? 0.27f : 0.17f; mb.addFacetedSphere({0, -0.03f, z}, {0.39f, h, 0.22f}, 8, 16, palette::shade(c, i ? 0.0f : 0.25f)); } mb.popSurface(); })), at(actAt_, actFace_)); }

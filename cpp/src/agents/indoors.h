@@ -18,9 +18,9 @@ namespace cityscape {
 
 class Indoors {
 public:
-    enum class Kind : uint8_t { Grocer = 0, Clothes, Books, Cafe, Hospital, School, Home, Flats, Office, Count };
+    enum class Kind : uint8_t { Grocer = 0, Clothes, Books, Cafe, Hospital, School, Bank, Airport, Station, Church, Factory, Cinema, Gym, Home, Flats, Office, Count };
     static constexpr int kShops = 4;
-    enum class Exit : uint8_t { None = 0, Door, Work, Ambulance, Helicopter };
+    enum class Exit : uint8_t { None = 0, Door, Work, Ambulance, Helicopter, Light, Airliner };
 
     bool on() const { return on_; }
     // What there is inside a building, or Count for nothing to walk round.
@@ -42,7 +42,7 @@ public:
     // The room and everybody in it; the ceiling is left out when shadows are cast from the lamps.
     void drawRoom(bool ceiling) const { if (kind_ == Kind::Home && !flat_) { if (ceiling || floor_ == 0) room_.draw(); if (ceiling || floor_ == 1) upper_.draw(); } else room_.draw(); if (ceiling) ceiling_.draw(); batch_.draw(); }
     // What can be seen through the window.
-    void drawStreet() const { if (kind_ != Kind::Flats || floor_ == 0 || flat_) street_.draw(); if (floor_ == 0 || kind_ == Kind::Home) traffic_.draw(); }
+    void drawStreet() const { if (aboard_) return; if (kind_ != Kind::Flats || floor_ == 0 || flat_) street_.draw(); if (floor_ == 0 || kind_ == Kind::Home) traffic_.draw(); }
     const Player::View& view() const { return view_; }
     std::vector<Player::Cue> takeCues() { std::vector<Player::Cue> c; c.swap(cues_); return c; }
     Exit wants() const { return exit_; }
@@ -85,7 +85,7 @@ private:
     std::string standing(const Life& me) const;
     // Homes, flats and offices: more than one storey, and things to do in them.
     enum What { Leave = 1, Toilet, Basin, Shower, BedDo, Wardrobe, Telly, Fridge, Cooker, Phone, Lift, StairsUp, StairsDown, FlatDoor, Reception, Desk, Coffee, Claim,
-                Wee, Poo, Hands, Teeth, Shave, Night, Nap, Cuddle, Wear0, Wear1, Wear2, Wear3, Wear4, Wear5, Football, News, Film, Cartoon, Play, Off, Cook, Snack, Ask0, Ask1, Ask2, Chat, Flirt, Hug, Kiss, Dance, Together, Bye, Work_, Car_, Heli_, Class_, Enrol = 90, Lunch, Dinner, More, Answer0 = 100, Go0 = 200 };
+                Wee, Poo, Hands, Teeth, Shave, Night, Nap, Cuddle, Wear0, Wear1, Wear2, Wear3, Wear4, Wear5, Football, News, Film, Cartoon, Play, Off, Cook, Snack, Ask0, Ask1, Ask2, Chat, Flirt, Hug, Kiss, Dance, Together, Bye, Work_, Car_, Heli_, Class_, Teller = 60, OpenAcc, PayIn, TakeOut50, TakeOutAll, Borrow, Repay, Atm, CheckIn, Board, TrainDoor, Candle, Wed, FilmTicket, Popcorn, GymPass, Run, Weights, FlyLight, FlyAir, Kiosk, Bags, Enrol = 90, Lunch, Dinner, More, Answer0 = 100, Place0 = 110, Go0 = 200 };
     struct Thing { Vec3 at; int what; float reach; Vec3 stand; float face; int storey; };
     struct Storey { std::vector<Block> blocks; std::vector<uint8_t> open; };
     void  house(uint32_t seed);
@@ -100,6 +100,15 @@ private:
     void  answer(int which, Life& me);
     void  drawBoard();
     int   answerOf(int question) const;
+    // Everywhere else there is a desk to queue at: bank, airport, station, church, factory, cinema and gym.
+    struct Line { Vec3 at; float face; int next; float took; };                    // where the first in the queue stands, and where they go after: another line, -1 a seat, -2 a wander, -3 out
+    void  venue(uint32_t seed);
+    void  peopled();
+    void  mingle(Someone& s, int index, float dt);
+    void  drawVenue();
+    void  tour(const Player::Controls& c, Life& me, float dt);
+    bool  deal(int what, Life& me);                         // the choices made there; false if it was none of them
+    void  cabin(bool train);                                // aboard, on the way
     void  arrive(const BuildingInstance& b, const Life& me, const AgentManager& agents, float hour, bool wet);
     void  dwell(const Player::Controls& c, Life& me, float dt);
     void  act(int what, Life& me);
@@ -138,6 +147,7 @@ private:
     float liftOpen_ = 1, liftFor_ = -1, liftWhole_ = 1; float startZ_ = 1.0f; int liftTo_ = 0, liftPage_ = 0; bool liftHalf_ = false; int homeFlat_ = -1;
     struct { bool on = false; float ballX = 0, ballY = 0.2f, vx = 0.5f, vy = 0.7f, bat = 0; int score = 0, lives = 3, level = 1; std::array<uint8_t, 40> brick{}; } game_;
     std::vector<Someone> friends_;
+    std::vector<Line> lines__; Spot in_{}; std::string where_; int ticket_ = -1, trip_ = -1, pass_ = 0; float away_ = 0, wholeTrip_ = 1, trainAt_ = 0; bool checked_ = false, aboard_ = false, refill_ = false; Vec3 gate_{}, scan_{}; std::vector<Spot> kit_;
     int desks_ = 0, asked_ = -1, right_ = 0, step_ = 0, first__ = 0; bool class_ = true, joined_ = false, high_ = false, taught_ = false; float period_ = 60, wait_ = 0; Vec3 hatch_{}, cook_{}, board_{}; std::vector<Spot> teach_;
     Mesh room_, ceiling_, street_; ActorBatch batch_, traffic_; std::vector<int> cars_; std::unordered_map<uint64_t, int> bodies_;
     std::vector<Player::Cue> cues_; Player::View view_; Rng rng_{7};

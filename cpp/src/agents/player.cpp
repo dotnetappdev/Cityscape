@@ -1,3 +1,4 @@
+#include "mesh/high_street.h"
 #include "world/region.h"
 #include "agents/player.h"
 #include "agents/indoors.h"
@@ -173,7 +174,7 @@ void Player::wakeInHospital(World& w, const std::string& why) {
     say(why + " The hospital patched you up" + (bill ? " for " + cash(bill) : std::string()) + ".", 6.0f);
 }
 
-void Player::pay(World& w, int amount) { w.city.life.cash += amount; if (amount) cues_.push_back(Cue::Cash); }
+void Player::pay(World& w, int amount) { Life& me = w.city.life; if (me.owed > 0) { const int back = std::min(me.owed, amount / 4); me.owed -= back; amount -= back; } (me.account ? me.bank : me.cash) += amount; if (amount) cues_.push_back(Cue::Cash); }
 
 // --- each frame -------------------------------------------------------------
 
@@ -245,6 +246,7 @@ void Player::walk(World& w, const Controls& c, float dt) {
     const Ride* near = nullptr; float best = 0.5f; for (const Ride& p : parked_) if (const float d = flat(p.at - at_) - (p.craft == Craft::Airliner ? 0.9f : p.craft == Craft::Jet ? 0.5f : 0.1f); d < best && std::fabs(p.at.y - at_.y) < 1.0f) { best = d; near = &p; }
     uint32_t car = 0; const char* carName = "car"; if (!near) for (const auto& v : cars_) if (const float d = flat(v.at - at_); d < 0.42f && d < best && v.line < 0 && v.kind != VehicleKind::TractorUnit) { best = d; car = v.id; carName = v.kind == VehicleKind::Bus || v.kind == VehicleKind::SchoolBus ? "bus" : v.kind == VehicleKind::Motorbike ? "motorbike" : v.kind == VehicleKind::Tractor ? "tractor" : v.kind == VehicleKind::Car || v.kind == VehicleKind::Hatchback || v.kind == VehicleKind::Estate || v.kind == VehicleKind::Suv || v.kind == VehicleKind::Sports || v.kind == VehicleKind::Taxi || v.kind == VehicleKind::PoliceCar ? "car" : "vehicle"; }
     const BuildingInstance* b = beside(w);
+    if (!near) for (const BuildingInstance& s : w.buildings.buildings()) { if (!s.def || !s.isComplete() || flat(s.worldCentre - at_) > 6.0f) continue; for (const Vec3& p : highstreet::cashMachines(*s.def, s.seed)) if (flat(toWorld(s, p + Vec3{0, 0, 0.11f}) - at_) < 0.15f) { view_.prompt = "E  use the cash machine"; if (c.use) { place_ = -1; cashMachine(w); } return; } }
     if (near) { view_.prompt = "E  get in"; if (c.use) { ride_ = *near; parked_.erase(parked_.begin() + (near - parked_.data())); mode_ = ride_.craft == Craft::Car ? Mode::Drive : Mode::Fly; heading_ = ride_.yaw; pitch_ = -8; cues_.push_back(Cue::Door); return; } }
     else if (car) { view_.prompt = std::string("E  borrow this ") + carName; if (c.use) { VehicleKind k; int variant = 0; Vec3 at{}; float yaw = 0; for (const auto& v : cars_) if (v.id == car) { at = v.at; yaw = v.heading; } if (w.agents.takeVehicle(car, k, variant)) { ride_ = {}; ride_.kind = k; ride_.variant = variant; ride_.at = at; ride_.yaw = heading_ = yaw; mode_ = Mode::Drive; pitch_ = -8; cues_.push_back(Cue::Door); say("W and S to drive, A and D to steer, E to get out.", 5); } return; } }
     else if (b) { view_.prompt = "E  " + b->def->displayName; if (c.use) { openDoor(w, *b); return; } }
@@ -386,7 +388,7 @@ void Player::pilot(World& w, const Controls& c, float dt) {
 
 // --- through a door -------------------------------------------------------------
 
-void Player::comeOut(World w, int to) { mode_ = Mode::Walk; pace_ = 0; heading_ = face_ + 180.0f; cues_.push_back(Cue::Door); if (to == 1) work(w); if (to == 2) choose(w, kTake); if (to == 3) choose(w, kHeli); }
+void Player::comeOut(World w, int to) { mode_ = Mode::Walk; pace_ = 0; heading_ = face_ + 180.0f; cues_.push_back(Cue::Door); if (to == 1) work(w); if (to == 2) choose(w, kTake); if (to == 3) choose(w, kHeli); if (to == 4) choose(w, kLight); if (to == 5) choose(w, kAirliner); }
 
 void Player::openDoor(World& w, const BuildingInstance& b) {
     // Shops you walk round. The older ages keep to stalls.
@@ -415,6 +417,13 @@ void Player::openDoor(World& w, const BuildingInstance& b) {
     add("Leave", kOut);
 }
 
+void Player::cashMachine(World& w) {
+    const Life& me = w.city.life; title_ = "Cash machine"; choices_.clear(); mode_ = Mode::Inside; pace_ = 0; cues_.push_back(Cue::Step);
+    if (!me.account) { detail_ = "You haven't a bank account yet. It takes a moment to open one."; choices_.push_back({"Open an account", kOpen, 0}); }
+    else { detail_ = "In the bank " + cash(me.bank) + ", in your pocket " + cash(me.cash); for (int n : {20, 50, 100}) if (me.bank >= n) choices_.push_back({"Take out " + cash(n), kCash + n, 0}); if (me.bank > 0 && me.bank < 20) choices_.push_back({"Take out " + cash(me.bank), kCash + me.bank, 0}); if (me.cash > 0) choices_.push_back({"Pay in all your cash", kPayIn, 0}); }
+    choices_.push_back({"Take your card", kOut, 0});
+}
+
 void Player::inside(World& w, const Controls& c) {
     if (c.back) { mode_ = Mode::Walk; return; }
     view_.title = title_; view_.detail = detail_; for (const Choice& o : choices_) view_.choices.push_back(o.text);
@@ -423,6 +432,7 @@ void Player::inside(World& w, const Controls& c) {
 
 void Player::choose(World& w, int what) {
     Life& me = w.city.life; mode_ = Mode::Walk; const BuildingInstance* b = venue(w);
+    if (what > kCash) { const int n = std::min(what - kCash, me.bank); me.bank -= n; me.cash += n; cues_.push_back(Cue::Cash); cashMachine(w); return; }
     switch (what) {
         case kDoctor: me.health = 100; fade_ = 1.2f; say("Good as new."); break;
         case kEat: me.energy = 100; me.health = std::min(100.0f, me.health + 8); say("That hit the spot. Your energy is full."); break;
@@ -437,6 +447,8 @@ void Player::choose(World& w, int what) {
         case kTake: if (b) { const Trade t = tradeOf(*b->def); if (b->frontDoor.x >= 0) at_ = {float(b->frontDoor.x) + 0.5f, 0, float(b->frontDoor.z) + 0.5f}; role_ = me.outfit = int(t.role); call_ = 0; shiftCalls_ = round_ = false; radio_ = 1.5f; drive(w, t.vehicle, 0); say("All yours. Q for the siren. Calls come in on the radio.", 6); } break;
         case kWatch: if (b) { const auto seats = venues::seats(b->def->id, footOf(*b)); if (seats.empty()) break; w.city.funds += w.city.matches.price; const venues::Seat s = seats[size_t(rng_.range(int(seats.size() / 4), int(seats.size() / 2) + 1)) % seats.size()]; seat_ = toWorld(*b, s.at); at_ = seat_; heading_ = s.facing + float(b->rotation) * 90.0f; pitch_ = -12; mode_ = Mode::Watch; } break;
         case kRest + 100: say("Quiet in here."); break;
+        case kOpen: me.account = 1; say("You have a bank account. Wages go straight into it from now on."); cashMachine(w); break;
+        case kPayIn: me.bank += me.cash; me.cash = 0; cues_.push_back(Cue::Cash); cashMachine(w); break;
         case kOut: break;
         default: if (what >= kGame && what < kGame + int(Game::Count)) play(w, Game(what - kGame)); break;
     }

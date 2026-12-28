@@ -74,6 +74,11 @@ on your own graphics card.
 | ![Water pipes](docs/images/water-pipes.jpg)<br>Water pipes | ![Sewers](docs/images/sewers.jpg)<br>Sewers |
 | ![Power cables](docs/images/power.jpg)<br>Power cables | ![Fire cover](docs/images/fire-cover.jpg)<br>Fire cover |
 | ![Disaster switches](docs/images/disasters.jpg)<br>Disaster switches | ![Junction control](docs/images/junction.jpg)<br>Junction control |
+| ![Inside the bank](docs/images/inside-bank.jpg)<br>Inside the bank | ![A cash machine outside the bank](docs/images/cash-machine.jpg)<br>A cash machine outside the bank |
+| ![Airport check-in](docs/images/inside-airport.jpg)<br>Airport check-in | ![On the plane](docs/images/plane-ride.jpg)<br>On the plane |
+| ![On the platform](docs/images/inside-station.jpg)<br>On the platform | ![On the train](docs/images/train-ride.jpg)<br>On the train |
+| ![At the cinema](docs/images/inside-cinema.jpg)<br>At the cinema | ![At the gym](docs/images/inside-gym.jpg)<br>At the gym |
+| ![In church](docs/images/inside-church.jpg)<br>In church | ![On the factory floor](docs/images/inside-factory.jpg)<br>On the factory floor |
 | ![What somebody is thinking](docs/images/sim-mind.jpg)<br>What somebody is thinking | ![A family at home](docs/images/family.jpg)<br>A family at home |
 
 ### Homes, flats, offices and schools
@@ -88,6 +93,18 @@ libraries, universities, police and fire stations open the same way.
 
 **Schools** have a bell, lessons, break and dinner time. Join a class at the
 office, take an empty desk and answer the teacher's three questions to pass.
+
+**Banks and cash machines.** Open an account and your wages are paid in and earn
+interest. Take out or pay in at any cash machine: outside banks, some shops,
+stations, the airport, hospitals and universities. Banks also lend, and a quarter
+of your wages goes to paying it back.
+
+**Airport and stations.** Buy a ticket, go through security, wait at the gate and
+fly, looking out of the window. Or say you're the pilot and fly it yourself. At
+the station, buy a ticket and catch the next train from the platform.
+
+**Cinema, gym, church and factory.** Watch a film, use the treadmill or weights,
+light a candle or get married, and work a shift on the line.
 
 
 ## Building it

@@ -1399,6 +1399,10 @@ void buildPlaceables() {
         d.description = "Sells train, ferry and plane tickets. Three in ten more people travel with one in town.";
         add(std::move(d));
     }
+    // The high street. Cities put these up among the shops by themselves, too.
+    struct Front { const char *id, *name, *about; int cost, jobs; const char* colour; }; for (const Front& f : {Front{"bank", "Bank", "Accounts, loans and cash machines. Money in the bank earns a little every day.", 620, 14, "2F6E9E"}, {"cinema", "Cinema", "Two screens and a great deal of popcorn. A night out for the whole street.", 780, 12, "B23A48"}, {"gym", "Gym", "Treadmills, weights and mats. Keeps people well.", 460, 8, "E2622A"}}) {
+        BuildingDef d; d.id = f.id; d.displayName = f.name; d.category = std::string(f.id) == "bank" ? BuildCategory::Services : BuildCategory::Leisure; d.archetype = BuildingArchetype::Shop; d.sizeX = 3; d.sizeZ = 2; d.floors = 2; d.cost = f.cost; d.upkeepPerDay = f.cost / 60; d.jobs = f.jobs; d.powerDemand = 3.0f; d.waterDemand = 1.5f; d.sewageOutput = 1.5f; d.landValueBonus = 4.0f; d.requiredLevel = 1; d.xpReward = 50; d.iconColor = palette::hex(f.colour); d.description = f.about; add(std::move(d));
+    }
     {
         BuildingDef d;
         d.id = "space_centre"; d.displayName = "Space centre";
@@ -1840,7 +1844,7 @@ void buildAges() {
     static const char* first[3][60] = {
         {"zone_res_low", "zone_com_low", "zone_industry", "zone_farm", "zone_park", "road_dirt", "path_foot", "pasture_cows", "pasture_sheep", "orchard", "granary", "well", "quarry", "move_building", "terrain_raise", "terrain_lower", "terrain_level", "plant_trees", "demolish"},
         {"road_street", "road_bridge", "farmhouse", "barn", "stable", "windmill", "market", "church", "cemetery", "lumber_mill", "plaza", "monument", "lighthouse", "dock"},
-        {"zone_res_med", "road_avenue", "grow_res_cottage", "grow_res_house", "grow_res_terrace", "grow_com_shop", "grow_com_parade", "grow_ind_workshop", "grow_ind_works", "grow_ind_plant", "greenhouse", "irrigation_pump", "power_coal", "power_hydro", "power_substation", "water_pump", "water_tower", "water_treatment", "sewage_outlet", "sewage_septic", "sewage_treatment", "police_post", "fire_post", "clinic", "town_hall", "school_primary", "school_high", "library", "park_small", "playground", "sports_field", "bandstand", "golf_course", "funfair", "stadium", "bus_depot", "rail_track", "train_station", "ferry_terminal", "army_base", "naval_yard", "workshop", "factory", "warehouse", "district_paint", "district_rub", "bus_line", "storm_shelter", "university"}};
+        {"zone_res_med", "road_avenue", "grow_res_cottage", "grow_res_house", "grow_res_terrace", "grow_com_shop", "grow_com_parade", "grow_ind_workshop", "grow_ind_works", "grow_ind_plant", "greenhouse", "irrigation_pump", "power_coal", "power_hydro", "power_substation", "water_pump", "water_tower", "water_treatment", "sewage_outlet", "sewage_septic", "sewage_treatment", "police_post", "fire_post", "clinic", "bank", "cinema", "gym", "town_hall", "school_primary", "school_high", "library", "park_small", "playground", "sports_field", "bandstand", "golf_course", "funfair", "stadium", "bus_depot", "rail_track", "train_station", "ferry_terminal", "army_base", "naval_yard", "workshop", "factory", "warehouse", "district_paint", "district_rub", "bus_line", "storm_shelter", "university"}};
     for (BuildingDef& d : g_all) {
         for (int a = 0; a < 3; ++a) for (const char* id : first[a]) if (id && d.id == id) d.age = a;
         if (d.id == "space_centre") d.age = 4;

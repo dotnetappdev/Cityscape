@@ -296,6 +296,7 @@ bool Indoors::goes(Someone& s, float dt) {
 
 void Indoors::live(Someone& s, int index, float dt) {
     if (kind_ == Kind::School) { attend(s, dt); return; }
+    if (kind_ > Kind::School && kind_ < Kind::Home) { mingle(s, index, dt); return; }
     if (kind_ > Kind::Hospital) { potter(s, dt); return; }
     if (kind_ == Kind::Hospital && care(s, index, dt)) return;
     const Vec3 door{doorX_, 0, 0.45f}; const bool cafe = kind_ == Kind::Cafe;
@@ -337,7 +338,7 @@ void Indoors::update(const Player::Controls& c, Life& me, float dt) {
     dt = std::min(dt, 0.1f); me.pass(dt); clock_ += dt; fade_ = std::max(0.0f, fade_ - dt); noteFor_ -= dt; view_ = Player::View{}; view_.title = title_; view_.detail = kind_ > Kind::Hospital ? std::string() : kind_ == Kind::Hospital ? standing(me) : list(); view_.hint = "Shift walk faster   V view   B put it all back   Esc leave"; if (c.view) first_ = !first_;
     const bool busy = begunFor_ > 0 || game_.on; if (!menu_ && !busy) { yaw_ -= c.turn; pitch_ = clampf(pitch_ + c.look, -60, 45); } const Vec3 f = facing(yaw_); Vec3 go = f * c.ahead + rightOf(f) * c.side; if (menu_ || busy) go = {}; const float n = go.length(); if (n > 1) go = go / n; const float hurry = c.run ? 2.5f : 1.45f;
     if (mySeat_ >= 0) {
-        Seat& q = seats_[size_t(mySeat_)]; at_ = q.at; me.energy = std::min(100.0f, me.energy + 2.0f * dt); view_.prompt = "E  stand up"; if ((c.use || n > 0.3f) && doctorWith_ != kYou && !menu_ && !busy) { at_ = q.step; q.who = -1; mySeat_ = -1; }
+        Seat& q = seats_[size_t(mySeat_)]; at_ = q.at; me.energy = std::min(100.0f, me.energy + 2.0f * dt); view_.prompt = "E  stand up"; if ((c.use || n > 0.3f) && doctorWith_ != kYou && !menu_ && !busy && !aboard_) { at_ = q.step; q.who = -1; mySeat_ = -1; }
     } else if (!busy) {
         pace_ = glide(pace_, n > 0.05f ? hurry * std::min(1.0f, n) : 0.0f, 9, dt); if (n > 0.05f) face_ = turnTo(face_, std::atan2(go.x, go.z) * kRad2Deg, dt * 11);
         const Vec3 step = (n > 0.05f ? go : facing(face_)) * (pace_ * dt), was = at_; const auto may = [&](const Vec3& p) { if (solid(p.x, p.z, 0.20f)) return false; for (const Someone& s : people_) if (s.doing != Doing::Away && s.doing != Doing::Sit && s.doing != Doing::Bed && (kind_ != Kind::Home || s.storey == floor_) && flat(p, s.at) < 0.36f && flat(p, s.at) < flat(at_, s.at)) return false; return true; };

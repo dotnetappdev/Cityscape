@@ -1,3 +1,4 @@
+#include "mesh/high_street.h"
 #include "agents/crowds.h"
 #include "render/quality.h"
 #include "mesh/citizen_mesh.h"
@@ -143,6 +144,8 @@ void Crowds::update(const WorldGrid& grid, const BuildingRegistry& buildings, co
                 batch_.place(person(force == Service::AirForce && i % 2 ? 19 : look + i % 2, i % 3 ? kStand : kWork, fine), place(b, {(hash(b.id, i) - 0.5f) * f.x * 0.7f, 0.045f, force == Service::Army ? -f.z * 0.2f + hash(i, 2) * 0.3f : force == Service::AirForce ? f.z * (0.0f + 0.12f * hash(i, 3)) : -f.z * 0.44f}, hash(i, 5) * 360.0f));
             continue;
         }
+        // Somebody at the cash machine, and now and then somebody waiting.
+        if (away < 26.0f && hour > 6.5f && hour < 23.0f) { int k = 0; for (const Vec3& p : highstreet::cashMachines(*b.def, b.seed)) { ++k; const int turn = int(clock_ / 14.0f + hash(b.id, k) * 5.0f); const float busy = hash(turn, b.id * 3 + k); if (busy > 0.45f) continue; for (int q = 0; q < (busy < 0.13f ? 2 : 1); ++q, ++count_) batch_.place(person((turn * 7 + q * 5 + b.id) % kCivilians, q ? kStand : kWork, away < 9.0f * gQuality.reach ? 2 : 1), place(b, p + Vec3{0.02f * float(q), 0.004f, 0.105f + 0.11f * float(q)}, 180.0f)); } }
         // Squares, parks and markets by day, in twos and threes.
         const bool square = id == "plaza", park = id == "park_small" || id == "playground", market = id == "market", station = id == "airport_terminal" || id == "airport_pier" || id == "bus_depot" || id == "ferry_terminal" || id == "travel_agent";
         if ((!square && !park && !market && !station) || away > 60.0f || wet || !b.hasRoadAccess) continue;
