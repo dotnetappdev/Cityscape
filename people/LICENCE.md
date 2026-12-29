@@ -29,9 +29,9 @@ Delete `motion.bin` and people go back to steps worked out by hand.
 
 # The photographed people in this folder
 
-`cast.bin`, `cast2.bin` and `cast3.bin` hold whole people in their own clothes, made by `tools/people/cast.py`
+`cast.bin` to `cast4.bin` hold whole people in their own clothes, made by `tools/people/cast.py`
 from the [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) avatar library. Weapons are
-left out. Delete the three files and everyone goes back to the MakeHuman bodies.
+left out. The badges of one uniform have been changed to read POLICE. Delete the four files and everyone goes back to the MakeHuman bodies.
 
 MIT License
 

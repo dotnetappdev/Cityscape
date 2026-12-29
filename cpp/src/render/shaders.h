@@ -59,6 +59,7 @@ out vec4 vColor;
 out vec4 vSurface;
 out vec3 vWorldPos;
 out vec2 vTex;
+flat out vec4 vWhole;           // the surface again, not blended across a triangle
 
 void main() {
     vec4 world = uModel * vec4(aPosition, 1.0);
@@ -67,7 +68,7 @@ void main() {
     // normal can ride the same matrix without an inverse-transpose.
     vNormal    = normalize(mat3(uModel) * aNormal);
     vColor     = aColor;
-    vSurface   = aSurface;
+    vSurface   = aSurface; vWhole = aSurface;
     // People carry a place on a photograph where everything else has a colour:
     // two numbers of sixteen bits.
     vec4 b = floor(aColor * 255.0 + 0.5);
@@ -291,6 +292,7 @@ vec3 tonemap(vec3 x) {
 // Out to the picture. A buffer with room to spare also keeps how much brighter
 // than white something is, for the glow round it.
 uniform float uSpill;
+uniform vec4 uDress[64];    // the main colour of what each of them wears on top; then 1, 2 for a footballer, 3 in a suit or 4 for nothing to be changed, plus how light their hair is
 uniform vec4 uCast;         // whole photographed people: where their pictures start, and the lie of their clothes
 uniform vec4 uLamps;        // indoors: half the width, the depth and the height of the room, in metres, and how bright its lamps are
 uniform float uLampFloor;   // how high the floor is, in the world
@@ -330,6 +332,7 @@ inline const std::string kVertexColorLitFSText = std::string(R"GLSL(
 in vec3 vNormal;
 in vec4 vColor;
 in vec4 vSurface;
+flat in vec4 vWhole;
 in vec3 vWorldPos;
 
 uniform vec3  uSunDirection;   // points from the surface towards the sun
@@ -680,9 +683,10 @@ void main() {
     int hairs = person == 25 ? 1 : person == 26 ? 2 : person == 29 ? 3 : 0; if (hairs > 0) person = 23;      // thin layers over the hair, and loose locks
     if (person == 30) {
         // Somebody photographed whole. Their pictures are as they are; all that is left to say is how each part shines.
-        int which = int(vSurface.x * 255.0 + 0.5), kind = 1, first = int(uCast.x) + which * 4; vec2 at = vTex, dx = dFdx(vTex), dy = dFdy(vTex); vec4 photo;
+        int which = int(vWhole.x * 255.0 + 0.5), dress = which / 64, dyed = int(vWhole.y * 255.0 + 0.5) % 10; which -= dress * 64; int kind = 1, first = int(uCast.x) + which * 4; vec2 at = vTex, dx = dFdx(vTex), dy = dFdy(vTex); vec4 photo;
         // 0 hair and hats, 10 the head, 20 cloth, 30 bare arms and legs: a corner can be part way between the last two.
-        float part = vSurface.y * 255.0 - 200.0, bare = clamp((part - 20.0) * 0.1, 0.0, 1.0); if (part < 5.0) kind = 2; else if (part < 15.0) kind = 0;
+        // Those last two are 40 and 50 below the waist, and the units say which colour the hair is.
+        float part = vSurface.y * 255.0 - 200.0 - float(dyed); bool below = part > 35.0; float bare = clamp((part - (below ? 40.0 : 20.0)) * 0.1, 0.0, 1.0); if (part < 5.0) kind = 2; else if (part < 15.0) kind = 0;
         // The middle of the face has a sharper picture of its own.
         if (kind == 0 && at.x > 0.254 && at.x < 0.746 && at.y > 0.054 && at.y < 0.546) photo = textureGrad(uSharp, vec3((at - vec2(0.25, 0.05)) * 2.0, float(first + 3)), dx * 2.0, dy * 2.0);
         else photo = textureGrad(uSharp, vec3(at, float(first + kind)), dx, dy);
@@ -690,6 +694,29 @@ void main() {
         worn = toLinear(photo.rgb); shut = max(vSurface.z, 0.12); under = n; metalness = 0.0;
         // Skin is redder than it is anything else, and never very dark or grey: this tells it from hair and eyebrows.
         float bright = max(worn.r, 0.001), warm = (worn.r - worn.b) / bright, flesh = kind == 1 ? bare : kind == 0 ? smoothstep(0.42, 0.60, warm) * smoothstep(0.05, 0.14, worn.r) : 0.0;
+        const vec3 kGrey = vec3(0.30, 0.59, 0.11); float light = dot(worn, kGrey); vec4 key = uDress[which];
+        if (kind == 1 && dress > 0) {
+            vec3 usually = worn / max(worn.r + worn.g + worn.b, 0.01); bare = max(bare, below ? 1.0 - smoothstep(0.07, 0.13, length(usually - vec3(0.57, 0.27, 0.16))) : 0.0);
+            if (key.w >= 4.0) {
+            } else if (key.w >= 3.0) {
+                vec3 to = dress == 1 ? vec3(0.030, 0.040, 0.072) : dress == 2 ? vec3(0.125, 0.128, 0.135) : vec3(0.062, 0.048, 0.038); float usual = max(dot(key.rgb, kGrey), 0.008);
+                worn = mix(worn, to * clamp(light / usual, 0.3, 1.6), (1.0 - smoothstep(0.05, 0.13, light)) * (1.0 - bare));
+            } else if (key.w >= 2.0) {
+                // The black of the kit is the colour of the team.
+                vec3 team = dress == 1 ? vec3(0.018, 0.135, 0.44) : dress == 2 ? vec3(0.52, 0.030, 0.022) : vec3(0.70, 0.42, 0.02); float plain = 1.0 - smoothstep(0.25, 0.55, (max(worn.r, max(worn.g, worn.b)) - min(worn.r, min(worn.g, worn.b))) / max(max(worn.r, worn.b), 0.02));
+                worn = mix(worn, team * (0.65 + 9.0 * light), (1.0 - smoothstep(0.05, 0.22, light)) * plain * (1.0 - bare));
+            } else if (key.w >= 1.0 && !below) {
+                // Everything of the main colour becomes another; what is printed on it, and what is under it, stays.
+                const vec3 kCloth[12] = vec3[12](vec3(0.022, 0.035, 0.085), vec3(0.52, 0.50, 0.46), vec3(0.120, 0.018, 0.026), vec3(0.032, 0.070, 0.048), vec3(0.130, 0.137, 0.145), vec3(0.230, 0.320, 0.430), vec3(0.020, 0.020, 0.023), vec3(0.290, 0.180, 0.055), vec3(0.030, 0.110, 0.125), vec3(0.440, 0.350, 0.260), vec3(0.085, 0.042, 0.095), vec3(0.200, 0.066, 0.034));
+                float usual = max(dot(key.rgb, kGrey), 0.012); vec3 a = (worn + 0.01) / (worn.r + worn.g + worn.b + 0.03), b = (key.rgb + 0.01) / (key.r + key.g + key.b + 0.03);
+                float same = (1.0 - smoothstep(0.07, 0.16, length(a - b))) * (1.0 - bare) * smoothstep(0.10, 0.28, light / usual); vec3 to = kCloth[(which * 5 + dress * 4 + dress / 3) % 12];
+                worn = mix(worn, to * clamp(light / usual, 0.0, 1.45), same);
+            } else if (key.w >= 1.0) worn = mix(worn, dress == 1 ? worn * 0.42 : dress == 2 ? mix(vec3(light), worn, 0.35) * 0.80 : min(mix(vec3(light), worn, 0.8) * vec3(1.55, 1.48, 1.40), vec3(0.75)), 1.0 - bare);
+        }
+        if (dyed > 0 && key.w >= 1.0 && (kind == 2 || (kind == 0 && !(at.x > 0.19 && at.x < 0.36 && at.y > 0.84)))) {
+            vec3 to = dyed == 1 ? vec3(0.032, 0.020, 0.013) : dyed == 2 ? vec3(0.105, 0.046, 0.021) : vec3(0.250, 0.140, 0.062); float usual = max(fract(key.w), 0.008);
+            float hair = kind == 2 ? 1.0 : (1.0 - flesh) * (1.0 - smoothstep(0.10, 0.20, light)); worn = mix(worn, to * clamp(light / usual, 0.15, 2.2), hair);       // but not teeth
+        }
         if (uCast.y >= 0.0 && kind != 2) {
             vec3 pu = dFdx(vWorldPos), pv = dFdy(vWorldPos), cv = cross(pv, n), cu = cross(n, pu), tu = cv * dx.x + cu * dy.x, tv = cv * dx.y + cu * dy.y; float even = inversesqrt(max(max(dot(tu, tu), dot(tv, tv)), 1e-20));
             vec2 f = textureGrad(uClothFolds, vec3(at.x * 0.5 + (kind == 0 ? 0.0 : 0.5), at.y, uCast.y + float(which)), dx * vec2(0.5, 1.0), dy * vec2(0.5, 1.0)).rg * 2.0 - 1.0; n = normalize(n * sqrt(max(0.05, 1.0 - dot(f, f))) + (tu * f.x - tv * f.y) * even);

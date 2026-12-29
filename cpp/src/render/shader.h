@@ -35,6 +35,7 @@ public:
     void set(const char* uniform, const Vec2& value) const;
     void set(const char* uniform, const Vec3& value) const;
     void set(const char* uniform, const Vec4& value) const;
+    void set(const char* uniform, const float* fours, int many) const;
     void set(const char* uniform, const Color& value) const;
     void set(const char* uniform, const Mat4& value) const;
 

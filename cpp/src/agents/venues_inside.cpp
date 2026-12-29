@@ -86,7 +86,7 @@ void Indoors::venue(uint32_t seed) {
 }
 
 void Indoors::peopled() {
-    people_.clear(); size_t next = 0; const auto take = [&] { Someone s = waiting_[next++ % waiting_.size()]; s.desk = -1; s.spot = -1; return s; };
+    people_.clear(); size_t next = 0; const auto take = [&] { Someone s = waiting_[next++ % waiting_.size()]; s.desk = -1; s.spot = -1; s.look.sporty = kind_ == Kind::Gym && next % 2 == 0; return s; };
     for (size_t i = 0; i < lines__.size(); ++i) { const Line& l = lines__[i]; Someone s = take(); s.doing = Doing::Keep; s.spot = int(i); s.at = l.at + facing(l.face) * (kind_ == Kind::Airport && i == 3 ? 1.9f : 1.62f); if (kind_ == Kind::Airport && i == 3) s.at.x -= 1.2f; s.face = l.face + 180.0f; people_.push_back(s); }
     if (kind_ == Kind::Airport) { Someone s = take(); s.doing = Doing::Tend; s.at = {-7.4f, 0, 12.1f}; s.face = 0; s.spot = -9; people_.push_back(s); s = take(); s.doing = Doing::Tend; s.at = {2.4f, 0, 26.3f}; s.face = 180; s.spot = -9; people_.push_back(s); }
     if (kind_ == Kind::Church) { Someone s = take(); s.doing = Doing::Tend; s.at = {0, 0, 20.1f}; s.face = 180; s.spot = -9; s.look.woman = false; s.pose = citizenmesh::kTalk; people_.push_back(s); }

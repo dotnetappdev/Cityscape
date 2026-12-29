@@ -136,7 +136,7 @@ void applySkyOcclusion(const Shader& shader, const ShadowMap& top) {
 inline float flat2(const Vec3& v) { return std::hypot(v.x, v.z); }
 float gRoadAge = 4.0f, gSpace = 0.0f, gLampFloor = 0.0f; Vec4 gLamps{};
 void applyLighting(const Shader& shader, const Lighting& light, const Camera& camera) {
-    if (humans::ready()) { shader.set("uPeople", 7); shader.set("uDyes", 8); shader.set("uSharp", 9); const float* b = humans::headBox(); shader.set("uHeadBox", Vec4{b[0], b[1], b[2], b[3]}); shader.set("uClothLight", 13); shader.set("uClothFolds", 14); shader.set("uStrands", 15); shader.set("uFine", humans::fine() ? 1.0f : 0.0f); humans::bind(7); int colours, folds; humans::castLayers(colours, folds); shader.set("uCast", Vec4{float(colours), float(folds), 0, 0}); }
+    if (humans::ready()) { shader.set("uPeople", 7); shader.set("uDyes", 8); shader.set("uSharp", 9); const float* b = humans::headBox(); shader.set("uHeadBox", Vec4{b[0], b[1], b[2], b[3]}); shader.set("uClothLight", 13); shader.set("uClothFolds", 14); shader.set("uStrands", 15); shader.set("uFine", humans::fine() ? 1.0f : 0.0f); humans::bind(7); int colours, folds; humans::castLayers(colours, folds); shader.set("uCast", Vec4{float(colours), float(folds), 0, 0}); int many; const float* keys = humans::castKeys(many); shader.set("uDress", keys, many); }
     shader.set("uSpill", gSpill); shader.set("uLamps", gLamps); shader.set("uLampFloor", gLampFloor);
     shader.set("uSunDirection", light.sunDirection.normalised());
     shader.set("uSunColor",     Vec3{light.sunColor.r, light.sunColor.g, light.sunColor.b});
@@ -175,7 +175,7 @@ int main(int argc, char** argv) {
     float sceneryDensity = 1.0f;
     // Camera overrides, used by the render tests to frame a specific spot.
     float camDistance = 46.0f, camYaw = 35.0f, camPitch = 30.0f;
-    int   focusX = -1, focusZ = -1;
+    int   focusX = -1, focusZ = -1; std::string focusOn;
     std::string showcaseName;
     bool trailer = false, sized = false; int trailerShots = 0; double recordFor = 0.0; std::string trailerTo;
     bool pretendLive = false, pace = false; std::vector<double> work; std::vector<std::pair<const char*, double>> laps;
@@ -227,6 +227,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--dist")  && i + 1 < argc) camDistance = float(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--yaw")   && i + 1 < argc) camYaw   = float(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--pitch") && i + 1 < argc) camPitch = float(std::atof(argv[++i]));
+        else if (!std::strcmp(a, "--focus-on") && i + 1 < argc) focusOn = argv[++i];                 // a kind of building, such as stadium
         else if (!std::strcmp(a, "--focus") && i + 2 < argc) {
             focusX = std::atoi(argv[++i]);
             focusZ = std::atoi(argv[++i]);
@@ -625,6 +626,7 @@ int main(int argc, char** argv) {
     Camera camera;
     Coord start = report.startingSite;
     if (focusX >= 0 && focusZ >= 0) start = {focusX, focusZ};
+    if (!focusOn.empty()) for (const BuildingInstance& b : registry.buildings()) if (b.def && b.isComplete() && b.def->id == focusOn) { start = {int(b.worldCentre.x), int(b.worldCentre.z)}; std::printf("focus    : %s at %d, %d\n", focusOn.c_str(), start.x, start.z); break; }
     camera.setFocus({float(start.x) + 0.5f,
                      grid->sampleHeight(float(start.x) + 0.5f, float(start.z) + 0.5f),
                      float(start.z) + 0.5f});

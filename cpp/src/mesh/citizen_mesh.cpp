@@ -687,10 +687,13 @@ static void draw(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int 
         const bool capped = role == CitizenRole::Officer || role == CitizenRole::Firefighter || role == CitizenRole::Worker || role == CitizenRole::Farmer || role >= CitizenRole::Soldier || (kit && kit->hat) || (pose >= kRide && pose < kSit);
         if (woman) { static const Cut cuts[] = {Cut::Long, Cut::Bob, Cut::Ponytail, Cut::Swept, Cut::Braid, Cut::Long, Cut::Ponytail, Cut::Bob}; w.cut = cuts[(uint32_t(seed) / 97u + (shade == 2 ? 3u : 0u)) % 8u]; if (shade == 2 && face.chance(0.45f)) w.cut = Cut::Afro; if (elder) w.cut = face.chance(0.5f) ? Cut::Bob : Cut::Curls; if (stage == Stage::Toddler) w.cut = Cut::Bob; if (capped) w.cut = face.chance(0.6f) ? Cut::Ponytail : Cut::Bob; }
         else { static const Cut cuts[] = {Cut::Swept, Cut::Crop, Cut::Tousled, Cut::Curls}; w.cut = shade == 2 ? (face.chance(0.6f) ? Cut::Tousled : face.chance(0.5f) ? Cut::Afro : Cut::Bald) : cuts[face.range(0, 4)]; if (!child && face.chance(elder ? 0.35f : 0.10f)) w.cut = Cut::Bald; if (capped && w.cut != Cut::Bald) w.cut = Cut::Tousled; }
+        if (kit && kit->club) { w.cast = castFor(false, 3, uint32_t(seed) % 5u == 4u ? 2 : 0, "football", uint32_t(seed)); w.castDress = kit->club; }
         if (!kit && !old && !gWear && !(look && look->expecting) && stage != Stage::Toddler) {
             // Somebody real, if there is anybody who fits.
             const int years = stage == Stage::Teen || uniform || role == CitizenRole::Farmer ? 3 : int(stage); static const char* jobs[] = {"officer", "firefighter", "medic", "worker", "soldier", "sailor", "pilot"}; const char* job = role == CitizenRole::Officer ? jobs[0] : role == CitizenRole::Firefighter ? jobs[1] : role == CitizenRole::Medic ? jobs[2] : role == CitizenRole::Worker ? jobs[3] : role == CitizenRole::Soldier ? jobs[4] : role == CitizenRole::Sailor ? jobs[5] : role == CitizenRole::Pilot ? jobs[6] : role == CitizenRole::Farmer ? "farmer" : "";
-            w.cast = castFor(woman, years, shade, job, uint32_t(seed) * 31u + 7u);
+            const uint32_t pick = uint32_t(seed) * 31u + 7u + (look ? look->frame * 7919u : 0u), more = (pick ^ pick >> 13) * 2246822519u; if (look && look->sporty) w.cast = castFor(woman, years, shade, "sport", pick);
+            if (w.cast < 0) w.cast = castFor(woman, years, shade, job, pick);
+            w.castHair = int(more >> 27 & 3u); if (!*job) w.castDress = int(more >> 21 & 3u);
         }
         const bool peaked = w.cast < 0 && !capped && !old && !kit && !woman && role == CitizenRole::Resident && !child && !elder && face.chance(0.10f); if (capped || peaked) w.brim = 0.40f; 
 

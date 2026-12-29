@@ -124,6 +124,9 @@ void Shader::set(const char* u, const Vec2& v) const {
 void Shader::set(const char* u, const Vec3& v) const {
     const int l = location(u); if (l >= 0) gl::Uniform3f(l, v.x, v.y, v.z);
 }
+void Shader::set(const char* u, const float* fours, int many) const {
+    const int l = location(u); if (l >= 0 && many > 0) gl::Uniform4fv(l, many, fours);
+}
 void Shader::set(const char* u, const Vec4& v) const {
     const int l = location(u); if (l >= 0) gl::Uniform4f(l, v.x, v.y, v.z, v.w);
 }

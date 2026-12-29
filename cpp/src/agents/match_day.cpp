@@ -6,12 +6,12 @@
 
 namespace cityscape {
 namespace {
-constexpr int kLooks = 2, kPoses = citizenmesh::kPoses;
+constexpr int kLooks = 5, kPoses = citizenmesh::kPoses;
 citizenmesh::Kit kitOf(int sport, int team) {
     const char* tops[4][2] = {{"2466AE", "C8372D"}, {"8E1F2D", "ECEBE4"}, {"F2F0E8", "8D9297"}, {"C32A33", "EFF1F2"}};
     const char* legs[4][2] = {{"F0F0EC", "F0F0EC"}, {"E9E6DC", "1F3F7A"}, {"EDEAE0", "9BA0A5"}, {"1C2A4A", "1B1D22"}};
     const char* hats[4][2] = {{"", ""}, {"8E1F2D", "1F3F7A"}, {"1F6043", "B3382E"}, {"C32A33", "1B1D22"}};
-    citizenmesh::Kit k; k.top = palette::hex(tops[sport][team]); k.legs = palette::hex(legs[sport][team]); k.shorts = sport == 0; k.hat = sport == 0 ? 0 : sport == 2 ? 2 : 1; if (k.hat) k.head = palette::hex(hats[sport][team]);
+    citizenmesh::Kit k; k.top = palette::hex(tops[sport][team]); k.legs = palette::hex(legs[sport][team]); k.shorts = sport == 0; k.club = sport == 0 ? team + 1 : 0; k.hat = sport == 0 ? 0 : sport == 2 ? 2 : 1; if (k.hat) k.head = palette::hex(hats[sport][team]);
     return k;
 }
 void fan(MeshBuilder& mb, const Color& top, const Color& skin, const Color& hair, const Color& legs, bool up) {
@@ -30,7 +30,7 @@ float flatLength(const Vec3& v) { return std::sqrt(v.x * v.x + v.z * v.z); }
 
 int MatchDay::person(int sport, int team, int look, int pose, int detail) {
     int& m = people_[size_t((((sport * 2 + team) * kLooks + look) * kPoses + pose) * 2 + detail)];
-    if (m < 0) { const citizenmesh::Kit k = kitOf(sport, team); m = batch_.add([&](MeshBuilder& mb) { citizenmesh::build(mb, CitizenRole::Resident, 8800 + look * 17 + team * 5 + sport * 71, pose, detail, &k); }); }
+    if (m < 0) { const citizenmesh::Kit k = kitOf(sport, team); m = batch_.add([&](MeshBuilder& mb) { citizenmesh::build(mb, CitizenRole::Resident, 8800 + look + team * 5 + sport * 70, pose, detail, &k); }); }
     return m;
 }
 
@@ -189,7 +189,7 @@ void MatchDay::update(const BuildingRegistry& buildings, const Matches& matches,
         const char* colours[] = {"2466AE", "3A78A8", "1E4A7C", "33363D", "CFC8B8", "A8845E", "8E1F2D", "C8372D", "4C7A55", "93BCC6"};
         for (int u = 0; u < 2; ++u) for (int i = 0; i < 10; ++i) fans_[u][i] = batch_.add([&](MeshBuilder& mb) { fan(mb, palette::hex(colours[i]), palette::hex(skins[i % 5]), palette::hex(hairs[(i * 3) % 5]), palette::hex(i % 2 ? "33415C" : "2B2D33"), u == 1); });
         // Close to, the people in the seats are as real as anyone else.
-        for (int d = 0; d < 2; ++d) for (int u = 0; u < 2; ++u) for (int i = 0; i < 10; ++i) seated_[d][u][i] = batch_.add([&](MeshBuilder& mb) { citizenmesh::Kit k; k.top = palette::hex(colours[i]); k.legs = palette::hex(i % 2 ? "33415C" : "2B2D33"); citizenmesh::build(mb, i % 4 == 3 ? CitizenRole::Shopper : CitizenRole::Resident, 9400 + i * 131, u ? citizenmesh::kBenchCheer : citizenmesh::kBench, d, i == 0 || i == 7 ? &k : nullptr); });
+        for (int d = 0; d < 2; ++d) for (int u = 0; u < 2; ++u) for (int i = 0; i < 10; ++i) seated_[d][u][i] = batch_.add([&](MeshBuilder& mb) { citizenmesh::Kit k; k.top = palette::hex(colours[i]); k.legs = palette::hex(i % 2 ? "33415C" : "2B2D33"); citizenmesh::build(mb, i % 4 == 3 ? CitizenRole::Shopper : CitizenRole::Resident, 9400 + i * 131, u ? citizenmesh::kBenchCheer : citizenmesh::kBench, d, nullptr); });
         ball_[0] = batch_.add([](MeshBuilder& mb) { mb.addFacetedSphere({}, Vec3{0.026f}, 7, 10, palette::hex("F7F7F2")); }); ball_[1] = batch_.add([](MeshBuilder& mb) { mb.addFacetedSphere({}, {0.02f, 0.02f, 0.034f}, 6, 9, palette::hex("7A3F20")); }); ball_[2] = batch_.add([](MeshBuilder& mb) { mb.addFacetedSphere({}, Vec3{0.014f}, 6, 8, palette::hex("FAFAF5")); }); ball_[3] = batch_.add([](MeshBuilder& mb) { mb.addCylinder({}, 0.018f, 0.018f, 0.012f, 10, palette::hex("15161A"), true); });
         stick_ = batch_.add([](MeshBuilder& mb) { const Color wood = palette::hex("C9A468"); mb.pushMatrix(); mb.translate({0.055f, 0.015f, 0.17f}); mb.rotateX(-42.0f); mb.addGroundedBox({}, {0.009f, 0.24f, 0.009f}, wood); mb.popMatrix(); mb.addBox({0.03f, 0.012f, 0.175f}, {0.07f, 0.018f, 0.008f}, palette::hex("23262B")); });
         bat_ = batch_.add([](MeshBuilder& mb) { mb.pushMatrix(); mb.translate({0.05f, 0.24f, 0.0f}); mb.rotateX(-35.0f); mb.addCylinder({}, 0.006f, 0.012f, 0.2f, 7, palette::hex("D9B77A"), true); mb.popMatrix(); });

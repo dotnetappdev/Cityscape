@@ -383,6 +383,7 @@ Useful while developing, and for reproducing a particular view.
 | `--width N` `--height N` | Window size |
 | `--dist` `--yaw` `--pitch` | Camera framing |
 | `--focus X Z` | Camera focus tile |
+| `--focus-on ID` | Camera on a kind of building, such as `stadium` |
 | `--scenery F` | Scenery density, 0 to 1 |
 | `--layers MASK` | Draw only some layers: 1 ground, 2 roads, 4 buildings, 8 scenery, 16 water |
 | `--showcase NAME` | Render one catalogue: `trees`, `buildings`, `rocks`, `flowers`, `people`, `vehicles`, `audit` |

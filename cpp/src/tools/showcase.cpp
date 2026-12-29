@@ -148,7 +148,7 @@ bool build(const std::string& name, MeshBuilder& mb, float& widthOut, float& dep
     if (name.rfind("cast", 0) == 0) {
         // Everybody in people/cast.bin; "cast1" is the second lot of ten, facing.
         const int from = std::atoi(name.c_str() + 4) * 10, to = std::min(humans::castCount(), from + 10); float x = 0.12f;
-        for (int i = from; i < to; ++i) { humans::Outfit w; w.cast = i; humans::Stance st; st.still = true; for (int s = 0; s < 2; ++s) { st.elbow[s] = 0.25f; st.splay[s] = 0.10f; } mb.pushMatrix(); mb.translate({x, 0, 0.1f}); mb.scale(0.52f); humans::build(mb, {}, w, st, 2); mb.popMatrix(); x += 0.235f; }
+        for (int i = from; i < to; ++i) { humans::Outfit w; w.cast = i; w.castDress = w.castHair = name.find('+') == std::string::npos ? 0 : std::atoi(name.c_str() + name.find('+')); humans::Stance st; st.still = true; for (int s = 0; s < 2; ++s) { st.elbow[s] = 0.25f; st.splay[s] = 0.10f; } mb.pushMatrix(); mb.translate({x, 0, 0.1f}); mb.scale(0.52f); humans::build(mb, {}, w, st, 2); mb.popMatrix(); x += 0.235f; }
         widthOut = x; depthOut = 0.2f; return true;
     }
     if (name.rfind("vehicle:", 0) == 0) {

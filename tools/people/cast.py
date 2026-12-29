@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes people/cast.bin: whole photographed people, ready to be bent and dressed as they are.
 
-  cast.py ROCKETBOX OUT [NAME ...]
+  cast.py ROCKETBOX OUT [FILE NUMBER ...]
 
 ROCKETBOX is a checkout of https://github.com/microsoft/Microsoft-Rocketbox (MIT
 licence, see people/LICENCE.md). Needs `bpy`, `meshoptimizer`, `numpy`, `opencv`.
@@ -59,6 +59,8 @@ CAST = {
     'Professions/Military_Female_01': (1, 3, 0, 'soldier'),
     'Professions/Police_Male_05': (0, 3, 0, 'sailor'),
     'Professions/Wood_Male_01': (0, 3, 1, 'farmer'),
+    'Professions/Security_Female_01': (1, 3, 0, 'officer'), 'Professions/Sports_Male_02': (0, 3, 0, 'football'), 'Professions/Sports_Male_03': (0, 3, 2, 'football'), 'Professions/Sports_Male_04': (0, 3, 0, 'sport'), 'Professions/Sports_Female_02': (1, 3, 0, 'sport'),
+    'Adults/Male_Adult_20': (0, 3, 0, 'any'), 'Adults/Female_Adult_14': (1, 3, 0, 'any'), 'Professions/Business_Female_03': (1, 4, 0, 'any'),
 }
 BONES = ['hips', 'waist', 'chest', 'neck', 'head'] + [b + s for s in ('.R', '.L') for b in ('clavicle', 'arm', 'forearm', 'hand', 'fingers', 'tips', 'thumb', 'thigh', 'shin', 'foot', 'toes')]
 AT = {b: i for i, b in enumerate(BONES)}
@@ -111,6 +113,12 @@ def spread(a):
     a = a.astype(f32); m = (a[..., 3:] > 100).astype(f32); fill = np.zeros_like(a[..., :3]); left = np.ones(a.shape[:2], bool)
     for r in (3, 9, 30): x, y = cv2.GaussianBlur(a[..., :3] * m, (0, 0), r), cv2.GaussianBlur(m, (0, 0), r)[..., None]; ok = (y[..., 0] > 0.02) & left; fill[ok] = (x / np.maximum(y, 1e-3))[ok]; left &= ~ok
     a[..., :3] = np.where(m > 0, a[..., :3], fill); return a
+def police(a, corners, down=False):
+    """Changes the word in a printed badge. `corners` go round it from the top left as it is read."""
+    a = a.astype(np.uint8).copy(); q = np.array(corners, f32); hole = np.zeros(a.shape[:2], np.uint8); mid = q.mean(0); cv2.fillConvexPoly(hole, np.round(mid + (q - mid) * 1.06).astype(np.int32), 255)
+    a[..., :3] = cv2.inpaint(a[..., :3].copy(), hole, 5, cv2.INPAINT_TELEA); W, H = 600, 160; tag = np.zeros((H, W), np.uint8); cv2.rectangle(tag, (6, 6), (W - 7, H - 7), 255, 7)
+    size, _ = cv2.getTextSize('POLICE', cv2.FONT_HERSHEY_DUPLEX, 4, 18); word = np.zeros((size[1] + 40, size[0] + 40), np.uint8); cv2.putText(word, 'POLICE', (20, size[1] + 18), cv2.FONT_HERSHEY_DUPLEX, 4, 255, 18, cv2.LINE_AA); tag[24:H - 24, 40:W - 40] = np.maximum(tag[24:H - 24, 40:W - 40], cv2.resize(word, (W - 80, H - 48), interpolation=cv2.INTER_AREA))
+    turn = cv2.getPerspectiveTransform(np.array([[0, 0], [W, 0], [W, H], [0, H]], f32), q); on = cv2.warpPerspective(tag, turn, (a.shape[1], a.shape[0]), flags=cv2.INTER_AREA)[..., None].astype(f32) / 255; a[..., :3] = (a[..., :3] * (1 - on) + 225 * on).astype(np.uint8); return a
 def linear(c): return np.power(np.asarray(c, f32) / 255, 2.2)
 
 def person(name):
@@ -148,6 +156,7 @@ def person(name):
     extra = [m for m in extra if file(names[m], 'color') is not None]
     keep = np.isin(mat, extra + [m for m in use if sort(names[m]) < 2]); T, mat = T[keep], mat[keep]; tile = np.floor(uv[T].mean(1)); shift = np.zeros_like(uv); shift[T.reshape(-1)] = np.repeat(tile, 3, 0); uv = uv - shift; uv = np.clip(uv, 0, 1);
     spare = [spread(file(names[m], 'color')) for m in extra]
+    if base == 'Security_Female_01': spare = [police(s, [(1093, 779), (1368, 779), (1368, 845), (1093, 845)]) if names[m].lower().endswith('hat') else s for s, m in zip(spare, extra)]
     # Hair, helmets and belts share a sheet, in quarters if there is more than one of them.
     if len(spare) > 1:
         sheet = np.zeros((2048, 2048, 4), f32)
@@ -160,6 +169,8 @@ def person(name):
     vn = acc[weld]; vn /= np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-9)
     kind = np.array([sort(n) for n in names])[mat]; corner = np.column_stack([lv[T].reshape(-1), np.repeat(kind, 3), np.round(uv[T.reshape(-1)] * 8192).astype(int)]); uniq, first, back = np.unique(corner, axis=0, return_index=True, return_inverse=True); tris = back.reshape(-1, 3); at = uniq[:, 0]
     U = np.clip(np.round((uv[T.reshape(-1)[first]] % 1.0000001) * 65535), 0, 65535).astype('<u2'); K = uniq[:, 1].astype(np.uint8)
+    if base == 'Security_Female_01':                                      # a plain black uniform; the back of it is upside down
+        body = police(body, [(1159, 550), (886, 545), (886, 480), (1159, 486)]); body = police(body, [(790, 969), (877, 989), (875, 1010), (785, 987)])
     # Bare arms and legs shine as skin does, not as cloth: those as near as anything to the colour of the face.
     h, w = head.shape[:2]; tone = np.median(linear(head[int(h * .30):int(h * .40), int(w * .36):int(w * .42), :3]).reshape(-1, 3), 0); print('  skin', np.round(tone, 3)); head, body = head.astype(f32), body.astype(f32)
     # Some were photographed under yellow lamps. Real skin has a little over half as much blue in it as green, whoever it is.
@@ -177,9 +188,10 @@ def person(name):
     face = head[int(h * .05):int(h * .55), int(w * .25):int(w * .75)]; none = np.zeros((1024, 1024, 4), np.uint8); fit = lambda a, x, y: cv2.resize(a, (x, y), interpolation=cv2.INTER_AREA)
     pics = [colour(p) for p in (head, body, spare[0] if spare else none, face)]; flat = np.full((1024, 512, 2), 127.5, f32); two = [fit(x[..., :2], 512, 1024) if x is not None else flat for x in (hn, bn)]; return o, pics, normals(np.concatenate(two, 1))
 
-names = [n for n in CAST if not only or n.split('/')[1] in only]; EACH = 16              # to a file: no host takes one over 100 MB
-for part in range(0, len(names), EACH):
-    made = [person(n) for n in names[part:part + EACH]]; out = OUT if not part else OUT.replace('.bin', f'{part // EACH + 1}.bin'); assert all(len(q) == 699048 for _, p, _ in made for q in p)
+names = list(CAST); STARTS = [0, 16, 32, 45, len(names)]              # who is in which file: none may pass 100 MB, and a file already sent out is best left alone
+for part, (a, b) in enumerate(zip(STARTS, STARTS[1:])):
+    if only and str(part + 1) not in only: continue                      # `cast.py ROCKETBOX OUT 4` makes the fourth alone
+    made = [person(n) for n in names[a:b]]; out = OUT if not part else OUT.replace('.bin', f'{part + 1}.bin'); assert all(len(q) == 699048 for _, p, _ in made for q in p)
     with open(out, 'wb') as f:
         f.write(b'CAST0001' + struct.pack('<4I', len(made), len(BONES), len(made[0][1][0]), len(made[0][2])))
         for b in BONES: f.write(struct.pack('<B', len(b)) + b.encode())

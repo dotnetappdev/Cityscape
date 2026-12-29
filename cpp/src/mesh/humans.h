@@ -34,6 +34,7 @@ struct Outfit {
     Top top = Top::Tee; Legs legs = Legs::Jeans; int shoes = 0; Cut cut = Cut::Crop; int brows = 0, eyes = 0; bool lashes = false; int beard = 0;            // 1 to 3: a day's growth, stubble, a beard
     uint8_t skin = 0, skinLayer = 0, hair = 0, brow = 0, topTint = 0, legsTint = 0, shoeTint = 0, sock = 0; float padding = 0.0f;
     float hem = 0.0f;                                          // how far down a skirt comes, 0 knee to 1 ankle; or shorts, 0 knee to 1 hip
+    int castDress = 0, castHair = 0;                           // for them: 0 as photographed, 1 to 3 other colours; a footballer's team
     int cast = -1;                                             // a whole photographed person, from `castFor`, in place of all of the above
     float brim = 9.0f;                                         // hair above this is under a hat
 };
@@ -60,6 +61,8 @@ bool fine();                              // whether the close-up cloth and hair
 // job; an empty job is anybody in their ordinary clothes.
 int castFor(bool woman, int stage, int skin, const std::string& job, uint32_t seed);
 int castCount();
+bool castDyes(int who);                                     // whether their hair may be another colour
+const float* castKeys(int& many);                          // for each, four numbers: the colour of what they wear on top, and see `uDress`
 void castLayers(int& colours, int& folds);                 // where their pictures start
 
 // Which skin photograph is nearest, and an index that stands for a colour.

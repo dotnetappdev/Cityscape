@@ -121,11 +121,32 @@ const float* headBox() { return g.head; }
 
 // --- whole photographed people ----------------------------------------------
 struct Player {
-    std::string name, job; int woman = 0, stage = 3, skin = 0; std::vector<Vec3> joint, p, n; Vec3 eye[2]; std::vector<uint16_t> uv, lod[3]; std::vector<uint8_t> kind, ball, bi, bq; std::vector<int> weld;
+    std::string name, job; int woman = 0, stage = 3, skin = 0; std::vector<Vec3> joint, p, n; Vec3 eye[2]; std::vector<uint16_t> uv, lod[3]; std::vector<uint8_t> kind, ball, bi, bq; std::vector<int> weld; std::vector<uint8_t> lower; float key[4] = {}; bool dyes = false;
     struct Mood { std::vector<uint16_t> at; std::vector<Vec3> by; } moods[Features::Count]; std::shared_ptr<Figure> figure;
 };
 static std::vector<Player> gCast; static std::vector<std::vector<uint8_t>> gCastPictures, gCastFolds; static int gCastFirst = 0, gCastFolded = 0;
 int castCount() { return int(gCast.size()); }
+bool castDyes(int who) { return who >= 0 && who < int(gCast.size()) && gCast[size_t(who)].dyes; }
+const float* castKeys(int& many) { static float all[64 * 4] = {}; static size_t done = 0; if (done != gCast.size()) { done = gCast.size(); for (size_t i = 0; i < done && i < 64; ++i) std::memcpy(all + i * 4, gCast[i].key, 16); } many = int(std::min<size_t>(64, gCast.size())); return all; }
+
+// Finds what each of them is wearing: which pieces of the picture of the body are
+// below the waist, the main colour of what is above it, and that of their hair.
+static void wardrobe(Player& a, const std::vector<uint8_t>& body, const std::vector<uint8_t>& head, const std::vector<uint8_t>& hair) {
+    const size_t N = a.p.size(); a.lower.assign(N, 0); if (!a.job.empty() && a.job != "football" && a.job != "sport") return;
+    // The picture an eighth as big, which is plenty for this.
+    const auto small = [](const std::vector<uint8_t>& dxt, float u, float v, bool& clear) {
+        const int x = std::clamp(int(u * 128.0f), 0, 127), y = std::clamp(int(v * 128.0f), 0, 127); const uint8_t* b = dxt.data() + 524288 + 131072 + 32768 + size_t((y / 4) * 32 + x / 4) * 8; const int c0 = b[0] | b[1] << 8, c1 = b[2] | b[3] << 8, k = (b[4 + (y & 3)] >> ((x & 3) * 2)) & 3; clear = c0 <= c1 && k == 3;
+        const auto part = [&](int c) { return Vec3{float(c >> 11) / 31.0f, float((c >> 5) & 63) / 63.0f, float(c & 31) / 31.0f}; }; const Vec3 p = part(c0), q = part(c1); Vec3 o = k == 0 ? p : k == 1 ? q : c0 > c1 ? (k == 2 ? p * (2.0f / 3.0f) + q * (1.0f / 3.0f) : p * (1.0f / 3.0f) + q * (2.0f / 3.0f)) : (p + q) * 0.5f; return Vec3{std::pow(o.x, 2.2f), std::pow(o.y, 2.2f), std::pow(o.z, 2.2f)}; };
+    std::vector<int> up(N); for (size_t i = 0; i < N; ++i) up[i] = int(i); const auto root = [&](int i) { while (up[size_t(i)] != i) i = up[size_t(i)] = up[size_t(up[size_t(i)])]; return i; }; for (size_t t = 0; t + 2 < a.lod[0].size(); t += 3) { const int r = root(a.lod[0][t]); up[size_t(root(a.lod[0][t + 1]))] = r; up[size_t(root(a.lod[0][t + 2]))] = r; }
+    std::vector<int> say(N, 0); std::vector<uint8_t> leg(g.bones.size(), 0), trunk(g.bones.size(), 0); for (const char* s : {".L", ".R"}) { for (const char* b : {"thigh", "shin", "foot", "toes"}) leg[size_t(g.boneOf[std::string(b) + s])] = 1; for (const char* b : {"clavicle", "arm", "forearm", "hand", "fingers", "tips", "thumb"}) trunk[size_t(g.boneOf[std::string(b) + s])] = 1; } for (const char* b : {"waist", "chest", "neck"}) trunk[size_t(g.boneOf[b])] = 1;
+    for (size_t i = 0; i < N; ++i) say[size_t(root(int(i)))] += leg[a.bi[i * 4]] ? 1 : trunk[a.bi[i * 4]] ? -1 : 0; for (size_t i = 0; i < N; ++i) a.lower[i] = say[size_t(root(int(i)))] > 0;
+    // The colour with the most others like it.
+    const auto main = [](const std::vector<Vec3>& all) { Vec3 best{}; int most = -1; const size_t step = std::max<size_t>(1, all.size() / 220); for (size_t i = 0; i < all.size(); i += step) { int n = 0; Vec3 sum{}; for (size_t k = 0; k < all.size(); k += step) if ((all[i] - all[k]).length() < 0.05f + 0.25f * all[i].length()) { ++n; sum += all[k]; } if (n > most) { most = n; best = sum / float(n); } } return best; };
+    std::vector<Vec3> cloth, locks; bool clear = false; float crown = -1e9f; for (size_t i = 0; i < N; ++i) if (a.kind[i] == 0) crown = std::max(crown, a.p[i].y); bool cards = false; for (uint8_t k : a.kind) cards = cards || k == 2;
+    for (size_t i = 0; i < N; ++i) { const float u = float(a.uv[i * 2]) / 65535.0f, v = float(a.uv[i * 2 + 1]) / 65535.0f; if (a.kind[i] == 1 && !a.lower[i]) { if (a.bi[i * 4] != uint8_t(g.boneOf["waist"]) && (a.bi[i * 4] != uint8_t(g.boneOf["chest"]) || a.p[i].y > a.joint[size_t(g.boneOf["neck"])].y - 1.1f)) continue; const Vec3 s = small(body, u, v, clear); if (!clear) cloth.push_back(s); } else if (cards ? a.kind[i] == 2 : a.kind[i] == 0 && a.p[i].y > crown - 0.45f) { const Vec3 s = small(cards ? hair : head, u, v, clear); if (!clear) locks.push_back(s); } }
+    const Vec3 k = main(cloth), l = main(locks); const float dark = l.x * 0.30f + l.y * 0.59f + l.z * 0.11f; a.dyes = a.skin < 2 && a.stage < 4 && !locks.empty() && dark > 0.002f && dark < 0.06f;       // fair hair is too like skin to be told from it
+    a.key[0] = k.x; a.key[1] = k.y; a.key[2] = k.z; a.key[3] = (a.job == "football" ? 2.0f : a.name.rfind("Business_Male", 0) == 0 ? 3.0f : a.name == "Male_Adult_05" ? 4.0f : 1.0f) + std::min(dark, 0.9f);
+}
 void castLayers(int& colours, int& folds) { colours = gCastFirst; folds = gCastFolds.empty() && !gCastFolded ? -1 : gCastFolded; }
 int castFor(bool woman, int stage, int skin, const std::string& job, uint32_t seed) {
     static thread_local std::vector<int> pool; pool.clear(); for (size_t i = 0; i < gCast.size(); ++i) { const Player& p = gCast[i]; if ((p.woman != 0) == woman && p.stage == stage && p.skin == skin && p.job == job) pool.push_back(int(i)); }
@@ -147,7 +168,7 @@ static void loadCast(std::string path, const char* file) {
         f->broad = clampf((p.joint[l] - p.joint[r]).length() / (a - b).length(), 0.3f, 1.3f); p.figure = f; all.push_back(std::move(p));
     }
     std::vector<std::vector<uint8_t>> pictures, lie; for (uint32_t i = 0; i < many * 4 && ok; ++i) { std::vector<uint8_t> px; list(px, bytes); pictures.push_back(std::move(px)); } for (uint32_t i = 0; i < many && ok; ++i) { std::vector<uint8_t> px; list(px, folds); lie.push_back(std::move(px)); }
-    if (!ok) { std::fprintf(stderr, "people: the file of photographed people is damaged, so it is left out\n"); return; } for (Player& p : all) gCast.push_back(std::move(p)); for (auto& p : pictures) gCastPictures.push_back(std::move(p)); for (auto& p : lie) gCastFolds.push_back(std::move(p));
+    if (!ok) { std::fprintf(stderr, "people: the file of photographed people is damaged, so it is left out\n"); return; } for (size_t i = 0; i < all.size(); ++i) wardrobe(all[i], pictures[i * 4 + 1], pictures[i * 4], pictures[i * 4 + 2]); for (Player& p : all) if (gCast.size() < 64) gCast.push_back(std::move(p)); for (auto& p : pictures) gCastPictures.push_back(std::move(p)); for (auto& p : lie) gCastFolds.push_back(std::move(p));
 }
 
 bool load(const std::vector<std::string>& places) {
@@ -349,7 +370,7 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
         for (uint16_t i : tri) {
             if (to[i] == ~0u) {
                 to[i] = uint32_t(made.size()); from.push_back(i); Screw sum{}; const Screw& lead = T[a.bi[size_t(i) * 4]]; for (size_t q = 0; q < 4; ++q) if (const uint8_t w = a.bq[size_t(i) * 4 + q]) { const Screw& s = T[a.bi[size_t(i) * 4 + q]]; float k = float(w); if (s.r[0] * lead.r[0] + s.r[1] * lead.r[1] + s.r[2] * lead.r[2] + s.r[3] * lead.r[3] < 0) k = -k; for (int c = 0; c < 4; ++c) { sum.r[c] += s.r[c] * k; sum.d[c] += s.d[c] * k; } }
-                Vertex v; const Vec3 at = carried(sum, a.p[i]); Screw only = sum; for (float& d : only.d) d = 0; v.normal = carried(only, a.n[i]).normalised(); v.position = at * unit; v.color = uint32_t(a.uv[size_t(i) * 2]) | uint32_t(a.uv[size_t(i) * 2 + 1]) << 16; v.surface = {uint8_t(wear.cast), uint8_t(200 + (a.kind[i] == 2 ? 0 : a.kind[i] == 0 ? 10 : a.kind[i] == 1 ? 20 : 30)), uint8_t(openness(at, v.normal) * 255.0f), 30}; made.push_back(v);
+                Vertex v; const Vec3 at = carried(sum, a.p[i]); Screw only = sum; for (float& d : only.d) d = 0; v.normal = carried(only, a.n[i]).normalised(); v.position = at * unit; v.color = uint32_t(a.uv[size_t(i) * 2]) | uint32_t(a.uv[size_t(i) * 2 + 1]) << 16; v.surface = {uint8_t(wear.cast | wear.castDress << 6), uint8_t(200 + (a.kind[i] == 2 ? 0 : a.kind[i] == 0 ? 10 : (a.kind[i] == 1 ? 20 : 30) + (a.lower[i] ? 20 : 0)) + (!a.dyes || (a.skin == 1 && wear.castHair == 3) ? 0 : wear.castHair)), uint8_t(openness(at, v.normal) * 255.0f), 30}; made.push_back(v);
             }
             order.push_back(to[i]);
         }

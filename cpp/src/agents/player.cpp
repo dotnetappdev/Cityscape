@@ -675,7 +675,7 @@ void Player::describe(const World& w) {
 int Player::body(int pose, bool keeper) {
     const uint32_t seed = keeper ? 5151u : seed_; const int role = keeper ? 0 : role_; const int64_t key = (int64_t(seed) << 24) ^ (int64_t(role) << 16) ^ (int64_t(pose) << 1) ^ int64_t(keeper) ^ (int64_t(wear_) << 56) ^ (int64_t(sex_) << 62) ^ (int64_t(beard_) << 54);
     if (const auto it = models_.find(key); it != models_.end()) return it->second;
-    citizenmesh::Kit kit; kit.top = palette::hex("E8B92C"); kit.legs = palette::hex("22262C"); kit.shorts = true;
+    citizenmesh::Kit kit; kit.top = palette::hex("E8B92C"); kit.legs = palette::hex("22262C"); kit.shorts = true; kit.club = 3;
     return models_[key] = batch_.add([&](MeshBuilder& mb) { const citizenmesh::Look me = citizenmesh::self(seed, sex_); if (!keeper) { citizenmesh::wearing(wear_); citizenmesh::unshaven(beard_); } citizenmesh::build(mb, CitizenRole(std::clamp(role, 0, int(CitizenRole::Count) - 1)), int32_t(seed & 0x7FFFFFFF), pose, keeper ? 1 : 2, keeper ? &kit : nullptr, keeper ? nullptr : &me); citizenmesh::wearing(0); citizenmesh::unshaven(-1); });
 }
 
