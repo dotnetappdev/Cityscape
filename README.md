@@ -75,6 +75,7 @@ on your own graphics card.
 | ![Power cables](docs/images/power.jpg)<br>Power cables | ![Fire cover](docs/images/fire-cover.jpg)<br>Fire cover |
 | ![Disaster switches](docs/images/disasters.jpg)<br>Disaster switches | ![Junction control](docs/images/junction.jpg)<br>Junction control |
 | ![People walking, running and talking as recorded from real people](docs/images/people-moving.jpg)<br>Movement recorded from real people<br>[A clip of it](docs/people-moving.mp4) | |
+| ![The people of the city](docs/images/people-real.jpg)<br>The people of the city, made from photographs of real people | ![At the gym](docs/images/inside-gym.jpg)<br>At the gym |
 | ![Faces: skin with pores, freckles and stubble](docs/images/people-expressions.jpg)<br>Faces: skin with pores, freckles and stubble | ![Bodies that bend at the joints](docs/images/people-joints.jpg)<br>Bodies that bend at the joints<br>[A clip of faces moving](docs/people-faces.mp4) |
 | ![Inside the bank](docs/images/inside-bank.jpg)<br>Inside the bank | ![A cash machine outside the bank](docs/images/cash-machine.jpg)<br>A cash machine outside the bank |
 | ![Airport check-in](docs/images/inside-airport.jpg)<br>Airport check-in | ![On the plane](docs/images/plane-ride.jpg)<br>On the plane |

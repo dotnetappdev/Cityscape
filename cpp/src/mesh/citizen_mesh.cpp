@@ -1,4 +1,5 @@
 #include "mesh/citizen_mesh.h"
+#include "world/region.h"
 #include "mesh/humans.h"
 
 #include <algorithm>
@@ -550,7 +551,7 @@ static void draw(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int 
     const int sides = detail > 1 ? 24 : detail > 0 ? 15 : 7, limb = detail > 1 ? 16 : detail > 0 ? 10 : 5;
 
     // --- colours and wardrobe ---
-    const float tone = rng.range(0.0f, 1.0f); const bool dark = tone > 0.55f;
+    const float tone = region::tone(rng.range(0.0f, 1.0f)); const bool dark = tone > 0.55f;
     const Color natural[] = {palette::hex("1E1712"), palette::hex("2F221A"), palette::hex("4A3424"), palette::hex("6E4A2C"), palette::hex("A67C45"), palette::hex("7A3B24"), palette::hex("8A6236")}, eyes[] = {palette::hex("3E2618"), palette::hex("52351F"), palette::hex("4A6E8C"), palette::hex("5E7350"), palette::hex("33201A")};
     Color hairOwn = elder ? palette::hex(rng.chance(0.5f) ? "BFBDB8" : "8E8C88") : dark ? natural[rng.range(0, 2)] : pick(rng, natural); const Color eyeOwn = dark ? eyes[rng.range(0, 2)] : pick(rng, eyes);
     const uint32_t wardrobe = uint32_t(rng.range(1, 1 << 30));
@@ -686,7 +687,12 @@ static void draw(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int 
         const bool capped = role == CitizenRole::Officer || role == CitizenRole::Firefighter || role == CitizenRole::Worker || role == CitizenRole::Farmer || role >= CitizenRole::Soldier || (kit && kit->hat) || (pose >= kRide && pose < kSit);
         if (woman) { static const Cut cuts[] = {Cut::Long, Cut::Bob, Cut::Ponytail, Cut::Swept, Cut::Braid, Cut::Long, Cut::Ponytail, Cut::Bob}; w.cut = cuts[(uint32_t(seed) / 97u + (shade == 2 ? 3u : 0u)) % 8u]; if (shade == 2 && face.chance(0.45f)) w.cut = Cut::Afro; if (elder) w.cut = face.chance(0.5f) ? Cut::Bob : Cut::Curls; if (stage == Stage::Toddler) w.cut = Cut::Bob; if (capped) w.cut = face.chance(0.6f) ? Cut::Ponytail : Cut::Bob; }
         else { static const Cut cuts[] = {Cut::Swept, Cut::Crop, Cut::Tousled, Cut::Curls}; w.cut = shade == 2 ? (face.chance(0.6f) ? Cut::Tousled : face.chance(0.5f) ? Cut::Afro : Cut::Bald) : cuts[face.range(0, 4)]; if (!child && face.chance(elder ? 0.35f : 0.10f)) w.cut = Cut::Bald; if (capped && w.cut != Cut::Bald) w.cut = Cut::Tousled; }
-        const bool peaked = !capped && !old && !kit && !woman && role == CitizenRole::Resident && !child && !elder && face.chance(0.10f); if (capped || peaked) w.brim = 0.40f; 
+        if (!kit && !old && !gWear && !(look && look->expecting) && stage != Stage::Toddler) {
+            // Somebody real, if there is anybody who fits.
+            const int years = stage == Stage::Teen || uniform || role == CitizenRole::Farmer ? 3 : int(stage); static const char* jobs[] = {"officer", "firefighter", "medic", "worker", "soldier", "sailor", "pilot"}; const char* job = role == CitizenRole::Officer ? jobs[0] : role == CitizenRole::Firefighter ? jobs[1] : role == CitizenRole::Medic ? jobs[2] : role == CitizenRole::Worker ? jobs[3] : role == CitizenRole::Soldier ? jobs[4] : role == CitizenRole::Sailor ? jobs[5] : role == CitizenRole::Pilot ? jobs[6] : role == CitizenRole::Farmer ? "farmer" : "";
+            w.cast = castFor(woman, years, shade, job, uint32_t(seed) * 31u + 7u);
+        }
+        const bool peaked = w.cast < 0 && !capped && !old && !kit && !woman && role == CitizenRole::Resident && !child && !elder && face.chance(0.10f); if (capped || peaked) w.brim = 0.40f; 
 
         Stance st; for (int k = 0; k < 2; ++k) { st.swing[k] = swing[k]; st.knee[k] = knee[k]; st.arm[k] = arm[k]; st.elbow[k] = elbow[k]; st.inward[k] = inward[k]; st.splay[k] = splay[k]; }
         st.gait = strides; for (int k = 0; k < 2; ++k) { st.foot[k] = foot[k]; st.toe[k] = curl[k]; } st.list = list; st.hop = hop;
@@ -703,7 +709,7 @@ static void draw(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int 
         if (strides && motion::ready()) { Look who; if (look) who = *look; who.woman = woman; who.stage = stage; recorded = motion::sample(pose >= kRun ? motion::runs(uint32_t(seed)) : gaitOf(seed, who), float(pose % kWalkPoses) / float(kWalkPoses)); st.recorded = &recorded; st.busy = hands; }
         mb.pushMatrix(); mb.scale(tall); const Placed at = humans::build(mb, b, w, st, detail, strips);
         Head hd; hd.at = at.head - Vec3{0, at.headH * (capped || peaked ? 0.05f : 0.0f), 0}; hd.w = at.headW * 1.07f; hd.h = at.headH * 1.03f; hd.d = at.headD * 1.07f; gSpine = {};
-        const size_t worn = mb.vertices().size(); mb.pushSurface(surfaces::Cloth); carry(mb, {role == CitizenRole::Resident && !peaked ? CitizenRole::Child : role, kit, hd, detail > 1 ? 20 : detail > 0 ? 12 : 7, pose, seed, old, woman, elder, true, true, top, extra, shoe, at.hips, child ? 0.95f : 1.0f}, rng);
+        const size_t worn = mb.vertices().size(); mb.pushSurface(surfaces::Cloth); carry(mb, {w.cast >= 0 || (role == CitizenRole::Resident && !peaked) ? CitizenRole::Child : role, kit, hd, detail > 1 ? 20 : detail > 0 ? 12 : 7, pose, seed, old, woman, elder, true, true, top, extra, shoe, at.hips, child ? 0.95f : 1.0f}, rng);
         if (role == CitizenRole::Shopper && !old && !kit && st.reach[1].on == false && pose != kPhone && pose < kRide) hang(mb, at.hand[1], 1.0f, shoe, shoe);
         // Whatever is on the head goes where the head goes.
         if (detail > 1) { const Vec3 h = mb.matrix().transformPoint(at.head); const float r = (mb.matrix().transformPoint(at.head + Vec3{0, at.headH, 0}) - h).length() * 2.1f; const auto& v = mb.vertices(); for (size_t i = worn; i < v.size(); ++i) if ((v[i].position - h).length() < r) mb.features.head.push_back({uint32_t(i), 1.0f});

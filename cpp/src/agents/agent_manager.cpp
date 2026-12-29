@@ -279,7 +279,7 @@ void AgentManager::addCrews(const RoadNetwork& roads) {
             // One gets on with it while the other looks on, turn about.
             const bool busy = std::fmod(clock_ * 0.35f + float(k) * 0.5f, 1.0f) < 0.6f;
             citizenmesh::Look look; look.keyed = true; look.woman = (r.incident + k) & 1; look.frame = uint8_t((r.incident + k * 2) & 3); const uint32_t s = uint32_t(r.incident * 7 + k);
-            drawPerson(int(role), int(s % 4u), look, citizenmesh::dress(s, citizenmesh::skinColour(float(s * 37u % 100u) * 0.01f), palette::hex(s & 2u ? "2A1D15" : "5A3D26"), palette::hex("3E2618"), look.woman, citizenmesh::Stage::Adult), busy ? citizenmesh::kWork : citizenmesh::kStand,
+            drawPerson(int(role), int(s % 4u), look, citizenmesh::dress(s, citizenmesh::skinColour(region::tone(float(s * 37u % 100u) * 0.01f)), palette::hex(s & 2u ? "2A1D15" : "5A3D26"), palette::hex("3E2618"), look.woman, citizenmesh::Stage::Adult), busy ? citizenmesh::kWork : citizenmesh::kStand,
                        Mat4::translation(p) * Mat4::rotationY(facing * kDeg2Rad));
         }
     }

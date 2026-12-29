@@ -1,5 +1,6 @@
 #include "sim/construction.h"
 #include "sim/families.h"
+#include "world/region.h"
 #include "sim/graveyard.h"
 #include "world/gridmath.h"
 
@@ -42,9 +43,9 @@ int32_t schoolFor(const BuildingRegistry& all, const BuildingInstance& home, int
 }
 
 Genes Genes::from(uint32_t seed, bool male) {
-    Genes g; g.male = male; const float tone = std::pow(part(seed, 1), 1.25f);
+    Genes g; g.male = male; const float tone = region::tone(part(seed, 1));
     for (int k = 0; k < 2; ++k) {
-        g.copy[Skin][k] = uint8_t(clampf(tone + (part(seed, 2 + uint32_t(k)) - 0.5f) * 0.18f, 0.0f, 1.0f) * 255.0f);
+        g.copy[Skin][k] = uint8_t(clampf(tone + (part(seed, 2 + uint32_t(k)) - 0.5f) * 0.10f, 0.0f, 1.0f) * 255.0f);
         const float r = part(seed, 10 + uint32_t(k)), e = part(seed, 14 + uint32_t(k));
         g.copy[Hair][k] = uint8_t(tone > 0.5f ? (r < 0.8f ? 0 : 1) : r < 0.12f ? 0 : r < 0.34f ? 1 : r < 0.60f ? 2 : r < 0.72f ? 3 : 4);
         g.copy[Eyes][k] = uint8_t(tone > 0.5f ? (e < 0.9f ? 0 : 1) : e < 0.34f ? 0 : e < 0.5f ? 1 : e < 0.66f ? 2 : 3);

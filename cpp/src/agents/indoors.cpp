@@ -252,7 +252,7 @@ std::vector<Indoors::Someone> Indoors::residents(const AgentManager& agents, uin
     for (int i = 0; i < all && int(found.size()) < many; ++i) { const AgentManager::Person p = agents.person((start + i * 7) % all); if (p.name.empty() || p.age < 16) continue; bool twice = false; for (const Someone& s : found) twice = twice || s.name == p.name; if (twice) continue; Someone s; s.seed = p.seed; s.look = p.look; s.look.keyed = s.look.middle = false; s.look.arms = citizenmesh::Arms::Free; s.name = p.name; s.age = p.age; if (p.mind) s.thought = p.mind->thought(hour, wet); found.push_back(s); }
     // Quiet streets, or a town too new to have many people: make up the numbers.
     static const char* first[] = {"Alex", "Sara", "Tom", "Grace", "Omar", "Ruth", "Leo", "Nina"}; static const char* last[] = {"Hill", "Okafor", "Walsh", "Reid", "Costa", "Novak", "Shaw"};
-    while (int(found.size()) < std::max(6, many * 2 / 3)) { const uint32_t n = uint32_t(found.size()); Someone s; s.seed = 700u + n * 97u + seed % 89u; s.look.woman = n % 2; s.look.frame = uint8_t(n % 3); s.look.skin = uint8_t((n * 5 + seed) % 4u); s.name = std::string(first[n % 8]) + " " + last[(n * 3 + seed) % 7u]; found.push_back(s); }
+    while (int(found.size()) < std::max(6, many * 2 / 3)) { const uint32_t n = uint32_t(found.size()); Someone s; s.seed = 700u + n * 97u + seed % 89u; s.look.woman = n % 2; s.look.frame = uint8_t(n % 3); { const float tone = region::tone(float((n * 61u + seed * 17u) % 100u) * 0.01f); s.look.skin = uint8_t(tone > 0.55f ? 2 : tone > 0.30f ? 1 : 0); } s.name = std::string(first[n % 8]) + " " + last[(n * 3 + seed) % 7u]; found.push_back(s); }
     return found;
 }
 

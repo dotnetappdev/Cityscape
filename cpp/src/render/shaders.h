@@ -291,6 +291,7 @@ vec3 tonemap(vec3 x) {
 // Out to the picture. A buffer with room to spare also keeps how much brighter
 // than white something is, for the glow round it.
 uniform float uSpill;
+uniform vec4 uCast;         // whole photographed people: where their pictures start, and the lie of their clothes
 uniform vec4 uLamps;        // indoors: half the width, the depth and the height of the room, in metres, and how bright its lamps are
 uniform float uLampFloor;   // how high the floor is, in the world
 vec3 finish(vec3 c) { return toGamma(tonemap(c)) + uSpill * max(c - vec3(1.15), vec3(0.0)) * 0.45; }
@@ -677,7 +678,27 @@ void main() {
     if (pane) { person = 0; roughness = 0.11; metalness = 0.0; specular = 0.59; }
     vec3 worn = vec3(0.0), strand = vec3(0.0); float thin = 0.0, shut = 1.0, shine = 0.0; vec3 under = n;
     int hairs = person == 25 ? 1 : person == 26 ? 2 : person == 29 ? 3 : 0; if (hairs > 0) person = 23;      // thin layers over the hair, and loose locks
-    if (person >= 21) {
+    if (person == 30) {
+        // Somebody photographed whole. Their pictures are as they are; all that is left to say is how each part shines.
+        int which = int(vSurface.x * 255.0 + 0.5), kind = 1, first = int(uCast.x) + which * 4; vec2 at = vTex, dx = dFdx(vTex), dy = dFdy(vTex); vec4 photo;
+        // 0 hair and hats, 10 the head, 20 cloth, 30 bare arms and legs: a corner can be part way between the last two.
+        float part = vSurface.y * 255.0 - 200.0, bare = clamp((part - 20.0) * 0.1, 0.0, 1.0); if (part < 5.0) kind = 2; else if (part < 15.0) kind = 0;
+        // The middle of the face has a sharper picture of its own.
+        if (kind == 0 && at.x > 0.254 && at.x < 0.746 && at.y > 0.054 && at.y < 0.546) photo = textureGrad(uSharp, vec3((at - vec2(0.25, 0.05)) * 2.0, float(first + 3)), dx * 2.0, dy * 2.0);
+        else photo = textureGrad(uSharp, vec3(at, float(first + kind)), dx, dy);
+        if (kind == 2) { float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (photo.a < 0.25 + 0.4 * grain) discard; photo.rgb /= max(photo.a, 0.2); if (dot(n, v) < 0.0) n = -n; }
+        worn = toLinear(photo.rgb); shut = max(vSurface.z, 0.12); under = n; metalness = 0.0;
+        // Skin is redder than it is anything else, and never very dark or grey: this tells it from hair and eyebrows.
+        float bright = max(worn.r, 0.001), warm = (worn.r - worn.b) / bright, flesh = kind == 1 ? bare : kind == 0 ? smoothstep(0.42, 0.60, warm) * smoothstep(0.05, 0.14, worn.r) : 0.0;
+        if (uCast.y >= 0.0 && kind != 2) {
+            vec3 pu = dFdx(vWorldPos), pv = dFdy(vWorldPos), cv = cross(pv, n), cu = cross(n, pu), tu = cv * dx.x + cu * dy.x, tv = cv * dx.y + cu * dy.y; float even = inversesqrt(max(max(dot(tu, tu), dot(tv, tv)), 1e-20));
+            vec2 f = textureGrad(uClothFolds, vec3(at.x * 0.5 + (kind == 0 ? 0.0 : 0.5), at.y, uCast.y + float(which)), dx * vec2(0.5, 1.0), dy * vec2(0.5, 1.0)).rg * 2.0 - 1.0; n = normalize(n * sqrt(max(0.05, 1.0 - dot(f, f))) + (tu * f.x - tv * f.y) * even);
+        }
+        roughness = kind == 2 ? 0.50 : mix(kind == 0 ? 0.55 : 0.88, 0.48, flesh); specular = kind == 2 ? 0.14 : mix(0.10, 0.22, flesh); worn = mix(worn, mix(vec3(dot(worn, vec3(0.30, 0.59, 0.11))), worn, 0.88) * 0.90, flesh);
+        // The eyes are in the corner of the picture of the head, and are wet.
+        if (kind == 0 && at.x > 0.19 && at.x < 0.36 && at.y > 0.84) { roughness = 0.08; specular = 0.5; worn *= 0.85; flesh = 0.0; }
+        person = kind == 2 || (kind == 0 && flesh < 0.35) ? 23 : flesh > 0.35 ? 21 : 22;
+    } else if (person >= 21) {
         // Skin, cloth, hair or an eye, from the photographs, dyed if a dye is given.
         int layer = int(vSurface.x * 255.0 + 0.5), dye = int(vSurface.y * 255.0 + 0.5);
         int beard = 0; if (person == 21) { beard = layer / 64; layer -= beard * 64; }

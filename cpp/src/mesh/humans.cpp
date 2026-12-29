@@ -119,6 +119,37 @@ static void loadFine(std::string path) {
 }
 const float* headBox() { return g.head; }
 
+// --- whole photographed people ----------------------------------------------
+struct Player {
+    std::string name, job; int woman = 0, stage = 3, skin = 0; std::vector<Vec3> joint, p, n; Vec3 eye[2]; std::vector<uint16_t> uv, lod[3]; std::vector<uint8_t> kind, ball, bi, bq; std::vector<int> weld;
+    struct Mood { std::vector<uint16_t> at; std::vector<Vec3> by; } moods[Features::Count]; std::shared_ptr<Figure> figure;
+};
+static std::vector<Player> gCast; static std::vector<std::vector<uint8_t>> gCastPictures, gCastFolds; static int gCastFirst = 0, gCastFolded = 0;
+int castCount() { return int(gCast.size()); }
+void castLayers(int& colours, int& folds) { colours = gCastFirst; folds = gCastFolds.empty() && !gCastFolded ? -1 : gCastFolded; }
+int castFor(bool woman, int stage, int skin, const std::string& job, uint32_t seed) {
+    static thread_local std::vector<int> pool; pool.clear(); for (size_t i = 0; i < gCast.size(); ++i) { const Player& p = gCast[i]; if ((p.woman != 0) == woman && p.stage == stage && p.skin == skin && p.job == job) pool.push_back(int(i)); }
+    if (pool.empty()) return -1; seed = (seed ^ seed >> 15) * 2654435761u; return pool[(seed >> 8) % pool.size()];
+}
+static void loadCast(std::string path, const char* file) {
+    const size_t cut = path.rfind("people.bin"); if (cut == std::string::npos) return; path.replace(cut, 10, file); std::ifstream in(path, std::ios::binary); char magic[8] = {}; if (!in.read(magic, 8) || std::memcmp(magic, "CAST0001", 8)) return;
+    bool ok = true; const auto raw = [&](void* to, size_t n) { if (ok && !in.read(static_cast<char*>(to), std::streamsize(n))) ok = false; if (!ok) std::memset(to, 0, n); }; const auto u8 = [&] { uint8_t v; raw(&v, 1); return int(v); }; const auto u32 = [&] { uint32_t v; raw(&v, 4); return v; }; const auto f32 = [&] { float v; raw(&v, 4); return v; };
+    const auto vec = [&] { Vec3 v; v.x = f32(); v.y = f32(); v.z = f32(); return v; }; const auto name = [&] { std::string s(size_t(u8()), 0); raw(s.data(), s.size()); return s; }; const auto list = [&](auto& v, size_t n) { v.resize(n); if (n) raw(v.data(), n * sizeof(v[0])); };
+    const uint32_t many = u32(), bones = u32(), bytes = u32(), folds = u32(); if (!ok || many > 60 || bones > 64 || bytes != 699048u || folds != 1398096u) return; std::vector<int> mine; for (uint32_t i = 0; i < bones; ++i) { const auto it = g.boneOf.find(name()); if (it == g.boneOf.end()) return; mine.push_back(it->second); }
+    std::vector<Player> all; for (uint32_t i = 0; i < many && ok; ++i) {
+        Player p; p.name = name(); p.woman = u8(); p.stage = u8(); p.skin = u8(); p.job = name(); if (p.job == "any") p.job.clear(); p.joint.assign(g.bones.size(), Vec3{}); for (int b : mine) p.joint[size_t(b)] = vec(); p.eye[0] = vec(); p.eye[1] = vec(); const float lo = f32(); f32();
+        const uint32_t n = u32(); uint32_t t[3]; for (uint32_t& k : t) k = u32(); if (n > 65535 || t[0] > 200000 || t[1] > t[0] || t[2] > t[0]) return; for (uint32_t k = 0; k < n; ++k) p.p.push_back(vec()); std::vector<int8_t> dir; list(dir, size_t(n) * 3); for (uint32_t k = 0; k < n; ++k) p.n.push_back(Vec3{float(dir[k * 3]), float(dir[k * 3 + 1]), float(dir[k * 3 + 2])}.normalised());
+        list(p.uv, size_t(n) * 2); list(p.kind, n); list(p.ball, n); list(p.bi, size_t(n) * 4); list(p.bq, size_t(n) * 4); for (uint8_t& b : p.bi) { if (b >= mine.size()) return; b = uint8_t(mine[b]); } for (int l = 0; l < 3; ++l) { list(p.lod[l], t[l]); for (uint16_t v : p.lod[l]) if (v >= n) return; }
+        for (Player::Mood& m : p.moods) { const uint32_t k = u32(); if (k > n) return; list(m.at, k); for (uint32_t q = 0; q < k; ++q) m.by.push_back(vec()); for (uint16_t v : m.at) if (v >= n) return; }
+        std::unordered_map<uint64_t, int> seen; for (uint32_t k = 0; k < n; ++k) { const auto q = [](float v) { return uint64_t(int64_t(std::lround(v * 400.0f)) + 100000) & 0x1FFFFF; }; p.weld.push_back(seen.try_emplace(q(p.p[k].x) | q(p.p[k].y) << 21 | q(p.p[k].z) << 42, int(k)).first->second); }
+        // Measured to the neck, so that neither a helmet nor a heel makes anybody small.
+        auto f = std::make_shared<Figure>(); f->p = g.base; f->joint = p.joint; f->floor = lo; f->height = (p.joint[size_t(g.boneOf["head"])].y - lo) / (p.stage <= 1 ? 0.835f : 0.868f); const size_t l = size_t(g.boneOf["arm.L"]), r = size_t(g.boneOf["arm.R"]); Vec3 a{}, b{}; for (uint16_t v : g.bones[l].joint) a += g.base[v] / float(g.bones[l].joint.size()); for (uint16_t v : g.bones[r].joint) b += g.base[v] / float(g.bones[r].joint.size());
+        f->broad = clampf((p.joint[l] - p.joint[r]).length() / (a - b).length(), 0.3f, 1.3f); p.figure = f; all.push_back(std::move(p));
+    }
+    std::vector<std::vector<uint8_t>> pictures, lie; for (uint32_t i = 0; i < many * 4 && ok; ++i) { std::vector<uint8_t> px; list(px, bytes); pictures.push_back(std::move(px)); } for (uint32_t i = 0; i < many && ok; ++i) { std::vector<uint8_t> px; list(px, folds); lie.push_back(std::move(px)); }
+    if (!ok) { std::fprintf(stderr, "people: the file of photographed people is damaged, so it is left out\n"); return; } for (Player& p : all) gCast.push_back(std::move(p)); for (auto& p : pictures) gCastPictures.push_back(std::move(p)); for (auto& p : lie) gCastFolds.push_back(std::move(p));
+}
+
 bool load(const std::vector<std::string>& places) {
     std::ifstream in; std::string found; for (const std::string& p : places) { in.open(p, std::ios::binary); if (in) { found = p; break; } in.clear(); }
     if (!in) return false;
@@ -160,7 +191,7 @@ bool load(const std::vector<std::string>& places) {
     }
     static const char* moods[Features::Count] = {"blink", "talk", "purse", "grin", "cross", "brows"};
     for (int m = 0; m < Features::Count; ++m) if (const auto it = g.targetOf.find(moods[m]); it != g.targetOf.end()) { const Target& t = g.targets[size_t(it->second)]; g.moods[m].assign(verts, Vec3{}); for (size_t i = 0; i < t.at.size(); ++i) g.moods[m][t.at[i]] = Vec3{float(t.by[i * 3]), float(t.by[i * 3 + 1]), float(t.by[i * 3 + 2])} * t.scale; }
-    loadFine(found); { std::string path = found; if (const size_t cut = path.rfind("people.bin"); cut != std::string::npos) { path.replace(cut, 10, "motion.bin"); if (!motion::load(path)) std::fprintf(stderr, "people: no people/motion.bin, so walks are the plain ones\n"); } } return gReady = true;
+    loadFine(found); for (const char* file : {"cast.bin", "cast2.bin", "cast3.bin", "cast4.bin"}) loadCast(found, file); { std::string path = found; if (const size_t cut = path.rfind("people.bin"); cut != std::string::npos) { path.replace(cut, 10, "motion.bin"); if (!motion::load(path)) std::fprintf(stderr, "people: no people/motion.bin, so walks are the plain ones\n"); } } return gReady = true;
 }
 
 uint8_t tint(const Color& c) {
@@ -189,6 +220,8 @@ void bind(int unit) {
             }
             gl::TexParameteri(gl::TEXTURE_2D_ARRAY, gl::TEXTURE_MAX_LEVEL, mip - 1); gl::TexParameteri(gl::TEXTURE_2D_ARRAY, gl::TEXTURE_MIN_FILTER, int(gl::LINEAR_MIPMAP_LINEAR)); gl::TexParameteri(gl::TEXTURE_2D_ARRAY, gl::TEXTURE_MAG_FILTER, int(gl::LINEAR)); from.clear();
         };
+        // Their pictures go after ours, in the same two stacks.
+        gCastFirst = int(g.sharp.size()); for (auto& px : gCastPictures) g.sharp.push_back(std::move(px)); gCastPictures.clear(); g.sharpLayers = int(g.sharp.size()); if (gFineOn && !gCastFolds.empty()) { gCastFolded = int(gFine[1].pixels.size()); for (auto& px : gCastFolds) gFine[1].pixels.push_back(std::move(px)); } gCastFolds.clear();
         for (int k = 0; k < 3 && gFineOn; ++k) {
             FineSet& f = gFine[k]; gl::GenTextures(1, &f.id); gl::ActiveTexture(gl::TEXTURE0 + 13u + uint32_t(k)); gl::BindTexture(gl::TEXTURE_2D_ARRAY, f.id); size_t start = 0; int mip = 0; std::vector<uint8_t> level;
             for (int s = 1024; s >= 4; s /= 2, ++mip) { const size_t one = size_t(s / 4) * size_t(s / 4) * (k ? 16u : 8u); level.clear(); for (const auto& px : f.pixels) level.insert(level.end(), px.begin() + long(start), px.begin() + long(start + one)); start += one; gl::CompressedTexImage3D(gl::TEXTURE_2D_ARRAY, mip, k ? gl::COMPRESSED_RG_RGTC2 : gl::COMPRESSED_RED_RGTC1, s, s, int(f.pixels.size()), 0, int(level.size()), level.data()); }
@@ -212,7 +245,7 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
 
 Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stance& pose, int detail, const std::vector<Band>& bands) {
     Placed out; if (!gReady) return out;
-    const std::shared_ptr<Figure> fig = figure(shape); const Figure& f = *fig; const size_t B = g.bones.size(); const auto id = [&](const char* n) { return size_t(g.boneOf[n]); }; const float unit = 1.0f / f.height;
+    const Player* who = wear.cast >= 0 && wear.cast < int(gCast.size()) ? &gCast[size_t(wear.cast)] : nullptr; const std::shared_ptr<Figure> fig = who ? who->figure : figure(shape); const Figure& f = *fig; const size_t B = g.bones.size(); const auto id = [&](const char* n) { return size_t(g.boneOf[n]); }; const float unit = 1.0f / f.height;
     static const char* sideOf[] = {".R", ".L"}; std::vector<Mat3> R(B); std::vector<Vec3> P(B); const std::vector<Vec3>& J = f.joint;
 
     // --- which way every bone points ---
@@ -309,6 +342,36 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
     // What stands in the way of the light: head, trunk and limbs, as rounded bars.
     struct Bar { Vec3 a, b; float r; }; std::vector<Bar> bars; { const float k = f.broad; const auto bone = [&](const char* x) { return P[id(x)]; }; bars.push_back({bone("hips"), bone("chest"), 1.15f * k}); bars.push_back({bone("head") + R[id("head")] * Vec3{0, 0.75f, 0.1f}, bone("head") + R[id("head")] * Vec3{0, 1.25f, 0.1f}, 0.78f}); for (const char* e : {".L", ".R"}) { const std::string q = e; bars.push_back({bone(("arm" + q).c_str()), bone(("forearm" + q).c_str()), 0.44f * k}); bars.push_back({bone(("forearm" + q).c_str()), bone(("hand" + q).c_str()), 0.34f * k}); bars.push_back({bone(("thigh" + q).c_str()), bone(("shin" + q).c_str()), 0.72f * k}); bars.push_back({bone(("shin" + q).c_str()), bone(("foot" + q).c_str()), 0.46f * k}); } }
     const auto openness = [&](const Vec3& at, const Vec3& way) { float open = 1; for (const Bar& b : bars) { const Vec3 d = b.b - b.a; const float t = clampf(dot(at - b.a, d) / std::max(1e-4f, dot(d, d)), 0, 1); const Vec3 to = b.a + d * t - at; const float far = to.length(); if (far > b.r * 5) continue; const float face = std::max(0.0f, dot(way, to) / std::max(far, 1e-4f)), near = smoothstepf(b.r * 0.95f, b.r * 1.25f, far); open *= 1.0f - 0.85f * near * face * std::min(1.0f, b.r * b.r / (far * far)) ; } return clampf(open * (0.86f + 0.14f * clampf(way.y * 0.5f + 0.5f, 0, 1)), 0.12f, 1.0f); };
+    if (who) {
+        // --- somebody who came with their own clothes ---
+        const Player& a = *who; const int cut = 2 - std::clamp(detail, 0, 2); const std::vector<uint16_t>& tri = a.lod[cut]; const size_t N = a.p.size(); std::vector<Screw> T(B); for (size_t b = 0; b < B; ++b) T[b] = screw(R[b], P[b] - R[b] * J[b]);
+        std::vector<uint32_t> to(N, ~0u); std::vector<Vertex> made; std::vector<uint32_t> order; std::vector<uint16_t> from; Mat3 turnOf; const uint32_t first = uint32_t(mb.vertices().size());
+        for (uint16_t i : tri) {
+            if (to[i] == ~0u) {
+                to[i] = uint32_t(made.size()); from.push_back(i); Screw sum{}; const Screw& lead = T[a.bi[size_t(i) * 4]]; for (size_t q = 0; q < 4; ++q) if (const uint8_t w = a.bq[size_t(i) * 4 + q]) { const Screw& s = T[a.bi[size_t(i) * 4 + q]]; float k = float(w); if (s.r[0] * lead.r[0] + s.r[1] * lead.r[1] + s.r[2] * lead.r[2] + s.r[3] * lead.r[3] < 0) k = -k; for (int c = 0; c < 4; ++c) { sum.r[c] += s.r[c] * k; sum.d[c] += s.d[c] * k; } }
+                Vertex v; const Vec3 at = carried(sum, a.p[i]); Screw only = sum; for (float& d : only.d) d = 0; v.normal = carried(only, a.n[i]).normalised(); v.position = at * unit; v.color = uint32_t(a.uv[size_t(i) * 2]) | uint32_t(a.uv[size_t(i) * 2 + 1]) << 16; v.surface = {uint8_t(wear.cast), uint8_t(200 + (a.kind[i] == 2 ? 0 : a.kind[i] == 0 ? 10 : a.kind[i] == 1 ? 20 : 30)), uint8_t(openness(at, v.normal) * 255.0f), 30}; made.push_back(v);
+            }
+            order.push_back(to[i]);
+        }
+        // Hair on flat cards shows from both sides.
+        const size_t half = made.size(), e = order.size(); std::unordered_map<uint32_t, uint32_t> other; for (size_t i = 0; i < e; i += 3) if (a.kind[from[order[i]]] == 2) { uint32_t q[3]; for (size_t k = 0; k < 3; ++k) { const auto [it, fresh] = other.try_emplace(order[i + k], uint32_t(made.size())); if (fresh) { Vertex v = made[order[i + k]]; v.normal = v.normal * -1.0f; made.push_back(v); from.push_back(from[order[i + k]]); } q[k] = it->second; } order.push_back(q[0]); order.push_back(q[2]); order.push_back(q[1]); }
+        mb.addModel(made, order); const Vec3 brow = (a.eye[0] + a.eye[1]) * 0.5f; out.head = (P[head] + R[head] * (Vec3{0, brow.y + 0.12f, J[head].z + 0.1f} - J[head])) * unit; out.headW = 0.78f * unit; out.headH = 1.18f * unit; out.headD = 0.98f * unit;
+        if (detail > 1) {
+            Features& face = mb.features; const Mat4& m2 = mb.matrix(); std::vector<motion::Rig::Tie>& ties = face.rig.ties; ties.resize(first + made.size());
+            for (size_t k = 0; k < made.size(); ++k) {
+                const size_t i = from[k]; motion::Rig::Tie t; float w = 0; for (size_t q = 0; q < 4; ++q) { const uint8_t b = a.bi[i * 4 + q], s = a.bq[i * 4 + q]; t.bone[q] = b; t.share[q] = s; w += (b == head ? 1.0f : b == neck ? 0.42f : 0.0f) * float(s) / 255.0f; } ties[first + k] = t;
+                if (w > 0.02f) face.head.push_back({first + uint32_t(k), w}); if (k < half && a.ball[i]) face.eye[a.ball[i] - 1].push_back(first + uint32_t(k));
+            }
+            const Vec3 o = m2.transformPoint({}); for (int s = 0; s < 2; ++s) face.centre[s] = m2.transformPoint((P[head] + R[head] * (a.eye[s] - J[head])) * unit); face.side = (m2.transformPoint(R[head].x) - o).normalised(); face.up = (m2.transformPoint(R[head].y) - o).normalised(); face.ahead = (m2.transformPoint(R[head].z) - o).normalised(); face.pivot = m2.transformPoint(P[neck] * unit); face.on = true;
+            // How the face moves, and which way it then faces.
+            for (int m = 0; m < Features::Count; ++m) {
+                std::vector<Vec3> by(N, Vec3{}), was(N, Vec3{}), now(N, Vec3{}); std::vector<uint8_t> hit(N, 0); for (size_t k = 0; k < a.moods[m].at.size(); ++k) { by[a.moods[m].at[k]] = a.moods[m].by[k]; hit[size_t(a.weld[a.moods[m].at[k]])] = 1; }
+                for (size_t t = 0; t + 2 < tri.size(); t += 3) { const uint16_t x = tri[t], y = tri[t + 1], z = tri[t + 2]; if (!hit[size_t(a.weld[x])] && !hit[size_t(a.weld[y])] && !hit[size_t(a.weld[z])]) continue; const Vec3 n0 = cross(a.p[y] - a.p[x], a.p[z] - a.p[x]), n1 = cross(a.p[y] + by[y] - a.p[x] - by[x], a.p[z] + by[z] - a.p[x] - by[x]); for (uint16_t c : {x, y, z}) { was[size_t(a.weld[c])] += n0; now[size_t(a.weld[c])] += n1; } }
+                for (size_t k = 0; k < half; ++k) { const size_t i = from[k], w = size_t(a.weld[i]); if (!hit[w]) continue; const Vec3 dn = was[w].length() > 1e-9f && now[w].length() > 1e-9f ? now[w].normalised() - was[w].normalised() : Vec3{}; face.moves.push_back({first + uint32_t(k), uint32_t(m), m2.transformPoint(R[head] * by[i] * unit) - o, R[head] * dn}); }
+            }
+        }
+        for (int s = 0; s < 2; ++s) out.hand[s] = P[id((std::string("hand") + sideOf[s]).c_str())] * unit; out.ok = true; (void)turnOf; return out;
+    }
     static thread_local std::vector<Vec3> rest, p, n; static thread_local std::vector<Vertex> made; static thread_local std::vector<uint32_t> order, where;
     // Shorts stop above the knee, so nothing below it moves them.
     bool cropped = false; const size_t shinOf[2] = {id("shin.R"), id("shin.L")}, thighOf[2] = {id("thigh.R"), id("thigh.L")}; const auto boneOf = [&](size_t b) { return cropped ? b == shinOf[0] || b == foot[0] || b == toes[0] ? thighOf[0] : b == shinOf[1] || b == foot[1] || b == toes[1] ? thighOf[1] : b : b; };

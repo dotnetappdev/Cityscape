@@ -136,7 +136,7 @@ void applySkyOcclusion(const Shader& shader, const ShadowMap& top) {
 inline float flat2(const Vec3& v) { return std::hypot(v.x, v.z); }
 float gRoadAge = 4.0f, gSpace = 0.0f, gLampFloor = 0.0f; Vec4 gLamps{};
 void applyLighting(const Shader& shader, const Lighting& light, const Camera& camera) {
-    if (humans::ready()) { shader.set("uPeople", 7); shader.set("uDyes", 8); shader.set("uSharp", 9); const float* b = humans::headBox(); shader.set("uHeadBox", Vec4{b[0], b[1], b[2], b[3]}); shader.set("uClothLight", 13); shader.set("uClothFolds", 14); shader.set("uStrands", 15); shader.set("uFine", humans::fine() ? 1.0f : 0.0f); humans::bind(7); }
+    if (humans::ready()) { shader.set("uPeople", 7); shader.set("uDyes", 8); shader.set("uSharp", 9); const float* b = humans::headBox(); shader.set("uHeadBox", Vec4{b[0], b[1], b[2], b[3]}); shader.set("uClothLight", 13); shader.set("uClothFolds", 14); shader.set("uStrands", 15); shader.set("uFine", humans::fine() ? 1.0f : 0.0f); humans::bind(7); int colours, folds; humans::castLayers(colours, folds); shader.set("uCast", Vec4{float(colours), float(folds), 0, 0}); }
     shader.set("uSpill", gSpill); shader.set("uLamps", gLamps); shader.set("uLampFloor", gLampFloor);
     shader.set("uSunDirection", light.sunDirection.normalised());
     shader.set("uSunColor",     Vec3{light.sunColor.r, light.sunColor.g, light.sunColor.b});
@@ -424,7 +424,7 @@ int main(int argc, char** argv) {
         showcaseCamera.setDistanceLimits(0.2f, 900.0f);
         // Frame the whole scene, including its depth, rather than assuming a
         // single row along X.
-        showcaseCamera.setFocus({sceneWidth * 0.5f, showcaseName == "portraits" || showcaseName.rfind("detail", 0) == 0 ? 0.275f : showcaseName.rfind("heads", 0) == 0 || showcaseName.rfind("mood:", 0) == 0 ? 0.98f : showcaseName.rfind("stroll:", 0) == 0 ? 1.15f : showcaseName == "joints" || showcaseName.rfind("clip:", 0) == 0 ? 4.2f : showcaseName.rfind("ways:", 0) == 0 && buildingdb::get(showcaseName.substr(5)) ? buildingmesh::estimateHeight(*buildingdb::get(showcaseName.substr(5))) * 0.5f : showcaseName.rfind("vehicle:", 0) == 0 ? 0.08f : showcaseName == "people" || showcaseName == "doing" || showcaseName == "moving" || showcaseName == "stages" || showcaseName == "variety" ? 0.17f : 1.0f, sceneDepth * 0.5f});
+        showcaseCamera.setFocus({sceneWidth * 0.5f, showcaseName == "portraits" || showcaseName.rfind("detail", 0) == 0 || showcaseName.rfind("cast", 0) == 0 ? 0.275f : showcaseName.rfind("heads", 0) == 0 || showcaseName.rfind("mood:", 0) == 0 ? 0.98f : showcaseName.rfind("stroll:", 0) == 0 ? 1.15f : showcaseName == "joints" || showcaseName.rfind("clip:", 0) == 0 ? 4.2f : showcaseName.rfind("ways:", 0) == 0 && buildingdb::get(showcaseName.substr(5)) ? buildingmesh::estimateHeight(*buildingdb::get(showcaseName.substr(5))) * 0.5f : showcaseName.rfind("vehicle:", 0) == 0 ? 0.08f : showcaseName == "people" || showcaseName == "doing" || showcaseName == "moving" || showcaseName == "stages" || showcaseName == "variety" ? 0.17f : 1.0f, sceneDepth * 0.5f});
         showcaseCamera.setDistance(camDistance > 0.0f
                                    ? camDistance
                                    : std::max(sceneWidth, sceneDepth) * 0.9f + 4.0f);
