@@ -160,7 +160,7 @@ bool load(const std::vector<std::string>& places) {
     }
     static const char* moods[Features::Count] = {"blink", "talk", "purse", "grin", "cross", "brows"};
     for (int m = 0; m < Features::Count; ++m) if (const auto it = g.targetOf.find(moods[m]); it != g.targetOf.end()) { const Target& t = g.targets[size_t(it->second)]; g.moods[m].assign(verts, Vec3{}); for (size_t i = 0; i < t.at.size(); ++i) g.moods[m][t.at[i]] = Vec3{float(t.by[i * 3]), float(t.by[i * 3 + 1]), float(t.by[i * 3 + 2])} * t.scale; }
-    loadFine(found); return gReady = true;
+    loadFine(found); { std::string path = found; if (const size_t cut = path.rfind("people.bin"); cut != std::string::npos) { path.replace(cut, 10, "motion.bin"); if (!motion::load(path)) std::fprintf(stderr, "people: no people/motion.bin, so walks are the plain ones\n"); } } return gReady = true;
 }
 
 uint8_t tint(const Color& c) {
@@ -262,9 +262,37 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
         }
         R[fi] = R[ha] * about(axis, close); R[ti] = R[fi] * about(axis, close * 1.2f + 0.13f); R[tb] = R[ha] * swing(J[tb] - J[ha], (J[tb] - J[ha]).normalised() + hd * 0.45f + palm * 0.10f);
     }
+    static const char* recorded[motion::kBones] = {"hips", "waist", "chest", "neck", "head", "clavicle.R", "arm.R", "forearm.R", "hand.R", "thigh.R", "shin.R", "foot.R", "toes.R", "clavicle.L", "arm.L", "forearm.L", "hand.L", "thigh.L", "shin.L", "foot.L", "toes.L"};
+    // Recordings are measured from arms straight out and legs straight down. Ours are a little thicker, so the arms hang a little wider.
+    std::vector<motion::Quat> fit(B); for (int s = 0; s < 2; ++s) {
+        const std::string t = sideOf[s]; const float e = s ? 1.0f : -1.0f; const size_t ar = id(("arm" + t).c_str()), fo = id(("forearm" + t).c_str()), ha = id(("hand" + t).c_str()), th = id(("thigh" + t).c_str()), sh = id(("shin" + t).c_str());
+        fit[ar] = motion::between(J[fo] - J[ar], Vec3{e * 0.99f, -0.069f + shape.weight * 0.08f, 0}); fit[fo] = fit[ha] = motion::between(J[ha] - J[fo], Vec3{e * 0.99f, -0.139f, 0}); fit[th] = motion::between(J[sh] - J[th], Vec3{e * 0.012f, -1, 0}); fit[sh] = motion::between(J[foot[s]] - J[sh], Vec3{e * 0.012f, -1, 0});
+    }
+    if (pose.recorded) {
+        const motion::Frame& m = *pose.recorded; const std::vector<Mat3> was = R; const auto flip = [](const Mat3& q) { return Mat3{{q.x.x, q.y.x, q.z.x}, {q.x.y, q.y.y, q.z.y}, {q.x.z, q.y.z, q.z.z}}; };
+        for (int c = 0; c < motion::kBones; ++c) { if (pose.busy && c < motion::ThighR) continue; if (pose.busy && c >= motion::ClavicleL && c <= motion::HandL) continue; const size_t b = id(recorded[c]); const motion::Quat q = m.q[c] * fit[b]; R[b] = {motion::turn(q, {1, 0, 0}), motion::turn(q, {0, 1, 0}), motion::turn(q, {0, 0, 1})}; }
+        for (const char* t : sideOf) { const size_t ha = id((std::string("hand") + t).c_str()); const Mat3 now = R[ha] * flip(was[ha]); for (const char* n : {"fingers", "tips", "thumb"}) { const size_t b = id((std::string(n) + t).c_str()); R[b] = now * was[b]; } }
+        const float leg = (J[id("shin.L")] - J[id("thigh.L")]).length() + (J[foot[1]] - J[id("shin.L")]).length(); P[hips] = {m.hip.x * leg, 0, m.hip.z * leg};
+        for (size_t b = 0; b < B; ++b) if (g.bones[b].parent >= 0) { const size_t q = size_t(g.bones[b].parent); P[b] = P[q] + R[q] * (J[b] - J[q]); }
+        float low = 1e9f; for (int s = 0; s < 2; ++s) { const float ankle = J[foot[s]].y - f.floor, size = f.height / 17.0f, under = J[toes[s]].y - f.floor; low = std::min({low, P[foot[s]].y + (R[foot[s]] * Vec3{0, -ankle, -0.45f * size}).y, P[foot[s]].y + (R[foot[s]] * (ballOf[s] - Vec3{0, under, 0})).y, P[toes[s]].y + (R[toes[s]] * Vec3{0, -under, 0.42f * size}).y}); }
+        P[hips].y = m.air * leg - low; out.hips = P[hips].y * unit;
+    }
     for (size_t b = 0; b < B; ++b) if (g.bones[b].parent >= 0) { const size_t q = size_t(g.bones[b].parent); P[b] = P[q] + R[q] * (J[b] - J[q]); }
 
-    const size_t armOf[2] = {id("arm.R"), id("arm.L")}, lowerOf[2] = {id("forearm.R"), id("forearm.L")}; std::vector<Screw> S(B); for (size_t b = 0; b < B; ++b) S[b] = screw(R[b], P[b] - R[b] * J[b]);
+    const size_t armOf[2] = {id("arm.R"), id("arm.L")}, lowerOf[2] = {id("forearm.R"), id("forearm.L")}; if (detail > 1) {
+        // What it takes to bend this body later as somebody was recorded moving.
+        mb.features = {}; motion::Rig& rig = mb.features.rig; const float big = (mb.matrix().transformPoint({0, 1, 0}) - mb.matrix().transformPoint({})).length() * unit; const Vec3 base = mb.matrix().transformPoint({}); rig.bones.resize(B);
+        for (size_t b = 0; b < B; ++b) { motion::Rig::Bone& k = rig.bones[b]; k.parent = g.bones[b].parent; k.joint = J[b] * big; k.at = P[b] * big + base; k.base = motion::of(R[b].x, R[b].y, R[b].z); k.fit = fit[b]; }
+        for (int c = 0; c < motion::kBones; ++c) rig.bones[id(recorded[c])].clip = c;
+        for (int s = 0; s < 2; ++s) {
+            const size_t ha = id((std::string("hand") + sideOf[s]).c_str()), ft = foot[s], to = toes[s]; rig.foot[s] = int(ft); rig.toes[s] = int(to); rig.hand[s] = int(ha);
+            const float size = f.height / 17.0f, ankle = J[ft].y - f.floor, under = J[to].y - f.floor; rig.under[s][0] = Vec3{0, -ankle, -0.45f * size} * big; rig.under[s][1] = (ballOf[s] - Vec3{0, under, 0}) * big; rig.under[s][2] = Vec3{0, -under, 0.42f * size} * big;
+        }
+        rig.thick[0] = 0.80f * f.broad * big; rig.thick[1] = 0.66f * f.broad * big; rig.thick[2] = 0.50f * f.broad * big; for (int s = 0; s < 2; ++s) { rig.legs[s][0] = int(id((std::string("thigh") + sideOf[s]).c_str())); rig.legs[s][1] = int(id((std::string("shin") + sideOf[s]).c_str())); rig.legs[s][2] = int(foot[s]); }
+        rig.head = int(head); rig.leg = ((J[id("shin.L")] - J[id("thigh.L")]).length() + (J[foot[1]] - J[id("shin.L")]).length()) * big; rig.on = motion::ready();
+    }
+    const auto tie = [&](const Part& a, uint16_t i, const auto& boneOf) { motion::Rig::Tie t; for (size_t q = 0; q < 4; ++q) { t.bone[q] = uint8_t(boneOf(a.bi[size_t(i) * 4 + q])); t.share[q] = a.bq[size_t(i) * 4 + q]; } return t; };
+    std::vector<Screw> S(B); for (size_t b = 0; b < B; ++b) S[b] = screw(R[b], P[b] - R[b] * J[b]);
 
     // --- what is hidden under what ---
     const Part *topP = topPart(wear.top), *legP = legsPart(wear.legs); const bool hangs = legP && legP->kind == SkirtShape; const float hipRest = J[id("thigh.L")].y;
@@ -275,7 +303,7 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
     const float shortHem = lerpf(kneeY + 0.35f * f.broad, hipRest, wear.hem), teeHem = hipRest + (J[chest].y - hipRest) * 0.20f, skirtHem = lerpf(kneeY, J[id("foot.L")].y + 0.4f, wear.hem);
     if (topP) { const float to = (loose ? teeHem : reach(*topP, 1, false)) + 0.12f * f.broad; for (uint16_t v : topP->deletes) if (f.p[v].y > to) hidden[v] = 1; }
     if (legP && !hangs) { const float from = reach(*legP, 2, true) - 0.12f * f.broad; for (uint16_t v : legP->deletes) if (f.p[v].y < from && (!cutOff || f.p[v].y > shortHem + 0.25f * f.broad)) hidden[v] = 1; }
-    if (hangs) for (size_t i = 0; i < size_t(g.parts[0].n); ++i) { const Part& b = g.parts[0]; const uint16_t v = b.ref[i * 3]; const size_t bone = b.bi[i * 4]; if (f.p[v].y < waistLine - 0.1f && f.p[v].y > skirtHem + 0.6f * f.broad && (bone == hips || bone == waist || bone == id("thigh.L") || bone == id("thigh.R") || bone == id("shin.L") || bone == id("shin.R"))) hidden[v] = 1; }
+    if (hangs) for (size_t i = 0; i < size_t(g.parts[0].n); ++i) { const Part& b = g.parts[0]; const uint16_t v = b.ref[i * 3]; const size_t bone = b.bi[i * 4]; if (f.p[v].y < waistLine - 0.1f && f.p[v].y > skirtHem + lerpf(0.15f, 2.4f, clampf(wear.hem, 0, 1)) * f.broad && (bone == hips || bone == waist || bone == id("thigh.L") || bone == id("thigh.R") || bone == id("shin.L") || bone == id("shin.R"))) hidden[v] = 1; }
     static const char* shoeNames[] = {"shoes01", "shoes02", "shoes03", "shoes04", "shoes06"}; const Part* shoeP = wear.shoes >= 0 ? part(shoeNames[wear.shoes % 5]) : nullptr; if (shoeP) for (uint16_t v : shoeP->deletes) if (wear.sock || f.p[v].y < f.floor + (J[id("foot.L")].y - f.floor) * 1.05f || !(wear.legs == Legs::Shorts || wear.legs == Legs::KitShorts || (legP && legP->kind == SkirtShape) || wear.legs == Legs::ShortSkirt)) hidden[v] = 1;
 
     // What stands in the way of the light: head, trunk and limbs, as rounded bars.
@@ -299,9 +327,9 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
         }
         for (size_t t = 0; t + 2 < tri.size(); t += 3) { const Vec3 m = cross(p[tri[t + 1]] - p[tri[t]], p[tri[t + 2]] - p[tri[t]]); for (size_t q = 0; q < 3; ++q) n[size_t(a.weld[tri[t + q]])] += m; }
         // Skin that goes in under a sleeve or a hem draws in, so it can't come through the cloth.
-        if (a.kind == Body) for (uint16_t i : tri) if (where[i] == 0 && hidden[a.ref[size_t(i) * 3]]) { where[i] = 1; const Vec3& m = n[size_t(a.weld[i])]; if (m.length() > 1e-9f) p[i] = p[i] - m.normalised() * (0.13f * f.broad); }
+        if (a.kind == Body) for (uint16_t i : tri) if (where[i] == 0 && (hidden[a.ref[size_t(i) * 3]] || (hangs && rest[i].y > skirtHem + 0.10f * f.broad && rest[i].y < waistLine - 0.1f && (a.bi[size_t(i) * 4] == thighOf[0] || a.bi[size_t(i) * 4] == thighOf[1] || a.bi[size_t(i) * 4] == shinOf[0] || a.bi[size_t(i) * 4] == shinOf[1])))) { where[i] = 1; const Vec3& m = n[size_t(a.weld[i])]; if (m.length() > 1e-9f) p[i] = p[i] - m.normalised() * ((hangs ? 0.30f : 0.13f) * f.broad); }
         if (material == 22 && wear.padding > 0) { std::vector<Vec3> out2 = p; for (uint16_t i : tri) { const Vec3& m = n[size_t(a.weld[i])]; if (m.length() > 1e-9f) out2[i] = p[i] + m.normalised() * (wear.padding * f.broad); } p = out2; }
-        made.clear(); order.clear(); where.assign(N, ~0u);
+        std::vector<std::pair<uint32_t, uint32_t>> insides; made.clear(); order.clear(); where.assign(N, ~0u);
         for (size_t t = 0; t + 2 < tri.size(); t += 3) {
             if (!keep(tri[t], tri[t + 1], tri[t + 2])) continue;
             for (size_t q = 0; q < 3; ++q) {
@@ -315,10 +343,11 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
         if (material == 22 && detail > 1) {
             // Sleeves and shorts are open at the end, so they have an inside.
             const size_t e = order.size(); std::unordered_map<uint32_t, uint32_t> other; std::vector<uint8_t> limb(made.size(), 0); for (uint16_t i : tri) if (where[i] != ~0u) { const size_t b = boneOf(a.bi[size_t(i) * 4]); limb[where[i]] = b == armOf[0] || b == armOf[1] || b == lowerOf[0] || b == lowerOf[1] || (cropped && (b == thighOf[0] || b == thighOf[1])); }
-            for (size_t i = 0; i < e; i += 3) { if (!limb[order[i]] || !limb[order[i + 1]] || !limb[order[i + 2]]) continue; uint32_t q[3]; for (size_t k = 0; k < 3; ++k) { const auto [it, fresh] = other.try_emplace(order[i + k], uint32_t(made.size())); if (fresh) { Vertex v = made[order[i + k]]; v.normal = v.normal * -1.0f; v.surface.specular = 40; made.push_back(v); } q[k] = it->second; } order.push_back(q[0]); order.push_back(q[2]); order.push_back(q[1]); }
+            for (size_t i = 0; i < e; i += 3) { if (!limb[order[i]] || !limb[order[i + 1]] || !limb[order[i + 2]]) continue; uint32_t q[3]; for (size_t k = 0; k < 3; ++k) { const auto [it, fresh] = other.try_emplace(order[i + k], uint32_t(made.size())); if (fresh) { insides.push_back({order[i + k], it->second}); Vertex v = made[order[i + k]]; v.normal = v.normal * -1.0f; v.surface.specular = 40; made.push_back(v); } q[k] = it->second; } order.push_back(q[0]); order.push_back(q[2]); order.push_back(q[1]); }
         }
         if (a.twoSided) { const uint32_t c = uint32_t(made.size()); const size_t e = order.size(); for (uint32_t i = 0; i < c; ++i) { Vertex v = made[i]; v.normal = v.normal * -1.0f; made.push_back(v); } for (size_t i = 0; i < e; i += 3) { order.push_back(order[i] + c); order.push_back(order[i + 2] + c); order.push_back(order[i + 1] + c); } }
         const uint32_t first = uint32_t(mb.vertices().size()); mb.addModel(made, order); if (detail < 2) return;
+        { std::vector<motion::Rig::Tie>& ties = mb.features.rig.ties; ties.resize(first + made.size()); const uint32_t half = a.twoSided ? uint32_t(made.size() / 2) : 0; for (uint16_t i : tri) if (where[i] != ~0u) { ties[first + where[i]] = tie(a, i, boneOf); if (half) ties[first + where[i] + half] = ties[first + where[i]]; } for (const auto& [from, to2] : insides) ties[first + to2] = ties[first + from]; }
         // What part of this belongs to the head, and how the face pulls it about.
         const uint32_t back = a.twoSided ? uint32_t(made.size() / 2) : 0; const Mat4& to = mb.matrix(); Features& face = mb.features;
         for (uint16_t i : tri) if (where[i] != ~0u && !(where[i] & 0x80000000u)) { float w = 0; for (size_t q = 0; q < 4; ++q) { const size_t b = a.bi[size_t(i) * 4 + q]; w += (b == head ? 1.0f : b == neck ? 0.42f : 0.0f) * float(a.bq[size_t(i) * 4 + q]) / 255.0f; } if (w > 0.02f) { face.head.push_back({first + where[i], w}); if (back) face.head.push_back({first + where[i] + back, w}); } where[i] |= 0x80000000u; }
@@ -342,7 +371,7 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
             for (size_t i = from; i < v.size(); ++i) { const uint32_t u = (v[i].color & 0xFFFFu) / 2u + (cell & 1 ? 32768u : 0u), w = (v[i].color >> 16) / 2u + (cell & 2 ? 32768u : 0u); v[i].color = u | w << 16; }
         };
         static const char* browNames[] = {"eyebrow001", "eyebrow006", "eyebrow010"}; {
-            const uint32_t from = uint32_t(mb.vertices().size()); const Part& ball = *part("Low-Poly"); if (detail > 1) { mb.features = {}; } sheet(ball, wear.eyes & 3, 24, 0);
+            const uint32_t from = uint32_t(mb.vertices().size()); const Part& ball = *part("Low-Poly"); sheet(ball, wear.eyes & 3, 24, 0);
             if (detail > 1) {
                 // Each ball turns about its middle, which is found from the curve of the front of it.
                 Features& face = mb.features; const Mat4& to = mb.matrix(); Vec3 lo[2] = {Vec3{1e9f, 1e9f, 1e9f}, Vec3{1e9f, 1e9f, 1e9f}}, hi[2] = {Vec3{-1e9f, -1e9f, -1e9f}, Vec3{-1e9f, -1e9f, -1e9f}}; for (size_t i = 0; i < where.size(); ++i) if (where[i] != ~0u) { const int e = rest[i].x > 0; lo[e] = minv(lo[e], rest[i]); hi[e] = maxv(hi[e], rest[i]); face.eye[e].push_back(from + where[i]); }
@@ -369,7 +398,10 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
         place(a, 22, plain.layer, wear.legsTint, any, [&](uint16_t, Vec3& v) { if (v.y < waistAt) v.y = waistAt - (waistAt - v.y) * std::min(1.0f, squash); const float in = 1.0f - 0.07f * smoothstepf(teeHem - 0.2f, teeHem + 0.4f * f.broad, v.y); v.x *= in; const float cz = J[waist].z; v.z = cz + (v.z - cz) * in; });
         // Cut from the plain back of a shirt.
         // The pattern runs the same way round both sides, so it meets itself front and back.
-        std::vector<Vertex>& v = mb.mutableVertices(); const float cz = J[hips].z; for (size_t i = 0; i < where.size(); ++i) if (where[i] != ~0u) { const float round = std::fabs(std::atan2(rest[i].x, rest[i].z - cz)) / kPi, down = clampf((waistAt - rest[i].y) / std::max(0.5f, waistAt - stop), 0, 1); v[from + where[i]].color = uint32_t(2200.0f + round * 7600.0f) | uint32_t(13400.0f + down * 10000.0f) << 16; }
+        std::vector<Vertex>& v = mb.mutableVertices(); const float cz = J[hips].z; for (size_t i = 0; i < where.size(); ++i) if (where[i] != ~0u) { const float round = std::fabs(std::atan2(rest[i].x, rest[i].z - cz)) / kPi, down = clampf((waistAt - rest[i].y) / std::max(0.5f, waistAt - stop), 0, 1); v[from + where[i]].color = uint32_t(2200.0f + round * 7600.0f) | uint32_t(13400.0f + down * 10000.0f) << 16;
+            // Each side of a skirt is carried by the leg under it, more the further down.
+            if (detail > 1) { const float axis = std::fabs(J[thighOf[1]].x), y = rest[i].y, left = smoothstepf(-0.75f * axis, 0.75f * axis, rest[i].x), much = smoothstepf(waistAt, hipRest - 0.35f * (hipRest - kneeY), y) * 0.96f, low2 = smoothstepf(kneeY + 0.6f, J[foot[1]].y + 0.6f, y) * 0.80f; const float w[4] = {much * (1 - low2) * left, much * (1 - low2) * (1 - left), much * low2 * left + 1e-3f, much * low2 * (1 - left) + 1e-3f}; const size_t b[4] = {thighOf[1], thighOf[0], shinOf[1], shinOf[0]};
+                float five[5] = {1 - much, w[0], w[1], w[2], w[3]}; size_t bone[5] = {hips, b[0], b[1], b[2], b[3]}; for (int q = 0; q < 5; ++q) for (int k = q + 1; k < 5; ++k) if (five[k] > five[q]) { std::swap(five[k], five[q]); std::swap(bone[k], bone[q]); } const float all = five[0] + five[1] + five[2] + five[3]; motion::Rig::Tie t; for (int q = 0; q < 4; ++q) { t.bone[q] = uint8_t(bone[q]); t.share[q] = uint8_t(five[q] / all * 249.0f); } const uint32_t half = a.twoSided ? uint32_t(made.size() / 2) : 0; mb.features.rig.ties[from + where[i]] = t; if (half) mb.features.rig.ties[from + where[i] + half] = t; if (y < hipRest) mb.features.rig.hangs.push_back({uint32_t(from) + where[i], uint32_t(from) + where[i] + half}); } }
     } else if (legP && cutOff) {
         // Shorts are trousers cut off above the knee, and a little wider.
         const Part& a = *legP; const auto in = inSlot(a, 2); const float axis = std::fabs(J[id("shin.L")].x), kz = J[id("shin.L")].z;
@@ -401,6 +433,7 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
             mb.addModel(v, o);
         }
     }
+    // (strips are tied to whichever bones the cloth under them is, at the end)
     if (shoeP) {
         // The sock is part of the shoe. Under trousers it would only get in the way.
         const float cuff = f.floor + (J[foot[1]].y - f.floor) * 1.12f; const bool bare = cutOff || hangs || wear.legs == Legs::ShortSkirt || wear.legs == Legs::None; const auto over = [&](uint16_t x, uint16_t y, uint16_t z) { return std::max({rest[x].y, rest[y].y, rest[z].y}) > cuff; };
@@ -458,6 +491,11 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
           const Vec3 c = (rest[x] + rest[y] + rest[z]) / 3.0f; if (wear.brim < 1.0f && c.z > mid.z + (zf - zb) * 0.02f && c.y < mid.y + wear.brim * (hi - lo) * 0.5f) return false; return !(c.z > mid.z + (zf - zb) * 0.24f && c.y < mid.y + (hi - lo) * 0.13f && std::fabs(c.x) < w * 0.66f); }, [&](uint16_t, Vec3& v) {
           // A fringe is cut off above the eyebrows.
           const float line = eyeY + (hi - lo) * 0.155f, k = smoothstepf(mid.z + (zf - zb) * 0.08f, mid.z + (zf - zb) * 0.30f, v.z) * (1.0f - smoothstepf(w * 0.62f, w * 0.92f, std::fabs(v.x))); if (v.y < line) v.y = lerpf(v.y, line - (line - v.y) * 0.12f, k); if (wear.brim < 1.0f) { const float in = 1.0f - 0.10f * smoothstepf(brim - 0.45f * f.broad, brim, v.y); v.x *= in; v.z = mid.z + (v.z - mid.z) * in; v.y = std::min(v.y, brim); } }); if (detail > 1) comeAway(*h, (P[head] + R[head] * (mid - J[head])), (hi - lo) * 0.5f, (zf - zb) * 0.5f); } }
+    if (detail > 1) {
+        // Hair and teeth go with the head; anything else with the nearest part of the body that is tied already.
+        std::vector<motion::Rig::Tie>& ties = mb.features.rig.ties; ties.resize(mb.vertices().size()); for (const Features::Share& s : mb.features.head) if (s.at < ties.size() && ties[s.at].bone[0] == 255) { const uint8_t w = uint8_t(clampf(s.w, 0, 1) * 255.0f); ties[s.at] = w > 250 ? motion::Rig::Tie{{uint8_t(head), 0, 0, 0}, {255, 0, 0, 0}} : w >= 107 ? motion::Rig::Tie{{uint8_t(head), uint8_t(neck), 0, 0}, {w, uint8_t(255 - w), 0, 0}} : motion::Rig::Tie{{uint8_t(chest), uint8_t(neck), 0, 0}, {uint8_t(255 - w), w, 0, 0}}; }
+        const auto& v = mb.vertices(); std::vector<size_t> known; for (size_t k = 0; k < ties.size(); k += 5) if (ties[k].bone[0] != 255) known.push_back(k); for (size_t k = 0; k < ties.size(); ++k) if (ties[k].bone[0] == 255) { size_t best = 0; float d = 1e9f; for (size_t q : known) { const float e = (v[q].position - v[k].position).lengthSquared(); if (e < d) { d = e; best = q; } } if (d < 1e9f) ties[k] = ties[best]; }
+    }
     for (int s = 0; s < 2; ++s) out.hand[s] = P[id((std::string("hand") + sideOf[s]).c_str())] * unit;
     out.ok = true; return out;
 }

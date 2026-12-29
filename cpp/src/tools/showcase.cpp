@@ -188,6 +188,31 @@ bool build(const std::string& name, MeshBuilder& mb, float& widthOut, float& dep
         for (int i = 0; i < 8; ++i) { mb.pushMatrix(); mb.translate({float(i) * 0.105f + 0.08f, roles[i] == CitizenRole::Child ? 0.055f : 0.0f, 0.5f}); mb.rotateY(float(i % 3 - 1) * 20.0f); citizenmesh::build(mb, roles[i], 6000 + i * 97, citizenmesh::kStand, d); mb.popMatrix(); }
         widthOut = 0.9f; depthOut = 1.0f; return true;
     }
+    if (name.rfind("clip:", 0) == 0) {
+        // One recording in eight moments, side on or as the camera turns: "clip:walk:16_15,talk:18_08", a row each.
+        std::string list = name.substr(5); int row = 0;
+        while (!list.empty()) {
+            const size_t cut = list.find(','); std::string one = list.substr(0, cut); list = cut == std::string::npos ? "" : list.substr(cut + 1); const bool side = one[0] != '/'; if (!side) one = one.substr(1);
+            motion::Kind kind = one.rfind("run", 0) == 0 ? motion::Kind::Run : one.rfind("stand", 0) == 0 ? motion::Kind::Stand : one.rfind("talk", 0) == 0 ? motion::Kind::Talk : motion::Kind::Walk; const int c = motion::find(kind, one.c_str()); if (c < 0) { std::fprintf(stderr, "no clip %s\n", one.c_str()); return false; }
+            citizenmesh::Look l; l.woman = row % 2; MeshBuilder body; citizenmesh::build(body, CitizenRole::Resident, 700 + row * 37, citizenmesh::kStand, 2, nullptr, &l); motion::Posed posed;
+            for (int i = 0; i < 8; ++i) { motion::Act act; act.add(c, float(i) / 8.0f, 1); motion::bend(body.features.rig, act, posed); std::vector<Vertex> v = body.vertices(); motion::carry(body.features.rig, posed, v); mb.pushMatrix(); mb.translate({float(i) * 1.9f + 1.0f, 4.3f - float(row) * 4.3f, 0.5f}); mb.rotateY(side ? 80.0f : 20.0f); mb.scale(12.0f); mb.addModel(v, body.indices()); mb.popMatrix(); }
+            ++row;
+        }
+        widthOut = 15.3f; depthOut = 1.0f; return true;
+    }
+    if (name.rfind("stroll:", 0) == 0) {
+        // A line of people at one moment, going past a still camera as the game would move them: "stroll:3.2" is 3.2 seconds in.
+        const float now = std::strtof(name.c_str() + 7, nullptr); mb.addFlatQuad({7.5f, 0, 0}, 40, 14, palette::hex("8F938F"));
+        struct Who { int seed; bool woman; citizenmesh::Stage stage; bool expecting; int kind; float x, z; }; using citizenmesh::Stage; static const Who all[] = {{737, true, Stage::Adult, false, 0, -1.5f, 0.6f}, {811, false, Stage::Adult, false, 0, 1.2f, 1.8f}, {902, false, Stage::Elder, false, 0, 3.4f, -0.6f}, {955, true, Stage::Adult, true, 0, 5.4f, 1.0f}, {1003, false, Stage::Adult, false, 1, -6.5f, -1.8f}, {848, false, Stage::Adult, false, 2, 10.6f, 0.4f}, {774, true, Stage::Adult, false, 2, 12.6f, 0.4f}};
+        for (const Who& w : all) {
+            MeshBuilder one; citizenmesh::Look l; l.woman = w.woman; l.stage = w.stage; l.expecting = w.expecting; citizenmesh::build(one, CitizenRole::Resident, w.seed, citizenmesh::kStand, 2, nullptr, &l); const motion::Rig& rig = one.features.rig; const int gait = citizenmesh::gaitOf(w.seed, l), run = motion::runs(uint32_t(w.seed));
+            const float phase = w.kind == 0 ? now / motion::seconds(gait) : now / motion::seconds(run), go = w.kind == 0 ? motion::stride(gait) * rig.leg * phase * 12.0f : w.kind == 1 ? motion::stride(run) * rig.leg * phase * 12.0f : 0.0f; const float turnOf = 0.5f + 0.5f * clampf(std::sin(now * kPi / 4.0f + 0.4f) * 3.0f, -1, 1), says = w.kind == 2 ? (w.seed == 848 ? turnOf : 1.0f - turnOf) : 0.0f; const bool talks = says > 0.6f;
+            Mood m = citizenmesh::mood(uint32_t(w.seed), now, talks, 0.4f, 0, {}); const motion::Act act = citizenmesh::acting(uint32_t(w.seed), gait, phase, w.kind < 2 ? 1.0f : 0.0f, w.kind == 1 ? 1.0f : 0.0f, says, now);
+            std::vector<Vertex> v = one.vertices(); const Features* f = &one.features; const float share = 1; express(v, &f, &share, 1, m, {0, 0.2f, 5}); motion::Posed posed; motion::bend(rig, act, posed); motion::carry(rig, posed, v);
+            mb.pushMatrix(); mb.translate({w.x + go, 0, w.z}); mb.rotateY(w.kind < 2 ? 90.0f : w.seed == 848 ? 65.0f : -65.0f); mb.scale(12.0f); mb.addModel(v, one.indices()); mb.popMatrix();
+        }
+        widthOut = 15.0f; depthOut = 1.0f; return true;
+    }
     if (name.rfind("mood:", 0) == 0) {
         // Four people at one moment, just as the game would have them: two talking, two listening. "mood:3.2" is 3.2 seconds in.
         const float now = std::strtof(name.c_str() + 5, nullptr);

@@ -14,3 +14,15 @@ their own. None of MakeHuman's program code, which is under the AGPL, is in this
 
 `tools/people/bake.py` makes `people.bin` from those files, and `tools/people/fine.py` makes `fine.bin`, the close-up cloth and hair. Logos on the shirts are painted out.
 Delete the folder, or start with `--plain-people`, and the game draws its own simpler people instead.
+
+# The movement in this folder
+
+`motion.bin` holds how people walk, run, stand about and talk. It was made by `tools/people/motion.py`
+from recordings of real people in the Carnegie Mellon University motion capture library, in the BVH
+conversion by Bruce Hahne (cgspeed.com). Neither the university nor he places restrictions on its use,
+except that the recordings may not be sold on their own, even converted.
+
+The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding
+from NSF EIA-0196217.
+
+Delete `motion.bin` and people go back to steps worked out by hand.

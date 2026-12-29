@@ -108,7 +108,8 @@ private:
     const Template& person(int role, int variant, const citizenmesh::Look& look, int pose, int detail);
     mutable int modelled_ = 0; bool live_ = false;
     void drawPerson(int role, int variant, const citizenmesh::Look& look, const citizenmesh::Dye& dye, int pose, const Mat4& at);
-    void drawPosed(int role, int variant, const citizenmesh::Look& look, const citizenmesh::Dye& dye, const std::pair<int, float>* poses, int count, const Mat4& at, const Mood* mood = nullptr);
+    void drawPosed(int role, int variant, const citizenmesh::Look& look, const citizenmesh::Dye& dye, const std::pair<int, float>* poses, int count, const Mat4& at, const Mood* mood = nullptr, int base = 0);
+    static int walkOf(const Agent& a);                      // which recorded walk is theirs
     void drawWalker(const Agent& agent, bool walking);
     // Turns them towards a heading as a body turns, not a dial, and settles into a
     // pace. Returns how far they may step.

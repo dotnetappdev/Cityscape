@@ -79,6 +79,13 @@ inline uint32_t paint(uint32_t packed, const Dye& dye) {
 // lips if they are talking, and now and then notice whoever is at `target`.
 // `cheer` runs from -1, fed up, to 1, delighted; `notice` is how likely they are to look.
 Mood mood(uint32_t seed, float clock, bool talking, float cheer, float notice, const Vec3& target);
+// Which recorded walk somebody has. A body built from the same seed and look walks the same way.
+int gaitOf(int32_t seed, const Look& look);
+// What they are doing with the rest of themselves: `moving` of the way into a walk, `running`
+// of that at a run, and `talking` of the rest with their hands. `phase` counts strides.
+motion::Act acting(uint32_t seed, int gait, float phase, float moving, float running, float talking, float clock);
+// Sitting, or anything else where the pose stays: they still breathe and shift about.
+motion::Act breathing(uint32_t seed, float clock);
 void baby(MeshBuilder& mb, const Dye& dye);                 // wrapped up, lying along X
 Dye marks();                                                // what a keyed body is painted with
 // The right hand of whoever was last built, and a bag of shopping to hang from it.

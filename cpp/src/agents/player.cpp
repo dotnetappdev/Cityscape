@@ -226,7 +226,7 @@ void Player::walk(World& w, const Controls& c, float dt) {
     if (blocked(w, at_, at_.y, 0.0f)) at_ += step;                   // somehow inside: let them out
     else if (may(at_ + step)) at_ += step; else if (may(at_ + Vec3{step.x, 0, 0})) at_.x += step.x; else if (may(at_ + Vec3{0, 0, step.z})) at_.z += step.z; else pace_ *= 0.4f;
     if (const Vec3 room = w.agents.makeRoom(at_, 0.036f); may(room)) at_ = room;             // round people, not through them
-    stride_ += flat(at_ - was) / (pace_ > 0.6f ? citizenmesh::kRunStride * (0.8f + pace_ * 0.33f) : citizenmesh::kStride * (0.8f + pace_ * 0.8f));
+    stride_ += flat(at_ - was) / (pace_ > 0.6f ? citizenmesh::kRunStride * (0.8f + pace_ * 0.33f) : citizenmesh::kStride * (motion::ready() ? motion::reach(citizenmesh::gaitOf(int32_t(seed_ & 0x7FFFFFFF), citizenmesh::self(seed_, sex_))) : 0.8f + pace_ * 0.8f));
     static_cast<void>(c.up);
     if (swimming_) { at_.y = glide(at_.y, level - 0.10f, 6, dt); vy_ = 0; standing_ = true; me.energy = std::max(0.0f, me.energy - (n > 0.1f ? 0.6f : 0) * dt); }
     else {
@@ -707,6 +707,7 @@ void Player::place(const World& w, float dt) {
         const Mood mood = citizenmesh::mood(seed_ + 5u, clock_, false, 0.2f, 0, at_);
         if (mode_ == Mode::Shift) { const int a = body(citizenmesh::kStand), k = body(citizenmesh::kWork); batch_.place(a, k, 0.5f - 0.5f * std::cos(clock_ * kTwoPi), t, mood); }
         else if (!standing_) { const int a = body(citizenmesh::kRun + 5); batch_.place(a, a, 0, t, mood); }
+        else if (motion::ready()) { Mood now = mood; now.act = citizenmesh::acting(seed_, citizenmesh::gaitOf(int32_t(seed_ & 0x7FFFFFFF), citizenmesh::self(seed_, sex_)), stride_, smoothstepf(0.012f, 0.10f, pace_), smoothstepf(0.45f, 0.65f, pace_), 0, clock_); const int a = body(citizenmesh::kStand); batch_.place(a, a, 0, t, now); }
         else if (pace_ > 0.6f || pace_ < 0.012f) { const citizenmesh::Step q = citizenmesh::step(stride_, true); const int a = body(pace_ < 0.012f ? citizenmesh::kStand : q.a), k = body(pace_ < 0.012f ? citizenmesh::kStand : q.b); batch_.place(a, k, q.mix, t, mood); }
         else { const citizenmesh::Step q = citizenmesh::step(stride_, false); const float into = smoothstepf(0.012f, 0.084f, pace_); const int still = body(citizenmesh::kStand), a = body(q.a), k = body(q.b); batch_.place(into < 1.0f ? still : a, into < 1.0f ? (q.mix < 0.5f ? a : k) : k, into < 1.0f ? into : q.mix, t, mood); }
     }

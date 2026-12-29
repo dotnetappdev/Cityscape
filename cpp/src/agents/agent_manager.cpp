@@ -643,7 +643,7 @@ float AgentManager::carryOn(Agent& a, float towards, float pace, float dt) const
     // Turning on the spot takes little steps.
     const float shuffle = std::max(0.0f, std::fabs(a.spin) * kDeg2Rad * 0.028f * kS - a.going * 0.5f) * (a.going < 0.03f ? 1.0f : 0.0f);
     a.stir += (smoothstepf(0.006f, 0.078f, a.going + shuffle) - a.stir) * std::min(1.0f, dt * 7.0f);
-    a.bobPhase = std::fmod(a.bobPhase + dt * (a.going + shuffle) / (citizenmesh::kStride * a.size * a.tall) * kTwoPi, kTwoPi * 64.0f);
+    a.bobPhase = std::fmod(a.bobPhase + dt * (a.going + shuffle) / (citizenmesh::kStride * a.size * a.tall * motion::reach(walkOf(a))) * kTwoPi, kTwoPi * 64.0f);
     return a.going * dt;
 }
 
@@ -852,11 +852,12 @@ void AgentManager::drawPerson(int role, int variant, const citizenmesh::Look& lo
     appendPainted(person(role, detail ? variant : variant & 3, look, pose, detail), at, dye);
 }
 
-void AgentManager::drawPosed(int role, int variant, const citizenmesh::Look& look, const citizenmesh::Dye& dye, const std::pair<int, float>* poses, int count, const Mat4& at, const Mood* mood) {
+void AgentManager::drawPosed(int role, int variant, const citizenmesh::Look& look, const citizenmesh::Dye& dye, const std::pair<int, float>* poses, int count, const Mat4& at, const Mood* mood, int base) {
     const float far = (at.transformPoint({0.0f, 0.0f, 0.0f}) - viewer_).length();
     if (far > 95.0f || !inView(at.transformPoint({0.0f, 0.15f, 0.0f}), 0.5f)) return;
     int most = 0; for (int k = 1; k < count; ++k) if (poses[k].second > poses[most].second) most = k;
     const bool felt = mood && far < 6.0f * gQuality.reach; if (far > 14.0f * gQuality.reach || (count == 1 && !felt)) { drawPerson(role, variant, look, dye, poses[most].first, at); return; }
+    if (felt && mood->act.on()) { const Template& t = person(role, variant, look, base, 2); const Mix one{&t.vertices, &t.indices, 1.0f, &t.face}; if (t.face.rig.on) { stamps_.add(&one, 1, at, &dye, *mood); return; } }
     const int detail = far < 6.0f * gQuality.reach ? 2 : 1; Mix mix[4]; int n = 0; float all = 0.0f;
     for (int k = 0; k < count; ++k) if (poses[k].second > 0.02f) { const Template& t = person(role, variant, look, poses[k].first, detail); mix[n++] = {&t.vertices, &t.indices, poses[k].second, &t.face}; all += poses[k].second; }
     for (int k = 0; k < n; ++k) mix[k].share /= all;
@@ -875,21 +876,26 @@ void AgentManager::drawWalker(const Agent& agent, bool walking) {
     const bool near = (agent.position - viewer_).length() < 60.0f && inView(agent.position, 0.6f);
     // Close to, there is something going on in every face, and they notice you.
     const Vec3 you = playerOn_ ? player_ + Vec3{0, 0.19f, 0} : viewer_; const float from = (you - agent.position).length(); const bool heard = talks || (pose == kPhone && std::fmod(clock_ * 0.09f + agent.laneOffset * 3.1f, 1.0f) < 0.55f); float need = 0; for (float q : agent.mind.need) need += q / float(Mind::kNeeds);
-    const Mood felt = citizenmesh::mood(uint32_t(agent.templateIndex) * 977u + uint32_t(int(agent.laneOffset * 9173.0f)) + uint32_t(int(agent.speed * 77777.0f)), clock_, heard, clampf(0.75f - need * 1.9f + (talks ? 0.25f : 0.0f), -0.8f, 0.8f), from < 1.6f ? (talks ? 0.25f : walking ? 0.55f : 0.75f) : 0.0f, you);
+    Mood felt = citizenmesh::mood(uint32_t(agent.templateIndex) * 977u + uint32_t(int(agent.laneOffset * 9173.0f)) + uint32_t(int(agent.speed * 77777.0f)), clock_, heard, clampf(0.75f - need * 1.9f + (talks ? 0.25f : 0.0f), -0.8f, 0.8f), from < 1.6f ? (talks ? 0.25f : walking ? 0.55f : 0.75f) : 0.0f, you);
     const citizenmesh::Step gait = citizenmesh::step(agent.bobPhase / kTwoPi, alarm_ && agent.going > 0.4f); const float w = agent.stir, u = smoothstepf(0.0f, 1.0f, agent.shift); std::pair<int, float> poses[4]; int n = 0;
     if (w > 0.02f) { poses[n++] = {gait.a, w * (1.0f - gait.mix)}; poses[n++] = {gait.b, w * gait.mix}; }
     if (w < 0.98f) { if (u < 1.0f && agent.poseWas != agent.pose) poses[n++] = {agent.poseWas, (1.0f - w) * (1.0f - u)}; poses[n++] = {agent.pose, (1.0f - w) * (agent.poseWas == agent.pose ? 1.0f : u)}; }
+    // Near by, what they do is a recording of somebody doing it. A hand that holds a phone or a baby stays where it was.
+    int base = kStand; const float onPhone = (agent.pose == kPhone ? (agent.poseWas == kPhone ? 1.0f : u) : agent.poseWas == kPhone ? 1.0f - u : 0.0f) * (1.0f - w), chat = agent.pose == kTalk ? (agent.poseWas == kTalk ? 1.0f : u) : agent.poseWas == kTalk ? 1.0f - u : 0.0f;
+    if (agent.look.arms == Arms::Free) { const uint32_t own3 = uint32_t(agent.templateIndex) * 31u + uint32_t(int(agent.laneOffset * 9173.0f)); felt.act = citizenmesh::acting(own3, walkOf(agent), agent.bobPhase / kTwoPi, w, alarm_ ? smoothstepf(0.3f, 0.5f, agent.going) : 0.0f, chat, clock_); if (onPhone > 0.002f) { base = kPhone; felt.act.arms = 1.0f - onPhone; } }
     // Nobody stands like a post: weight goes from foot to foot, and they lean into a bend.
     const float idle = (1.0f - w) * 0.013f, own2 = agent.laneOffset * 5.0f + agent.speed * 90.0f; const Mat4 stance = t * Mat4::rotationZ(idle * std::sin(clock_ * 0.8f + own2) + clampf(agent.spin * agent.going * 0.0011f, -0.09f, 0.09f)) * Mat4::rotationX(idle * 0.6f * std::sin(clock_ * 0.53f + own2));
-    drawPosed(agent.templateIndex / kLooks, agent.templateIndex % kLooks, agent.look, agent.dye, poses, n, stance * Mat4::scaling({agent.girth, agent.tall, agent.girth}), &felt);
+    drawPosed(agent.templateIndex / kLooks, agent.templateIndex % kLooks, agent.look, agent.dye, poses, n, stance * Mat4::scaling({agent.girth, agent.tall, agent.girth}), &felt, base);
     if (near && agent.pram) { const Mat4 at = t * Mat4::translation({0, 0, 0.19f * kS}); appendPainted(pram_, at, agent.babyDye); appendPainted(baby_, at * Mat4::translation({0, 0.128f * kS, 0.0f}) * Mat4::rotationY(90.0f * kDeg2Rad) * Mat4::scaling({0.86f, 0.86f, 0.86f}), agent.babyDye); }
     else if (near && agent.look.arms == Arms::Carry) appendPainted(baby_, t * citizenmesh::cradled(agent.look.woman, agent.tall), agent.babyDye);
     // Shopping hangs from the right hand, wherever the walk has swung it.
     if (near && agent.bag > 0.0f && !agent.pram && agent.look.arms == Arms::Free) {
         Vec3 hand{}; float all = 0.0f; for (int k = 0; k < n; ++k) { hand += person(agent.templateIndex / kLooks, agent.templateIndex % kLooks, agent.look, poses[k].first, 1).hand * poses[k].second; all += poses[k].second; }
-        hand = hand * (1.0f / std::max(all, 0.01f)); if (hand.y > 0.01f) appendTransformed(bagTemplate_, stance * Mat4::translation({hand.x * agent.girth, hand.y * agent.tall, hand.z * agent.girth}));
+        hand = hand * (1.0f / std::max(all, 0.01f)); if (felt.act.on() && (agent.position - viewer_).length() < 6.0f * gQuality.reach) if (const Template& t2 = person(agent.templateIndex / kLooks, agent.templateIndex % kLooks, agent.look, base, 2); t2.face.rig.on) hand = motion::handAt(t2.face.rig, felt.act, 0, t2.hand); if (hand.y > 0.01f) appendTransformed(bagTemplate_, stance * Mat4::translation({hand.x * agent.girth, hand.y * agent.tall, hand.z * agent.girth}));
     }
 }
+
+int AgentManager::walkOf(const Agent& a) { const int role = a.templateIndex / kLooks, variant = a.templateIndex % kLooks; return citizenmesh::gaitOf(6000 + variant * 97 + role * 13, a.look); }
 
 void AgentManager::draw() const { mesh_.draw(); }
 

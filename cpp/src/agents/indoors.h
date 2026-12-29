@@ -68,8 +68,10 @@ private:
         uint32_t seed = 1; CitizenRole role = CitizenRole::Resident; citizenmesh::Look look; std::string name, thought;
         Vec3 at{}; float face = 0, stride = 0, pace = 0; Doing doing = Doing::Browse; float left = 0; int spot = -1, seat = -1, visits = 0, pose = 0, place = -1, said = 0;
         Vec3 to{}, aim{}; std::vector<uint16_t> far; float stuck = 0, idle = 0; bool bag = false, coat = false; int ticket = 0, age = 30, storey = 0, desk = -1; bool uniform = false;
+        mutable float stir = 0, chat = 0;                       // how far into a walk they are, and into talking
     };
 
+    float shownAt_ = 0, myStir_ = 0;
     void  lay(uint32_t seed, bool large);
     void  shelf(MeshBuilder& mb, const Vec3& at, float yaw, float length, float height, const std::vector<int>& goods, bool wood, bool cold, Rng& rng);
     void  rail(MeshBuilder& mb, const Vec3& at, float yaw, float length, const std::vector<int>& goods, Rng& rng);

@@ -685,12 +685,17 @@ static void draw(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int 
             st.reach[0] = {true, {-0.085f, 0.610f, 0.150f}, {-0.70f, -1.0f, -0.35f}, {0.86f, 0.20f, 0.10f}, {-0.10f, 0.86f, -0.50f}, 0.60f};
             st.stoop -= 0.05f; st.look = 0.16f; st.headTurn = 0.22f;
         } else if (look && look->arms == Arms::Push) for (int k = 0; k < 2; ++k) { const float e = k ? 1.0f : -1.0f; st.reach[k] = {true, {e * 0.080f, kHandle.y / tall + 0.012f, (0.19f + kHandle.z) / tall - 0.035f}, {e * 0.7f, -1.0f, -0.5f}, {-e * 0.15f, -0.25f, 1.0f}, {0.0f, -1.0f, -0.30f}, 1.5f}; }
+        motion::Frame recorded; const bool hands = look && look->arms != Arms::Free;
+        if (strides && motion::ready()) { Look who; if (look) who = *look; who.woman = woman; who.stage = stage; recorded = motion::sample(pose >= kRun ? motion::runs(uint32_t(seed)) : gaitOf(seed, who), float(pose % kWalkPoses) / float(kWalkPoses)); st.recorded = &recorded; st.busy = hands; }
         mb.pushMatrix(); mb.scale(tall); const Placed at = humans::build(mb, b, w, st, detail, strips);
         Head hd; hd.at = at.head - Vec3{0, at.headH * (capped || peaked ? 0.05f : 0.0f), 0}; hd.w = at.headW * 1.07f; hd.h = at.headH * 1.03f; hd.d = at.headD * 1.07f; gSpine = {};
         const size_t worn = mb.vertices().size(); mb.pushSurface(surfaces::Cloth); carry(mb, {role == CitizenRole::Resident && !peaked ? CitizenRole::Child : role, kit, hd, detail > 1 ? 20 : detail > 0 ? 12 : 7, pose, seed, old, woman, elder, true, true, top, extra, shoe, at.hips, child ? 0.95f : 1.0f}, rng);
         if (role == CitizenRole::Shopper && !old && !kit && st.reach[1].on == false && pose != kPhone && pose < kRide) hang(mb, at.hand[1], 1.0f, shoe, shoe);
         // Whatever is on the head goes where the head goes.
-        if (detail > 1) { const Vec3 h = mb.matrix().transformPoint(at.head); const float r = (mb.matrix().transformPoint(at.head + Vec3{0, at.headH, 0}) - h).length() * 2.1f; const auto& v = mb.vertices(); for (size_t i = worn; i < v.size(); ++i) if ((v[i].position - h).length() < r) mb.features.head.push_back({uint32_t(i), 1.0f}); }
+        if (detail > 1) { const Vec3 h = mb.matrix().transformPoint(at.head); const float r = (mb.matrix().transformPoint(at.head + Vec3{0, at.headH, 0}) - h).length() * 2.1f; const auto& v = mb.vertices(); for (size_t i = worn; i < v.size(); ++i) if ((v[i].position - h).length() < r) mb.features.head.push_back({uint32_t(i), 1.0f});
+            // Bags and tools go with the nearer hand, or the back if neither is near.
+            motion::Rig& rig = mb.features.rig; rig.ties.resize(v.size()); const Vec3 hands[2] = {mb.matrix().transformPoint(at.hand[0]), mb.matrix().transformPoint(at.hand[1])}; const float tallNow = (mb.matrix().transformPoint({0, 1, 0}) - mb.matrix().transformPoint({})).length(); size_t chest = 0; for (size_t b = 0; b < rig.bones.size(); ++b) if (rig.bones[b].clip == motion::Chest) chest = b;
+            for (size_t i = worn; i < v.size(); ++i) { size_t b = (v[i].position - h).length() < r ? size_t(rig.head) : chest; if (b == chest) { const float d0 = (v[i].position - hands[0]).length(), d1 = (v[i].position - hands[1]).length(); if (std::min(d0, d1) < 0.26f * tallNow && v[i].position.y < hands[d1 < d0].y + 0.10f * tallNow) b = size_t(rig.hand[d1 < d0]); } rig.ties[i] = {{uint8_t(b), 0, 0, 0}, {255, 0, 0, 0}}; } }
         mb.popSurface(); gHand = at.hand[0] * tall;
         if (pose == kPhone && gAge > 2 && !old) { mb.pushSurface(surfaces::Paint); mb.addBox(at.hand[1] + Vec3{-0.012f, 0.045f, 0.012f}, {0.008f, 0.050f, 0.026f}, palette::hex("16181C")); mb.popSurface(); }
         mb.popMatrix(); return;
@@ -932,6 +937,19 @@ static void draw(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int 
 
     carry(mb, {role, kit, hd, sides, pose, seed, old, woman, elder, style != Hair::Curly && style != Hair::Afro && wearing == NoHat, false, top, extra, shoe, base, trunk}, rng);
     mb.popSurface(); mb.popMatrix(); gSpine = {};
+}
+
+int gaitOf(int32_t seed, const Look& look) { return motion::gait(uint32_t(seed), look.woman, int(look.stage), look.expecting, look.frame == 3); }
+
+motion::Act breathing(uint32_t seed, float clock) { motion::Act a; if (!motion::ready()) return a; const int c = motion::pick(motion::Kind::Stand, seed); a.add(c, clock / motion::seconds(c) + float(seed % 97u) / 97.0f, 1.0f); a.whole = false; return a; }
+
+motion::Act acting(uint32_t seed, int gait, float phase, float moving, float running, float talking, float clock) {
+    motion::Act a; if (!motion::ready()) return a; moving = clampf(moving, 0, 1); running = clampf(running, 0, 1); talking = clampf(talking, 0, 1);
+    const int stand = motion::pick(motion::Kind::Stand, seed), talk = motion::pick(motion::Kind::Talk, seed + 3u); const float own = float(seed % 97u) / 97.0f;
+    // Three at once is the most, so the least of four goes.
+    std::pair<int, float> all[4] = {{0, (1 - moving) * (1 - talking)}, {1, (1 - moving) * talking}, {2, moving * (1 - running)}, {3, moving * running}}; std::sort(std::begin(all), std::end(all), [](const auto& x, const auto& y) { return x.second > y.second; });
+    for (int i = 0; i < 3; ++i) if (all[i].second > 0.004f) switch (all[i].first) { case 0: a.add(stand, clock / motion::seconds(stand) + own, all[i].second); break; case 1: a.add(talk, clock / motion::seconds(talk) + own, all[i].second); break; case 2: a.add(gait, phase, all[i].second); break; default: a.add(motion::runs(seed), phase, all[i].second); }
+    return a;
 }
 
 Mood mood(uint32_t seed, float clock, bool talking, float cheer, float notice, const Vec3& target) {

@@ -8,6 +8,7 @@
 // ---------------------------------------------------------------------------
 #pragma once
 
+#include "mesh/motion.h"
 #include "math/vec.h"
 #include "math/rng.h"
 #include "render/color.h"
@@ -78,10 +79,10 @@ struct Vertex {
 struct Features {
     enum { Blink, Open, Purse, Grin, Cross, Brows, Count };
     struct Move { uint32_t at; uint32_t what; Vec3 d, n; }; struct Share { uint32_t at; float w; };
-    std::vector<Move> moves; std::vector<Share> head; std::vector<uint32_t> eye[2]; Vec3 centre[2], pivot, side{1, 0, 0}, up{0, 1, 0}, ahead{0, 0, 1}; bool on = false;
+    std::vector<Move> moves; std::vector<Share> head; std::vector<uint32_t> eye[2]; Vec3 centre[2], pivot, side{1, 0, 0}, up{0, 1, 0}, ahead{0, 0, 1}; bool on = false; motion::Rig rig;
 };
 // What a face is doing at one moment. `target` is a place in the world.
-struct Mood { float w[Features::Count] = {}; Vec3 target{}; float looks = 0, yaw = 0, pitch = 0, tilt = 0, nod = 0; };
+struct Mood { float w[Features::Count] = {}; Vec3 target{}; float looks = 0, yaw = 0, pitch = 0, tilt = 0, nod = 0; motion::Act act; };
 // Puts a mood on a model's corners. `target` is in the model's own space.
 void express(std::vector<Vertex>& v, const Features* const* faces, const float* shares, int count, const Mood& mood, const Vec3& target);
 

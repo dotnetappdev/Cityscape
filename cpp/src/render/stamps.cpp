@@ -79,7 +79,11 @@ void Stamps::stamp(const Job& j, Vertex* vertices, uint32_t* indices) const {
     size_t same = j.count > 1 ? n : 0; for (int k = 1; k < j.count; ++k) same = std::min(same, j.mix[k].model->size());
     if (moody) {
         felt = *j.mix[0].model; for (size_t k = 0; k < same; ++k) { Vec3 p = felt[k].position * j.mix[0].share, m = felt[k].normal * j.mix[0].share; for (int q = 1; q < j.count; ++q) { const Vertex& o = (*j.mix[q].model)[k]; p += o.position * j.mix[q].share; m += o.normal * j.mix[q].share; } felt[k].position = p; felt[k].normal = m; }
-        const Features* faces[4]; float shares[4]; for (int q = 0; q < j.count; ++q) { faces[q] = j.mix[q].face; shares[q] = j.mix[q].share; } express(felt, faces, shares, j.count, moods_[size_t(j.mood)].mood, moods_[size_t(j.mood)].target); same = 0;
+        const Features* faces[4]; float shares[4]; for (int q = 0; q < j.count; ++q) { faces[q] = j.mix[q].face; shares[q] = j.mix[q].share; } 
+        // The face first, on the body as it was built, and then the whole of it bent to what it is doing.
+        const Felt& how = moods_[size_t(j.mood)]; const motion::Rig* rig = faces[0] && faces[0]->rig.on && how.mood.act.on() ? &faces[0]->rig : nullptr; static thread_local motion::Posed posed; Vec3 target = how.target;
+        if (rig) { motion::bend(*rig, how.mood.act, posed); const motion::Posed::Move& h = posed.move[size_t(rig->head)]; target = motion::turn(motion::back(h.q), target - h.t); }
+        express(felt, faces, shares, j.count, how.mood, target); if (rig) motion::carry(*rig, posed, felt); same = 0;
     }
     const std::vector<Vertex>& big = moody ? felt : *j.mix[0].model;
     const float a = j.t.m[0], b = j.t.m[1], c = j.t.m[2], d = j.t.m[4], e = j.t.m[5], f = j.t.m[6], g = j.t.m[8], h = j.t.m[9], i = j.t.m[10], x = j.t.m[12], y = j.t.m[13], z = j.t.m[14];
