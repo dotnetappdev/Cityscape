@@ -456,9 +456,9 @@ void carry(MeshBuilder& mb, const Dressed& is, Rng& rng) {
     if (pose >= kRide && pose < kSit && seed % 3 != 0) hat({crown(0.3f, 1.16f, 1.2f), crown(0.62f, 1.2f, 1.3f), crown(1.0f, 0.98f, 1.1f), crown(1.24f, 0.5f, 0.6f), crown(1.28f, 0.02f, 0.02f)}, palette::hex(seed % 2 ? "E8E9E6" : "2A2D33"));
     if (kit && kit->hat == 1) hat({crown(-0.35f, 1.26f, 1.16f), crown(0.2f, 1.36f, 1.34f), crown(0.75f, 1.2f, 1.22f), crown(1.12f, 0.66f, 0.7f), crown(1.24f, 0.02f, 0.02f)}, kit->head);
     if (kit && kit->hat == 2) { hat({crown(0.38f, 1.14f, 1.16f), crown(0.8f, 1.08f, 1.1f), crown(1.12f, 0.6f, 0.62f), crown(1.18f, 0.02f, 0.02f)}, kit->head); mb.addBox(hd.at + Vec3{0, hd.h * 0.42f, hd.d * 1.35f}, {hd.w * 1.3f, hd.h * 0.08f, hd.d * 0.8f}, kit->head); }
-    // Nothing modern in the hand or on the head before its time: a cloth hood at most.
+    // Nothing modern in the hand or on the head before its time: a plain cap at most.
     if (old) {
-        if (gAge == 1 && rng.chance(0.35f)) hat({crown(-0.1f, 1.18f, 1.14f), crown(0.5f, 1.16f, 1.18f), crown(1.0f, 0.86f, 0.9f), crown(1.2f, 0.3f, 0.34f), crown(1.24f, 0.02f, 0.02f)}, top);
+        if (gAge == 1 && !woman && rng.chance(0.35f)) hat({crown(0.40f, 1.14f, 1.18f), crown(0.62f, 1.20f, 1.26f), crown(0.95f, 1.02f, 1.08f), crown(1.16f, 0.4f, 0.44f), crown(1.20f, 0.02f, 0.02f)}, top);
         return;
     }
     switch (role) {
@@ -623,7 +623,7 @@ static void draw(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int 
         const int shade = keyed ? look->skin : tone > 0.55f ? 2 : tone > 0.30f ? 1 : 0; const bool east = shade < 2 && face.chance(shade == 1 ? 0.45f : 0.12f);
         b.african = shade == 2 ? face.range(0.72f, 0.95f) : shade == 1 ? 0.12f : 0.0f; b.asian = shade == 2 ? 0.05f : east ? face.range(0.7f, 0.95f) : shade == 1 ? 0.18f : 0.0f;
         static const float kWeights[] = {0.34f, 0.50f, 0.62f, 0.80f}; b.weight = child ? (keyed ? 0.40f + 0.06f * float(look->frame) : 0.48f) : keyed ? kWeights[look->frame & 3] : clampf(0.5f + (wide - 1.0f) * 1.5f, 0.32f, 0.8f); b.muscle = child ? 0.0f : face.range(0.0f, woman ? 0.25f : 0.65f);
-        for (float& v : b.face) { v = (face.range(-1.0f, 1.0f) + face.range(-1.0f, 1.0f)) * 0.36f * (child ? 0.5f : 1.0f); } b.face[12] += east ? 0.15f : 0.0f; b.smile = face.range(0.05f, pose == kCheer || pose == kSitCheer || pose == kBenchCheer ? 0.9f : 0.42f); if (look) { b.blink = look->face == 1 ? 1.0f : 0.0f; b.talk = look->face == 2 ? 1.0f : 0.0f; }
+        for (float& v : b.face) { v = (face.range(-1.0f, 1.0f) + face.range(-1.0f, 1.0f)) * 0.36f * (child ? 0.5f : 1.0f); } b.face[12] += east ? 0.15f : 0.0f; b.smile = face.range(0.05f, pose == kCheer || pose == kSitCheer || pose == kBenchCheer ? 0.9f : 0.42f); 
 
         Outfit w; const auto mark = [&](int which, const Color& c) { return keyed ? uint8_t(which + 1) : tint(c); };
         w.skinLayer = uint8_t(skinLayer(woman, shade == 2 ? 0.7f : shade == 1 ? 0.4f : 0.1f, elder ? 70.0f : b.old > 0.2f ? 50.0f : 25.0f)); w.skin = mark(Dye::Skin, skinTone); w.hair = w.brow = mark(Dye::Hair, hairTone); w.lashes = woman; if (!woman && stage >= Stage::Adult) { const uint32_t grows = (uint32_t(seed) * 2654435761u >> 11) % 10u; w.beard = gBeard >= 0 ? gBeard : role == CitizenRole::Soldier || role == CitizenRole::Sailor || role == CitizenRole::Officer ? 0 : grows < 3 ? 0 : grows < 6 ? 1 : grows < 8 ? 2 : 3; } w.brows = woman ? face.range(0, 2) * 2 : face.range(0, 3);
@@ -672,7 +672,7 @@ static void draw(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int 
         const bool capped = role == CitizenRole::Officer || role == CitizenRole::Firefighter || role == CitizenRole::Worker || role == CitizenRole::Farmer || role >= CitizenRole::Soldier || (kit && kit->hat) || (pose >= kRide && pose < kSit);
         if (woman) { static const Cut cuts[] = {Cut::Long, Cut::Bob, Cut::Ponytail, Cut::Swept, Cut::Braid, Cut::Long, Cut::Ponytail, Cut::Bob}; w.cut = cuts[(uint32_t(seed) / 97u + (shade == 2 ? 3u : 0u)) % 8u]; if (shade == 2 && face.chance(0.45f)) w.cut = Cut::Afro; if (elder) w.cut = face.chance(0.5f) ? Cut::Bob : Cut::Curls; if (stage == Stage::Toddler) w.cut = Cut::Bob; if (capped) w.cut = face.chance(0.6f) ? Cut::Ponytail : Cut::Bob; }
         else { static const Cut cuts[] = {Cut::Swept, Cut::Crop, Cut::Tousled, Cut::Curls}; w.cut = shade == 2 ? (face.chance(0.6f) ? Cut::Tousled : face.chance(0.5f) ? Cut::Afro : Cut::Bald) : cuts[face.range(0, 4)]; if (!child && face.chance(elder ? 0.35f : 0.10f)) w.cut = Cut::Bald; if (capped && w.cut != Cut::Bald) w.cut = Cut::Tousled; }
-        const bool peaked = !capped && !old && !kit && !woman && role == CitizenRole::Resident && !child && !elder && face.chance(0.10f); if (capped || peaked) w.brim = 0.22f; 
+        const bool peaked = !capped && !old && !kit && !woman && role == CitizenRole::Resident && !child && !elder && face.chance(0.10f); if (capped || peaked) w.brim = 0.40f; 
 
         Stance st; for (int k = 0; k < 2; ++k) { st.swing[k] = swing[k]; st.knee[k] = knee[k]; st.arm[k] = arm[k]; st.elbow[k] = elbow[k]; st.inward[k] = inward[k]; st.splay[k] = splay[k]; }
         st.gait = strides; for (int k = 0; k < 2; ++k) { st.foot[k] = foot[k]; st.toe[k] = curl[k]; } st.list = list; st.hop = hop;
@@ -687,8 +687,10 @@ static void draw(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int 
         } else if (look && look->arms == Arms::Push) for (int k = 0; k < 2; ++k) { const float e = k ? 1.0f : -1.0f; st.reach[k] = {true, {e * 0.080f, kHandle.y / tall + 0.012f, (0.19f + kHandle.z) / tall - 0.035f}, {e * 0.7f, -1.0f, -0.5f}, {-e * 0.15f, -0.25f, 1.0f}, {0.0f, -1.0f, -0.30f}, 1.5f}; }
         mb.pushMatrix(); mb.scale(tall); const Placed at = humans::build(mb, b, w, st, detail, strips);
         Head hd; hd.at = at.head - Vec3{0, at.headH * (capped || peaked ? 0.05f : 0.0f), 0}; hd.w = at.headW * 1.07f; hd.h = at.headH * 1.03f; hd.d = at.headD * 1.07f; gSpine = {};
-        mb.pushSurface(surfaces::Cloth); carry(mb, {role == CitizenRole::Resident && !peaked ? CitizenRole::Child : role, kit, hd, detail > 1 ? 20 : detail > 0 ? 12 : 7, pose, seed, old, woman, elder, true, true, top, extra, shoe, at.hips, child ? 0.95f : 1.0f}, rng);
+        const size_t worn = mb.vertices().size(); mb.pushSurface(surfaces::Cloth); carry(mb, {role == CitizenRole::Resident && !peaked ? CitizenRole::Child : role, kit, hd, detail > 1 ? 20 : detail > 0 ? 12 : 7, pose, seed, old, woman, elder, true, true, top, extra, shoe, at.hips, child ? 0.95f : 1.0f}, rng);
         if (role == CitizenRole::Shopper && !old && !kit && st.reach[1].on == false && pose != kPhone && pose < kRide) hang(mb, at.hand[1], 1.0f, shoe, shoe);
+        // Whatever is on the head goes where the head goes.
+        if (detail > 1) { const Vec3 h = mb.matrix().transformPoint(at.head); const float r = (mb.matrix().transformPoint(at.head + Vec3{0, at.headH, 0}) - h).length() * 2.1f; const auto& v = mb.vertices(); for (size_t i = worn; i < v.size(); ++i) if ((v[i].position - h).length() < r) mb.features.head.push_back({uint32_t(i), 1.0f}); }
         mb.popSurface(); gHand = at.hand[0] * tall;
         if (pose == kPhone && gAge > 2 && !old) { mb.pushSurface(surfaces::Paint); mb.addBox(at.hand[1] + Vec3{-0.012f, 0.045f, 0.012f}, {0.008f, 0.050f, 0.026f}, palette::hex("16181C")); mb.popSurface(); }
         mb.popMatrix(); return;
@@ -930,6 +932,28 @@ static void draw(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int 
 
     carry(mb, {role, kit, hd, sides, pose, seed, old, woman, elder, style != Hair::Curly && style != Hair::Afro && wearing == NoHat, false, top, extra, shoe, base, trunk}, rng);
     mb.popSurface(); mb.popMatrix(); gSpine = {};
+}
+
+Mood mood(uint32_t seed, float clock, bool talking, float cheer, float notice, const Vec3& target) {
+    // Nothing is remembered from one frame to the next: it all comes from who they are and what time it is.
+    const auto h = [&](int slot, int which) { uint32_t x = seed * 2654435761u ^ uint32_t(slot) * 2246822519u ^ uint32_t(which) * 3266489917u; x ^= x >> 15; x *= 2246822519u; x ^= x >> 13; x *= 3266489917u; x ^= x >> 16; return float(x & 0xFFFFFFu) / 16777216.0f; };
+    const auto slot = [&](float length, int which, float& in) { const float t = clock / length + h(0, which) * 64.0f; const float f = std::floor(t); in = (t - f) * length; return int(f); };
+    Mood m; m.target = target; float in = 0;
+    { const float every = 2.6f + 2.4f * h(1, 1); const int s = slot(every, 2, in); const auto shut = [](float x) { return x < 0 || x > 0.30f ? 0.0f : x < 0.09f ? smoothstepf(0.0f, 0.09f, x) : x < 0.12f ? 1.0f : 1.0f - smoothstepf(0.12f, 0.30f, x); }; const float at = h(s, 3) * (every - 0.9f); m.w[Features::Blink] = std::max(shut(in - at), h(s, 4) < 0.15f ? shut(in - at - 0.36f) : 0.0f); }
+    // Eyes jump from one thing to the next and then rest.
+    { const float every = 1.1f + 0.7f * h(1, 5); const int s = slot(every, 6, in); const float u = smoothstepf(0.0f, 0.07f, in); m.yaw = lerpf(h(s - 1, 7), h(s, 7), u) * 0.62f - 0.31f; m.pitch = lerpf(h(s - 1, 8), h(s, 8), u) * 0.22f - 0.13f; }
+    if (notice > 0) { const float every = 6.5f + 3.0f * h(1, 9); const int s = slot(every, 10, in); if (h(s, 11) < notice) { const float till = every * (0.55f + 0.35f * h(s, 12)); m.looks = smoothstepf(0.0f, 0.45f, in) * (1.0f - smoothstepf(till, till + 0.6f, in)); } }
+    { const float every = 5.0f + 3.0f * h(1, 13); const int s = slot(every, 14, in); const float swell = smoothstepf(0.0f, 0.7f, in) * (1.0f - smoothstepf(every - 0.9f, every, in)), warm = 0.25f + 0.5f * h(1, 15);
+      m.w[Features::Grin] = clampf(swell * (std::max(0.0f, cheer) * (0.45f + 0.45f * h(s, 16)) + m.looks * warm * (cheer > -0.25f ? 0.7f : 0.0f)), 0.0f, 0.85f); m.w[Features::Cross] = clampf(swell * std::max(0.0f, -cheer) * (0.5f + 0.5f * h(s, 17)), 0.0f, 0.8f); m.w[Features::Brows] = swell * (h(s, 18) < 0.25f ? 0.30f * h(s, 19) : 0.0f) * (cheer < -0.2f ? 0.0f : 1.0f); m.tilt = swell * (h(s, 20) - 0.5f) * 0.14f; }
+    m.w[Features::Brows] += 0.30f * m.looks * (1.0f - m.looks) * 2.0f;                      // a flicker of recognition
+    m.nod = 0.018f * std::sin(clock * 0.7f + h(1, 21) * 6.0f);
+    if (talking) {
+        // Syllables, five or so a second, in phrases with a breath between.
+        const int s = slot(0.19f, 22, in); const float u = smoothstepf(0.0f, 0.19f, in); float gap = 0; const int phrase = slot(2.9f, 23, gap); const float says = smoothstepf(0.0f, 0.15f, gap) * (1.0f - smoothstepf(2.2f + 0.5f * h(phrase, 24), 2.4f + 0.5f * h(phrase, 24), gap));
+        const auto open = [&](int k) { return h(k, 25) < 0.22f ? 0.02f : 0.18f + 0.62f * h(k, 26); }; const auto round = [&](int k) { return h(k, 27) < 0.35f ? 0.75f * h(k, 28) : 0.0f; };
+        m.w[Features::Open] = says * lerpf(open(s - 1), open(s), u); m.w[Features::Purse] = says * lerpf(round(s - 1), round(s), u); m.w[Features::Brows] += says * 0.35f * std::max(0.0f, std::sin(clock * 1.9f + h(1, 29) * 6.0f) - 0.35f); m.nod += says * 0.05f * std::sin(clock * 3.3f + h(1, 30) * 6.0f); m.w[Features::Grin] *= 0.6f;
+    }
+    return m;
 }
 
 } // namespace cityscape::citizenmesh

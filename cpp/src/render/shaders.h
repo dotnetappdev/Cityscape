@@ -660,6 +660,7 @@ void main() {
       float det = du.x * dv.y - du.y * dv.x; paneWide = length(px * dv.y - py * dv.x) / max(abs(det), 1e-12); paneUp = length(py * du.x - px * du.y) / max(abs(det), 1e-12); pixel = length(px) + length(py); }
     if (pane) { person = 0; roughness = 0.11; metalness = 0.0; specular = 0.59; }
     vec3 worn = vec3(0.0), strand = vec3(0.0); float thin = 0.0, shut = 1.0, shine = 0.0;
+    int hairs = person == 25 ? 1 : person == 26 ? 2 : person == 29 ? 3 : 0; if (hairs > 0) person = 23;      // thin layers over the hair, and loose locks
     if (person >= 21) {
         // Skin, cloth, hair or an eye, from the photographs, dyed if a dye is given.
         int layer = int(vSurface.x * 255.0 + 0.5), dye = int(vSurface.y * 255.0 + 0.5);
@@ -681,17 +682,22 @@ void main() {
             vec2 w = vTex * vec2(620.0, 620.0); float near = 1.0 - smoothstep(0.22, 0.60, max(length(dx), length(dy)) * 620.0); if (near > 0.0) { vec2 c = abs(fract(w) - 0.5); float over = step(0.5, fract((floor(w.x) + floor(w.y)) * 0.5)); float yarn = mix(c.x, c.y, over); ratio *= 1.0 + near * (0.10 - 0.44 * yarn); worn *= 1.0 + near * (0.08 - 0.34 * yarn); }
         }
         if (uFine > 0.5 && person == 23 && layer >= 34) { vec2 h = textureGrad(uStrands, vec3(vTex, float(layer - 34)), dx, dy).rg; photo.a = h.g; ratio = pow(h.r, 2.2) * 2.5; strand = normalize(tv * even + n * 0.02); shine = ratio; }
-        if (person == 23 && photo.a < (layer == 15 ? 0.28 : 0.42)) discard;
+        if (hairs == 1 || hairs == 2) {
+            // Only some of the strands, fewer the further out; none at all once they are too fine to see.
+            float lane = vTex.x * 420.0, fine = max(length(dx), length(dy)) * 420.0; if (fine > 1.6 || photo.a < 0.5) discard; float id = floor(lane), run = vnoise(vec2(id * 7.31, vTex.y * 26.0 + hash21(vec2(id, 3.0)) * 40.0));
+            if (run < (hairs == 1 ? 0.52 : 0.70) || abs(fract(lane) - 0.5) > 0.42) discard; ratio *= 1.10;
+        } else if (hairs == 0 && person == 23 && photo.a < (layer == 15 ? 0.28 : 0.42)) discard;
         if (dye > 0) {
             if (person == 21) worn = clamp(worn * mix(vec3(1.0), wanted / max(usual, vec3(0.02)), 0.85), 0.0, 1.0);
             else if (person == 23) worn = wanted * (shine > 0.0 ? 0.16 + 0.84 * ratio : clamp(0.25 + 0.75 * ratio, 0.35, 2.2));
             else worn = wanted * clamp(0.15 + 0.85 * ratio, 0.20, 1.35);
         }
         if (person == 21) worn = mix(worn, vec3(dot(worn, kLum)) * vec3(1.12, 0.98, 0.90), 0.16) * 0.95 / (1.0 + 0.95 * dot(worn, kLum));      // the palest skin still has to show its shape
+        if (person == 21) worn *= 0.10 + 0.90 * smoothstep(0.015, 0.115, vSurface.z);      // the inside of the mouth
         if (beard > 0 && sharp >= 0) {
             // Over the jaw, the chin and the lip, thicker the longer it has been left.
             float side = abs(at.y - 0.5), cheek = side < 0.09 ? mix(0.692, 0.752, smoothstep(0.030, 0.075, side)) : mix(0.752, 0.600, (side - 0.09) / 0.09);
-            float grown = smoothstep(cheek - 0.006, cheek + 0.030, at.x) * (1.0 - smoothstep(0.835, 0.895, at.x + side * 0.25)) * (1.0 - smoothstep(0.180, 0.205, side)) * smoothstep(0.75, 1.15, length((at - vec2(0.752, 0.5)) / vec2(0.036, 0.046)));
+            float grown = smoothstep(cheek - 0.022, cheek + 0.050, at.x) * (1.0 - smoothstep(0.835, 0.895, at.x + side * 0.25)) * (1.0 - smoothstep(0.180, 0.205, side)) * smoothstep(0.75, 1.15, length((at - vec2(0.752, 0.5)) / vec2(0.036, 0.046)));
             float near = 1.0 - smoothstep(0.3, 1.0, max(length(dx), length(dy)) * 260.0), hairs = mix(0.75, 0.45 + 0.75 * vnoise(vec2(at.x * 170.0 + side * 60.0, at.y * 620.0)), near);
             worn *= mix(vec3(1.0), vec3(0.19, 0.155, 0.145), clamp(grown * hairs * (beard == 1 ? 0.34 : beard == 2 ? 0.66 : 1.02), 0.0, 0.93));
         }
@@ -845,7 +851,7 @@ void main() {
         // An eye is a wet ball: the sky and the sun shine back off it, and the
         // lid throws a soft shadow over the top.
         vec3 back = reflect(-v, n); float sky = smoothstep(-0.15, 0.55, back.y), edge = 0.03 + 0.97 * pow(1.0 - ndv, 5.0);
-        lit = lit * mix(0.62, 1.0, smoothstep(0.55, -0.15, n.y)) + skyCol * sky * (0.10 + edge * 0.6) + sunCol * visible * pow(max(dot(back, l), 0.0), 260.0) * 6.0;
+        lit = lit * mix(0.62, 1.0, smoothstep(0.55, -0.15, n.y)) + skyCol * sky * (0.030 + edge * 0.5) + sunCol * visible * pow(max(dot(back, l), 0.0), 260.0) * 6.0;
     }
     if (material == 0 && vSurface.x < 0.30) {
         // Lacquer and chrome: a clear coat with the sky in it, and the road below.

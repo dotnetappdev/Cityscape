@@ -188,6 +188,33 @@ bool build(const std::string& name, MeshBuilder& mb, float& widthOut, float& dep
         for (int i = 0; i < 8; ++i) { mb.pushMatrix(); mb.translate({float(i) * 0.105f + 0.08f, roles[i] == CitizenRole::Child ? 0.055f : 0.0f, 0.5f}); mb.rotateY(float(i % 3 - 1) * 20.0f); citizenmesh::build(mb, roles[i], 6000 + i * 97, citizenmesh::kStand, d); mb.popMatrix(); }
         widthOut = 0.9f; depthOut = 1.0f; return true;
     }
+    if (name.rfind("mood:", 0) == 0) {
+        // Four people at one moment, just as the game would have them: two talking, two listening. "mood:3.2" is 3.2 seconds in.
+        const float now = std::strtof(name.c_str() + 5, nullptr);
+        for (int i = 0; i < 4; ++i) {
+            MeshBuilder one; citizenmesh::Look l; l.woman = i % 2; citizenmesh::build(one, CitizenRole::Resident, i == 0 ? 774 : i == 1 ? 737 : i == 2 ? 848 : 811, i % 3 ? citizenmesh::kStand : citizenmesh::kTalk, 2, nullptr, &l); const float yaw = float(i) * -14.0f + 21.0f, a = yaw * kDeg2Rad;
+            const Mood m = citizenmesh::mood(uint32_t(i) * 77u + 3u, now, i % 3 == 0, i == 1 ? 0.8f : i == 2 ? -0.5f : 0.3f, 0.8f, {}); std::vector<Vertex> v = one.vertices(); const Features* f = &one.features; const float all = 1.0f; express(v, &f, &all, 1, m, {-std::sin(a) * 1.0f, 0.33f, std::cos(a) * 1.0f});
+            const float top = f->centre[0].y; mb.pushMatrix(); mb.translate({float(i) * 0.82f + 0.4f, 1.0f, 0.5f}); mb.rotateY(yaw); mb.scale(12.0f); mb.translate({0, -top, 0}); mb.addModel(v, one.indices()); mb.popMatrix();
+        }
+        widthOut = 3.26f; depthOut = 1.0f; return true;
+    }
+    if (name.rfind("heads", 0) == 0) {
+        // Six people close to, five times over: at rest, smiling, cross, talking, and with their eyes shut looking aside. "heads3" is one row.
+        const int row = name.size() > 5 ? name[5] - '0' : 0; static const CitizenRole roles[] = {CitizenRole::Resident, CitizenRole::Resident, CitizenRole::Resident, CitizenRole::Officer, CitizenRole::Resident, CitizenRole::Resident};
+        for (int i = 0; i < 6; ++i) {
+            MeshBuilder one; citizenmesh::Look l; l.woman = i % 2; l.stage = i == 5 ? citizenmesh::Stage::Elder : citizenmesh::Stage::Adult; citizenmesh::build(one, roles[i], (name.size() > 6 ? 900 : 700) + i * 37, citizenmesh::kStand, 2, nullptr, &l);
+            Mood m; m.target = {0, 0.33f, 5}; m.looks = row == 4 ? 0.0f : 1.0f; if (row == 1) m.w[Features::Grin] = 0.85f; if (row == 2) m.w[Features::Cross] = 0.9f; if (row == 3) { m.w[i % 2 ? Features::Open : Features::Purse] = 0.8f; m.w[Features::Brows] = 0.7f; } if (row == 4) m.w[Features::Blink] = 1.0f; if (row == 5) { m.looks = 0; m.yaw = i % 2 ? 0.45f : -0.45f; m.pitch = -0.1f; }
+            std::vector<Vertex> v = one.vertices(); const Features* f = &one.features; const float all = 1.0f; const float yaw = row == 6 ? 65.0f : row == 7 ? 180.0f : float(i % 3 - 1) * 22.0f; const float a = yaw * kDeg2Rad; const Vec3 t{-std::sin(a) * 5.0f, 0.33f, std::cos(a) * 5.0f}; express(v, &f, &all, 1, m, t);
+            const float top = f->centre[0].y; mb.pushMatrix(); mb.translate({float(i) * 0.75f + 0.4f, 1.0f, 0.5f}); mb.rotateY(yaw); mb.scale(12.0f); mb.translate({0, -top, 0}); std::vector<Vertex> w; std::vector<uint32_t> o; mb.addModel(v, one.indices()); mb.popMatrix();
+        }
+        widthOut = 4.6f; depthOut = 1.0f; return true;
+    }
+    if (name == "joints") {
+        // Bent every way a body bends, close to: elbows, shoulders, hips and knees.
+        static const int poses[] = {citizenmesh::kWork, citizenmesh::kTalk, citizenmesh::kPhone, citizenmesh::kSit, citizenmesh::kHandUp, citizenmesh::kCheer, citizenmesh::kRun + 5, citizenmesh::kRide + 1, 4};
+        for (int i = 0; i < 18; ++i) { citizenmesh::Look l; l.woman = i >= 9; const citizenmesh::Kit kit{palette::hex("C02B33"), palette::hex("3A4A78"), palette::hex("C02B33"), true}; mb.pushMatrix(); mb.translate({float(i % 9) * 1.75f + 1.2f, i < 9 ? 4.3f : 0.0f, 0.5f}); mb.rotateY(i % 9 >= 3 ? 60.0f : 25.0f); mb.scale(12.0f); if (poses[i % 9] >= citizenmesh::kSit && poses[i % 9] < citizenmesh::kTalk) mb.translate({0, 0.10f, 0}); citizenmesh::build(mb, CitizenRole::Resident, 700 + (i % 9) * 37, poses[i % 9], 2, i % 2 ? &kit : nullptr, &l); mb.popMatrix(); }
+        widthOut = 16.0f; depthOut = 1.0f; return true;
+    }
     if (name == "moving") {
         // Holding a baby from four sides, pushing a pram, then a stride and a run frame by frame.
         for (int i = 0; i < 6; ++i) {

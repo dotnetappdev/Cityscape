@@ -75,6 +75,10 @@ inline uint32_t paint(uint32_t packed, const Dye& dye) {
     const float k = float(g) / 204.0f; const Color& c = dye.c[which];
     return Color{std::min(1.0f, c.r * k), std::min(1.0f, c.g * k), std::min(1.0f, c.b * k), 1.0f}.packed();
 }
+// What somebody's face is doing at a moment: they blink, look about, move their
+// lips if they are talking, and now and then notice whoever is at `target`.
+// `cheer` runs from -1, fed up, to 1, delighted; `notice` is how likely they are to look.
+Mood mood(uint32_t seed, float clock, bool talking, float cheer, float notice, const Vec3& target);
 void baby(MeshBuilder& mb, const Dye& dye);                 // wrapped up, lying along X
 Dye marks();                                                // what a keyed body is painted with
 // The right hand of whoever was last built, and a bag of shopping to hang from it.

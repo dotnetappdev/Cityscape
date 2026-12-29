@@ -74,12 +74,19 @@ on your own graphics card.
 | ![Water pipes](docs/images/water-pipes.jpg)<br>Water pipes | ![Sewers](docs/images/sewers.jpg)<br>Sewers |
 | ![Power cables](docs/images/power.jpg)<br>Power cables | ![Fire cover](docs/images/fire-cover.jpg)<br>Fire cover |
 | ![Disaster switches](docs/images/disasters.jpg)<br>Disaster switches | ![Junction control](docs/images/junction.jpg)<br>Junction control |
+| ![Faces: at rest, smiling, cross and talking](docs/images/people-expressions.jpg)<br>Faces: at rest, smiling, cross and talking | ![Bodies that bend at the joints](docs/images/people-joints.jpg)<br>Bodies that bend at the joints<br>[A clip of faces moving](docs/people-faces.mp4) |
 | ![Inside the bank](docs/images/inside-bank.jpg)<br>Inside the bank | ![A cash machine outside the bank](docs/images/cash-machine.jpg)<br>A cash machine outside the bank |
 | ![Airport check-in](docs/images/inside-airport.jpg)<br>Airport check-in | ![On the plane](docs/images/plane-ride.jpg)<br>On the plane |
 | ![On the platform](docs/images/inside-station.jpg)<br>On the platform | ![On the train](docs/images/train-ride.jpg)<br>On the train |
 | ![At the cinema](docs/images/inside-cinema.jpg)<br>At the cinema | ![At the gym](docs/images/inside-gym.jpg)<br>At the gym |
 | ![In church](docs/images/inside-church.jpg)<br>In church | ![On the factory floor](docs/images/inside-factory.jpg)<br>On the factory floor |
 | ![What somebody is thinking](docs/images/sim-mind.jpg)<br>What somebody is thinking | ![A family at home](docs/images/family.jpg)<br>A family at home |
+
+### People close up
+
+People near you blink, look about, talk with moving lips, and smile or scowl
+depending on how their day is going. Walk up to somebody and they will usually
+notice: the eyes go first, then the head turns.
 
 ### Homes, flats, offices and schools
 

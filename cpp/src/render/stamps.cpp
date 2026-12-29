@@ -75,8 +75,13 @@ void Stamps::put(const Mix* mix, int count, const Mat4& t, const citizenmesh::Dy
 void Stamps::move(uint32_t from, uint32_t to, const Mat4& t) { if (jobs_.empty()) return; patches_.push_back({from, to, t}); ++jobs_.back().patches; }
 
 void Stamps::stamp(const Job& j, Vertex* vertices, uint32_t* indices) const {
-    const std::vector<Vertex>& big = *j.mix[0].model; const size_t n = big.size();
+    static thread_local std::vector<Vertex> felt; const bool moody = j.mood >= 0; const size_t n = j.mix[0].model->size();
     size_t same = j.count > 1 ? n : 0; for (int k = 1; k < j.count; ++k) same = std::min(same, j.mix[k].model->size());
+    if (moody) {
+        felt = *j.mix[0].model; for (size_t k = 0; k < same; ++k) { Vec3 p = felt[k].position * j.mix[0].share, m = felt[k].normal * j.mix[0].share; for (int q = 1; q < j.count; ++q) { const Vertex& o = (*j.mix[q].model)[k]; p += o.position * j.mix[q].share; m += o.normal * j.mix[q].share; } felt[k].position = p; felt[k].normal = m; }
+        const Features* faces[4]; float shares[4]; for (int q = 0; q < j.count; ++q) { faces[q] = j.mix[q].face; shares[q] = j.mix[q].share; } express(felt, faces, shares, j.count, moods_[size_t(j.mood)].mood, moods_[size_t(j.mood)].target); same = 0;
+    }
+    const std::vector<Vertex>& big = moody ? felt : *j.mix[0].model;
     const float a = j.t.m[0], b = j.t.m[1], c = j.t.m[2], d = j.t.m[4], e = j.t.m[5], f = j.t.m[6], g = j.t.m[8], h = j.t.m[9], i = j.t.m[10], x = j.t.m[12], y = j.t.m[13], z = j.t.m[14];
     const Dyed* dye = j.dye >= 0 ? &dyes_[size_t(j.dye)] : nullptr; uint32_t last = 1, turned = 1;
     Vertex* out = vertices + j.vertex;

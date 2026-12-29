@@ -173,9 +173,39 @@ void Mesh::drawIfSeen() const {
 
 // --- MeshBuilder ----------------------------------------------------------
 
+namespace {
+struct Turned { Vec3 x, y, z; Vec3 operator()(const Vec3& v) const { return x * v.x + y * v.y + z * v.z; } };
+Turned turnedBy(const Vec3& k, float a) {
+    const float c = std::cos(a), s = std::sin(a), t = 1 - c;
+    return {{t * k.x * k.x + c, t * k.x * k.y + s * k.z, t * k.x * k.z - s * k.y}, {t * k.x * k.y - s * k.z, t * k.y * k.y + c, t * k.y * k.z + s * k.x}, {t * k.x * k.z + s * k.y, t * k.y * k.z - s * k.x, t * k.z * k.z + c}};
+}
+Turned both(const Turned& a, const Turned& b) { return {a(b.x), a(b.y), a(b.z)}; }
+} // namespace
+
+void express(std::vector<Vertex>& v, const Features* const* faces, const float* shares, int count, const Mood& mood, const Vec3& target) {
+    Vec3 centre[2]{}, pivot{}, side{}, up{}, ahead{}; const Features* main = nullptr; float all = 0;
+    for (int k = 0; k < count; ++k) if (const Features* f = faces[k]; f && f->on) { const float w = shares[k]; all += w; if (!main) main = f; centre[0] += f->centre[0] * w; centre[1] += f->centre[1] * w; pivot += f->pivot * w; side += f->side * w; up += f->up * w; ahead += f->ahead * w; }
+    if (!main || all < 0.01f) return; const float even = 1.0f / all; centre[0] = centre[0] * even; centre[1] = centre[1] * even; pivot = pivot * even; ahead = ahead.normalised(); up = (up - ahead * dot(up, ahead)).normalised(); side = cross(up, ahead);
+
+    // Where they are looking: the eyes go first and furthest, and the head follows part of the way.
+    const Vec3 way = target - (centre[0] + centre[1]) * 0.5f; const float x = dot(way, side), y = dot(way, up), z = dot(way, ahead), yaw = std::atan2(x, z), pitch = std::atan2(y, std::sqrt(x * x + z * z));
+    const float k = mood.looks * (1.0f - smoothstepf(1.15f, 1.75f, std::fabs(yaw))) * (1.0f - smoothstepf(0.7f, 1.1f, std::fabs(pitch)));
+    const float hy = k * clampf(yaw * 0.62f, -0.85f, 0.85f) + mood.yaw * 0.12f * (1 - k), hp = k * clampf(pitch * 0.5f, -0.35f, 0.35f) + mood.nod, ey = clampf(lerpf(mood.yaw, yaw - hy + mood.yaw * 0.06f, k), -0.48f, 0.48f), ep = clampf(lerpf(mood.pitch, pitch - hp + mood.pitch * 0.06f, k), -0.34f, 0.28f);
+
+    float w[Features::Count]; for (int i = 0; i < Features::Count; ++i) w[i] = mood.w[i];
+    // The lids follow the eyes down, and a grin and a blink are not both at full.
+    w[Features::Blink] = clampf(w[Features::Blink] + std::max(0.0f, -ep) * 0.75f - std::max(0.0f, ep) * 0.2f, -0.1f, 1.0f); w[Features::Grin] *= 1.0f - 0.35f * std::max(0.0f, w[Features::Blink]);
+    for (int q = 0; q < count; ++q) if (const Features* f = faces[q]; f && f->on) for (const Features::Move& m : f->moves) { const float s = w[m.what] * shares[q] * even; if (s == 0.0f || m.at >= v.size()) continue; v[m.at].position += m.d * s; v[m.at].normal += m.n * s; }
+    const Turned look = both(turnedBy(up, ey), turnedBy(side, -ep));
+    for (int e = 0; e < 2; ++e) for (uint32_t i : main->eye[e]) if (i < v.size()) { v[i].position = centre[e] + look(v[i].position - centre[e]); v[i].normal = look(v[i].normal); }
+    if (std::fabs(hy) + std::fabs(hp) + std::fabs(mood.tilt) < 0.002f) return;
+    const Turned turn = both(turnedBy(up, hy), both(turnedBy(side, -hp), turnedBy(ahead, mood.tilt)));
+    for (const Features::Share& s : main->head) if (s.at < v.size()) { Vertex& c = v[s.at]; const Vec3 p = pivot + turn(c.position - pivot), n = turn(c.normal); if (s.w > 0.995f) { c.position = p; c.normal = n; } else { c.position = lerp(c.position, p, s.w); c.normal = lerp(c.normal, n, s.w); } }
+}
+
 void MeshBuilder::clear() {
     vertices_.clear();
-    indices_.clear();
+    indices_.clear(); features = {};
     current_ = Mat4::identity();
     stack_.clear();
 }

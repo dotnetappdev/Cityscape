@@ -72,8 +72,21 @@ struct Vertex {
 };
 #pragma pack(pop)
 
+// How a head can move, on whichever corners of a model are part of one: lids and
+// lips, eyes that turn in their sockets, and the head on its neck. A head looks
+// along `ahead`.
+struct Features {
+    enum { Blink, Open, Purse, Grin, Cross, Brows, Count };
+    struct Move { uint32_t at; uint32_t what; Vec3 d, n; }; struct Share { uint32_t at; float w; };
+    std::vector<Move> moves; std::vector<Share> head; std::vector<uint32_t> eye[2]; Vec3 centre[2], pivot, side{1, 0, 0}, up{0, 1, 0}, ahead{0, 0, 1}; bool on = false;
+};
+// What a face is doing at one moment. `target` is a place in the world.
+struct Mood { float w[Features::Count] = {}; Vec3 target{}; float looks = 0, yaw = 0, pitch = 0, tilt = 0, nod = 0; };
+// Puts a mood on a model's corners. `target` is in the model's own space.
+void express(std::vector<Vertex>& v, const Features* const* faces, const float* shares, int count, const Mood& mood, const Vec3& target);
+
 // One pose of a thing, and how much of it there is in a blend with others.
-struct Mix { const std::vector<Vertex>* model; const std::vector<uint32_t>* order; float share; };
+struct Mix { const std::vector<Vertex>* model; const std::vector<uint32_t>* order; float share; const Features* face = nullptr; };
 static_assert(sizeof(Vertex) == 32, "vertex layout must stay tightly packed");
 
 // A mesh living on the GPU. Move-only: it owns GL object names.
@@ -173,6 +186,7 @@ public:
     }
 
     std::vector<Vertex>& mutableVertices() { return vertices_; }
+    Features features;                                      // of the last person added close to
     // A model built elsewhere, colours, surfaces and all.
     void addModel(const std::vector<Vertex>& v, const std::vector<uint32_t>& order) { const uint32_t base = uint32_t(vertices_.size()); for (const Vertex& p : v) vertices_.push_back({transformPoint(p.position), current_.transformDirection(p.normal).normalised(), p.color, p.surface}); for (uint32_t k : order) indices_.push_back(base + k); }
 

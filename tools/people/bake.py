@@ -80,6 +80,12 @@ EX = 'expression/units/caucasian/'
 targets.append(('smile', many([EX + 'mouth-corner-puller'])))
 targets.append(('blink', many([EX + 'eye-left-closure', EX + 'eye-right-closure'])))
 targets.append(('talk', many([EX + 'mouth-open']) * 0.55))
+def of(*parts): return sum(target(TG + EX + n + '.target') * k for n, k in parts)
+def sides(n, k): return [(n.replace('?', 'left'), k), (n.replace('?', 'right'), k)]
+targets.append(('purse', of(('mouth-pursing', 0.8), ('mouth-open', 0.12))))
+targets.append(('grin', of(('mouth-corner-puller', 1.45), ('mouth-parling', 0.45), ('mouth-open', 0.10), *sides('eye-?-slit', 0.30), *sides('nose-?-elevation', 0.12))))
+targets.append(('cross', of(('mouth-depression', 0.7), *sides('eyebrows-?-down', 0.85), *sides('eye-?-slit', 0.18))))
+targets.append(('brows', of(*sides('eyebrows-?-up', 0.9), *sides('eye-?-opened-up', 0.35))))
 belly = [f for f in glob.glob(TG + 'stomach/*.target') if 'pregnant' in f and 'incr' in f]
 print('pregnant', belly)
 targets.append(('expecting', sum((target(f) for f in belly), np.zeros_like(V))))

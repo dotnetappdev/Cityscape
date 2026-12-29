@@ -676,7 +676,7 @@ int Player::body(int pose, bool keeper) {
     const uint32_t seed = keeper ? 5151u : seed_; const int role = keeper ? 0 : role_; const int64_t key = (int64_t(seed) << 24) ^ (int64_t(role) << 16) ^ (int64_t(pose) << 1) ^ int64_t(keeper) ^ (int64_t(wear_) << 56) ^ (int64_t(sex_) << 62) ^ (int64_t(beard_) << 54);
     if (const auto it = models_.find(key); it != models_.end()) return it->second;
     citizenmesh::Kit kit; kit.top = palette::hex("E8B92C"); kit.legs = palette::hex("22262C"); kit.shorts = true;
-    return models_[key] = batch_.add([&](MeshBuilder& mb) { const citizenmesh::Look me = citizenmesh::self(seed, sex_); if (!keeper) { citizenmesh::wearing(wear_); citizenmesh::unshaven(beard_); } citizenmesh::build(mb, CitizenRole(std::clamp(role, 0, int(CitizenRole::Count) - 1)), int32_t(seed & 0x7FFFFFFF), pose, 1, keeper ? &kit : nullptr, keeper ? nullptr : &me); citizenmesh::wearing(0); citizenmesh::unshaven(-1); });
+    return models_[key] = batch_.add([&](MeshBuilder& mb) { const citizenmesh::Look me = citizenmesh::self(seed, sex_); if (!keeper) { citizenmesh::wearing(wear_); citizenmesh::unshaven(beard_); } citizenmesh::build(mb, CitizenRole(std::clamp(role, 0, int(CitizenRole::Count) - 1)), int32_t(seed & 0x7FFFFFFF), pose, keeper ? 1 : 2, keeper ? &kit : nullptr, keeper ? nullptr : &me); citizenmesh::wearing(0); citizenmesh::unshaven(-1); });
 }
 
 int Player::machine(const Ride& r) {
@@ -704,10 +704,11 @@ void Player::place(const World& w, float dt) {
     if ((mode_ == Mode::Drive || mode_ == Mode::Fly) && !first_) craft(ride_);
     if ((mode_ == Mode::Walk || mode_ == Mode::Inside || mode_ == Mode::Shift) && !first_) {
         const Mat4 t = Mat4::translation(at_ + Vec3{0, swimming_ ? 0.06f : 0, 0}) * Mat4::rotationY(face_ * kDeg2Rad) * Mat4::rotationX(swimming_ ? 1.15f : 0.0f);
-        if (mode_ == Mode::Shift) { const int a = body(citizenmesh::kStand), k = body(citizenmesh::kWork); batch_.place(a, k, 0.5f - 0.5f * std::cos(clock_ * kTwoPi), t); }
-        else if (!standing_) batch_.place(body(citizenmesh::kRun + 5), t);
-        else if (pace_ > 0.6f || pace_ < 0.012f) { const citizenmesh::Step q = citizenmesh::step(stride_, true); const int a = body(pace_ < 0.012f ? citizenmesh::kStand : q.a), k = body(pace_ < 0.012f ? citizenmesh::kStand : q.b); batch_.place(a, k, q.mix, t); }
-        else { const citizenmesh::Step q = citizenmesh::step(stride_, false); const float into = smoothstepf(0.012f, 0.084f, pace_); const int still = body(citizenmesh::kStand), a = body(q.a), k = body(q.b); batch_.place(into < 1.0f ? still : a, into < 1.0f ? (q.mix < 0.5f ? a : k) : k, into < 1.0f ? into : q.mix, t); }
+        const Mood mood = citizenmesh::mood(seed_ + 5u, clock_, false, 0.2f, 0, at_);
+        if (mode_ == Mode::Shift) { const int a = body(citizenmesh::kStand), k = body(citizenmesh::kWork); batch_.place(a, k, 0.5f - 0.5f * std::cos(clock_ * kTwoPi), t, mood); }
+        else if (!standing_) { const int a = body(citizenmesh::kRun + 5); batch_.place(a, a, 0, t, mood); }
+        else if (pace_ > 0.6f || pace_ < 0.012f) { const citizenmesh::Step q = citizenmesh::step(stride_, true); const int a = body(pace_ < 0.012f ? citizenmesh::kStand : q.a), k = body(pace_ < 0.012f ? citizenmesh::kStand : q.b); batch_.place(a, k, q.mix, t, mood); }
+        else { const citizenmesh::Step q = citizenmesh::step(stride_, false); const float into = smoothstepf(0.012f, 0.084f, pace_); const int still = body(citizenmesh::kStand), a = body(q.a), k = body(q.b); batch_.place(into < 1.0f ? still : a, into < 1.0f ? (q.mix < 0.5f ? a : k) : k, into < 1.0f ? into : q.mix, t, mood); }
     }
     if (mode_ != Mode::Sport) { batch_.upload(); return; }
     const BuildingInstance* b = venue(w); if (!b) { batch_.upload(); return; }
