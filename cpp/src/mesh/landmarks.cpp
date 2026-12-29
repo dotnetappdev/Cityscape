@@ -1,3 +1,4 @@
+#include "mesh/lettering.h"
 #include "mesh/landmarks.h"
 #include "mesh/aircraft_mesh.h"
 #include "mesh/nature.h"
@@ -17,19 +18,9 @@ const Color kWhite = palette::hex("ECECE4");
 Color lit(const Color& c) { return c.withAlpha(0.0f); }         // glows after dark
 Color shopLit(const Color& c) { return c.withAlpha(0.06f); }
 
-// Block capitals, three by five, standing proud of a wall that faces +Z.
+// Capitals standing proud of a wall that faces +Z.
 void letters(MeshBuilder& mb, const Vec3& centre, float height, const char* text, const Color& c) {
-    static const struct { char ch; const char* rows; } kFont[] = {
-        {'A', "010101111101101"}, {'C', "011100100100011"}, {'D', "110101101101110"}, {'E', "111100110100111"}, {'F', "111100110100100"},
-        {'G', "011100101101011"}, {'H', "101101111101101"}, {'I', "111010010010111"}, {'L', "100100100100111"}, {'N', "110101101101101"}, {'O', "010101101101010"},
-        {'P', "110101110100100"}, {'R', "110101110101101"}, {'S', "011100010001110"}, {'T', "111010010010010"}, {'U', "101101101101111"}, {'K', "101110100110101"}, {'M', "101111111101101"}, {'B', "110101110101110"}, {'Y', "101101010010010"}, {'V', "101101101101010"}, {'W', "101101111111101"}};
-    const float cell = height / 5.0f, step = cell * 4.0f;
-    float x = centre.x - step * float(std::strlen(text)) * 0.5f + cell * 0.5f;
-    for (const char* p = text; *p; ++p, x += step)
-        for (const auto& g : kFont)
-            if (g.ch == *p)
-                for (int i = 0; i < 15; ++i)
-                    if (g.rows[i] == '1') mb.addBox({x + float(i % 3) * cell + cell * 0.5f, centre.y + (2.0f - float(i / 3)) * cell, centre.z + 0.012f}, {cell * 1.02f, cell * 1.02f, 0.024f}, c);
+    lettering::write(mb, text, height, lettering::block(text, height), c, [&](float x, float y, bool front) { return centre + Vec3{x, y, front ? 0.024f : 0.0f}; });
 }
 
 // Panes in a frame on a wall that faces +Z.

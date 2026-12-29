@@ -134,10 +134,10 @@ void applySkyOcclusion(const Shader& shader, const ShadowMap& top) {
 }
 
 inline float flat2(const Vec3& v) { return std::hypot(v.x, v.z); }
-float gRoadAge = 4.0f, gSpace = 0.0f;
+float gRoadAge = 4.0f, gSpace = 0.0f, gLampFloor = 0.0f; Vec4 gLamps{};
 void applyLighting(const Shader& shader, const Lighting& light, const Camera& camera) {
     if (humans::ready()) { shader.set("uPeople", 7); shader.set("uDyes", 8); shader.set("uSharp", 9); const float* b = humans::headBox(); shader.set("uHeadBox", Vec4{b[0], b[1], b[2], b[3]}); shader.set("uClothLight", 13); shader.set("uClothFolds", 14); shader.set("uStrands", 15); shader.set("uFine", humans::fine() ? 1.0f : 0.0f); humans::bind(7); }
-    shader.set("uSpill", gSpill);
+    shader.set("uSpill", gSpill); shader.set("uLamps", gLamps); shader.set("uLampFloor", gLampFloor);
     shader.set("uSunDirection", light.sunDirection.normalised());
     shader.set("uSunColor",     Vec3{light.sunColor.r, light.sunColor.g, light.sunColor.b});
     shader.set("uSkyColor",     Vec3{light.skyColor.r, light.skyColor.g, light.skyColor.b});
@@ -1438,9 +1438,10 @@ int main(int argc, char** argv) {
         const Lighting outdoors = lit;
         if (indoors) {
             // Lamps in the ceiling stand in for the sun, and white walls throw a good deal of it about.
-            const bool cosy = room.kind() == Indoors::Kind::Cafe || room.kind() == Indoors::Kind::Books; lit.sky = Daylight{}; lit.sunDirection = lit.sky.sun = lit.sky.light = Vec3{0.16f, 0.95f, -0.26f}.normalised(); lit.sky.day = 1; lit.sky.glow = 0; lit.overcast = 0;
-            lit.sunColor = palette::hex(cosy ? "FFDDB0" : "FFF4E4") * 0.95f; lit.skyColor = palette::hex(cosy ? "FFE6C8" : "F4F5F4") * 0.52f; lit.groundColor = palette::hex(cosy ? "E8C8A0" : "E4E1DA") * 0.62f; lit.exposure = light.exposure; lit.fogDensity = 0.0f;
-        }
+            const bool cosy = room.kind() == Indoors::Kind::Cafe || room.kind() == Indoors::Kind::Books; lit.sky = Daylight{}; lit.sunDirection = lit.sky.sun = lit.sky.light = Vec3{0.22f, 0.93f, -0.28f}.normalised(); lit.sky.day = 1; lit.sky.glow = 0; lit.overcast = 0;
+            lit.sunColor = palette::hex(cosy ? "FFDDB0" : "FFF4E4") * 0.50f; lit.skyColor = palette::hex(cosy ? "FFE6C8" : "EEF2F6") * 0.36f; lit.groundColor = palette::hex(cosy ? "E8C8A0" : "E4E1DA") * 0.40f; lit.exposure = light.exposure; lit.fogDensity = 0.0f;
+            const Vec3 size = room.size(); gLamps = {size.x * 0.5f, size.z, std::min(size.y, 4.2f), cosy ? 1.5f : 1.7f}; gLampFloor = room.kind() == Indoors::Kind::Home && room.storey() == 1 ? 2.9f * scale::kMetre : 0.0f;
+        } else gLamps = {};
         if (offWorld) {
             // No air on the Moon: a hard sun, a black sky and almost nothing in between.
             const bool mars = away.world() == OffWorld::World::Mars; gSpace = mars ? 2.0f : 1.0f; lit.sky = Daylight{}; lit.sky.sun = lit.sky.light = OffWorld::sun(away.world()); if (!mars) lit.sky.light = OffWorld::earth(); lit.sky.day = 1; lit.sky.glow = 0; lit.overcast = 0; lit.sunDirection = lit.sky.sun;
@@ -1515,7 +1516,7 @@ int main(int argc, char** argv) {
         if (gQuality.near > 0 && nearShadows.valid()) {
             // A second map for what is close, fine enough for fingers and window ledges.
             const float reach = clampf(camera.distance() * 0.42f + 3.5f, 4.5f, 46.0f); const Vec3 eye = camera.eye(), to = camera.focus() - eye; const float off = to.length(); const Vec3 at = eye + to * (std::min(off, std::max(off * 0.92f, 1.0f)) / std::max(off, 0.01f));
-            nearShadows.fit(player.on() || away.on() || rideKind >= 0 || off < 3.0f ? eye + to.normalised() * 3.0f : at, player.on() || rideKind >= 0 ? 7.0f : reach, lit.sunDirection); nearShadows.beginDepthPass();
+            nearShadows.fit(player.on() || away.on() || rideKind >= 0 || off < 3.0f ? eye + to.normalised() * (indoors ? 0.9f : 3.0f) : at, indoors ? 1.6f : player.on() || rideKind >= 0 ? 7.0f : reach, lit.sunDirection); nearShadows.beginDepthPass();
             depthShader.bind(); depthShader.set("uLightViewProjection", nearShadows.lightViewProjection()); depthShader.set("uModel", Mat4::identity()); drawSolidWorld(nearShadows.lightViewProjection()); nearShadows.endDepthPass(w, h);
         }
         gNearShadows = gQuality.near > 0 && nearShadows.valid() ? &nearShadows : nullptr;
@@ -1523,8 +1524,8 @@ int main(int argc, char** argv) {
             // Fit the map to what the camera can actually see. Covering the
             // whole map instead would spend almost all of the resolution on
             // ground nobody is looking at.
-            shadows.fit(camera.focus(), camera.distance() * 0.85f + 26.0f,
-                        lit.sunDirection);
+if (const Vec3 size = room.size(); indoors) shadows.fit({0, gLampFloor, size.z * 0.5f * scale::kMetre}, std::hypot(size.x, size.z) * 0.5f * scale::kMetre + 0.15f, lit.sunDirection);
+            else shadows.fit(camera.focus(), camera.distance() * 0.85f + 26.0f, lit.sunDirection);
             shadows.beginDepthPass();
             depthShader.bind();
             depthShader.set("uLightViewProjection", shadows.lightViewProjection());
@@ -1577,7 +1578,7 @@ int main(int argc, char** argv) {
             if (indoors) {
                 Mesh::look(camera.viewProjection()); LightMap::applyNone(groundShader); groundShader.set("uPowered", 0.0f); room.drawRoom(true);
                 // Through the window it is whatever time and weather it is.
-                applyLighting(groundShader, outdoors, camera); applyShadows(groundShader, shadows, 0.0f); gridLight.apply(groundShader, now.homes, now.work, float(current)); LightMap::applyNone(groundShader); groundShader.set("uPowered", 1.0f); room.drawStreet(); groundShader.set("uPowered", 0.0f);
+                gLamps.w = 0; applyLighting(groundShader, outdoors, camera); applyShadows(groundShader, shadows, 0.0f); gridLight.apply(groundShader, now.homes, now.work, float(current)); LightMap::applyNone(groundShader); groundShader.set("uPowered", 1.0f); room.drawStreet(); groundShader.set("uPowered", 0.0f);
             } else
             drawSolidWorld(camera.viewProjection());
             if (grassy && turfToo) {

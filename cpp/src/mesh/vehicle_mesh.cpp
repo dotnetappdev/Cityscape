@@ -1,4 +1,4 @@
-#include "mesh/strokes.h"
+#include "mesh/lettering.h"
 #include "world/region.h"
 #include "math/scale.h"
 #include "mesh/vehicle_mesh.h"
@@ -129,13 +129,11 @@ void mirror(MeshBuilder& mb, const Body& b, float z, float y, const Color& c, fl
 
 // Words along both sides at height `y`, centred on `z`, each letter `h` high, `out(z)` from the middle.
 template <typename Out> void sideWords(MeshBuilder& mb, const std::string& text, float z, float y, float h, const Color& c, Out out) {
-    const float k = h / 5.0f, wide = (float(text.size()) * 4.0f - 1.0f) * k;
-    for (float e : {-1.0f, 1.0f}) strokes(text, [&](float x0, float y0, float x1, float y1) { const float at = z - e * (((x0 + x1) * 0.5f) * k - wide * 0.5f); mb.addBox({e * out(at), y + ((y0 + y1) * 0.5f - 2.5f) * k, at}, {0.010f, (y1 - y0) * k, (x1 - x0) * k}, c); });
+    for (float e : {-1.0f, 1.0f}) lettering::write(mb, text, h, lettering::block(text, h), c, [&](float x, float up, bool front) { const float at = z - e * x; return Vec3{e * (out(at) + (front ? 0.005f : -0.005f)), y + up, at}; }, gDetail);
 }
 // And across the front (`e` 1) or the back (-1).
 void endWords(MeshBuilder& mb, const std::string& text, float y, float z, float h, const Color& c, float e) {
-    const float k = h / 5.0f, wide = (float(text.size()) * 4.0f - 1.0f) * k;
-    strokes(text, [&](float x0, float y0, float x1, float y1) { mb.addBox({e * (((x0 + x1) * 0.5f) * k - wide * 0.5f), y + ((y0 + y1) * 0.5f - 2.5f) * k, z}, {(x1 - x0) * k, (y1 - y0) * k, 0.010f}, c); });
+    lettering::write(mb, text, h, lettering::block(text, h), c, [&](float x, float up, bool front) { return Vec3{e * x, y + up, z + e * (front ? 0.005f : -0.005f)}; }, gDetail);
 }
 // The six-armed star with a white middle.
 void lifeStar(MeshBuilder& mb, const Vec3& at, float r, bool side) {

@@ -445,6 +445,22 @@ void hang(MeshBuilder& mb, const Vec3& hand, float k, const Color& body, const C
     for (float e : {-1.0f, 1.0f}) skin(mb, {{at + Vec3{e * 0.003f, 0.002f, -0.006f} * k, 0.0030f * k, 0.0030f * k, trim}, {at + Vec3{e * 0.012f, -0.050f, -0.040f} * k, 0.0030f * k, 0.0030f * k, trim}}, 5), skin(mb, {{at + Vec3{e * 0.003f, 0.002f, 0.006f} * k, 0.0030f * k, 0.0030f * k, trim}, {at + Vec3{e * 0.012f, -0.050f, 0.040f} * k, 0.0030f * k, 0.0030f * k, trim}}, 5);
     skin(mb, {{P(-0.202f), 0.002f * k, 0.004f * k, body}, {P(-0.200f), 0.026f * k, 0.070f * k, body}, {P(-0.185f), 0.030f * k, 0.076f * k, body}, {P(-0.120f), 0.029f * k, 0.074f * k, body}, {P(-0.060f), 0.018f * k, 0.070f * k, body}, {P(-0.044f), 0.013f * k, 0.069f * k, trim}, {P(-0.046f), 0.004f * k, 0.060f * k, trim}}, 12);
 }
+// A baseball cap: six panels sewn to a button, a stitched band, and a peak that curves down at the sides.
+void baseball(MeshBuilder& mb, const Head& hd, const Color& c, int sides) {
+    const int cols = std::max(12, sides * 2), rows = sides > 12 ? 12 : 6; const auto at = [&](float a, float y, float w) { return hd.at + Vec3{std::sin(a) * hd.w * w, y * hd.h, -0.04f * hd.d + std::cos(a) * hd.d * w * 1.03f}; };
+    std::vector<Vec3> p; std::vector<Color> col;
+    for (int i = 0; i <= rows; ++i) for (int k = 0; k <= cols; ++k) {
+        const float t = float(i) / float(rows), a = float(cols - k) / float(cols) * kTwoPi, seam = std::fabs(std::remainder(a, kTwoPi / 6.0f)), groove = std::exp(-seam * seam / 0.0035f), front = std::max(0.0f, std::cos(a)), up = std::sin(std::pow(t, 0.92f) * kPi * 0.5f), w = 1.10f * std::pow(std::max(0.0f, std::cos(std::pow(t, 1.12f) * kPi * 0.5f)), 0.62f) * (1.0f - 0.014f * groove * (1 - t));
+        p.push_back(at(a, 0.30f + (0.84f + 0.07f * front * (1 - t)) * up, w + 0.002f)); col.push_back(mul(c, (1.0f - 0.22f * groove) * (i == 0 ? 0.72f : 1.0f) * (0.95f + 0.05f * std::sin(a * 9.0f + t * 7.0f))));
+    }
+    sheet(mb, p, col, cols + 1, false, {0, 1, 0});
+    skin(mb, {{hd.at + Vec3{0, hd.h * 1.125f, -0.04f * hd.d}, hd.w * 0.09f, hd.w * 0.09f, mul(c, 0.8f)}, {hd.at + Vec3{0, hd.h * 1.165f, -0.04f * hd.d}, hd.w * 0.06f, hd.w * 0.06f, mul(c, 0.8f)}, {hd.at + Vec3{0, hd.h * 1.175f, -0.04f * hd.d}, 0.0001f, 0.0001f, mul(c, 0.8f)}}, 8);
+    for (int side = 0; side < 2; ++side) {
+        std::vector<Vec3> q; std::vector<Color> tone; const int across = 14, out = 6;
+        for (int i = 0; i <= out; ++i) for (int k = 0; k <= across; ++k) { const float v = float(i) / float(out), u = 1.0f - float(k) / float(across) * 2.0f, a = u * 1.12f; Vec3 b = at(a, 0.42f, 1.085f); const float reach = std::sqrt(std::max(0.0f, 1.0f - std::pow(std::fabs(u), 2.6f))); b.z += v * reach * hd.d * 0.80f; b.x *= 1.0f - 0.05f * v; b.y -= hd.h * (0.13f * u * u * (0.35f + 0.65f * v) + 0.05f * v) + (side ? hd.h * 0.022f : 0.0f); q.push_back(b); tone.push_back(side ? mul(c, 0.55f) : mul(c, std::fmod(v * 6.0f + 0.5f, 1.0f) < 0.14f ? 0.80f : 1.0f)); }
+        if (!side) for (int i = 0; i <= out; ++i) std::reverse(q.begin() + i * (across + 1), q.begin() + (i + 1) * (across + 1)); sheet(mb, q, tone, across + 1, false, side ? Vec3{0, -1, 0} : Vec3{0, 1, 0});
+    }
+}
 // What goes on their head and what they carry, whichever sort of body it is.
 struct Dressed { CitizenRole role; const Kit* kit; Head hd; int sides, pose; int32_t seed; bool old, woman, elder, tight, real; Color top, extra, shoe; float base, trunk; };
 void carry(MeshBuilder& mb, const Dressed& is, Rng& rng) {
@@ -455,7 +471,7 @@ void carry(MeshBuilder& mb, const Dressed& is, Rng& rng) {
     const auto hat = [&](std::vector<Ring> r, const Color& c) { for (Ring& k : r) k.colour = c; skin(mb, r, sides); };
     if (pose >= kRide && pose < kSit && seed % 3 != 0) hat({crown(0.3f, 1.16f, 1.2f), crown(0.62f, 1.2f, 1.3f), crown(1.0f, 0.98f, 1.1f), crown(1.24f, 0.5f, 0.6f), crown(1.28f, 0.02f, 0.02f)}, palette::hex(seed % 2 ? "E8E9E6" : "2A2D33"));
     if (kit && kit->hat == 1) hat({crown(-0.35f, 1.26f, 1.16f), crown(0.2f, 1.36f, 1.34f), crown(0.75f, 1.2f, 1.22f), crown(1.12f, 0.66f, 0.7f), crown(1.24f, 0.02f, 0.02f)}, kit->head);
-    if (kit && kit->hat == 2) { hat({crown(0.38f, 1.14f, 1.16f), crown(0.8f, 1.08f, 1.1f), crown(1.12f, 0.6f, 0.62f), crown(1.18f, 0.02f, 0.02f)}, kit->head); mb.addBox(hd.at + Vec3{0, hd.h * 0.42f, hd.d * 1.35f}, {hd.w * 1.3f, hd.h * 0.08f, hd.d * 0.8f}, kit->head); }
+    if (kit && kit->hat == 2) baseball(mb, hd, kit->head, sides);
     // Nothing modern in the hand or on the head before its time: a plain cap at most.
     if (old) {
         if (gAge == 1 && !woman && rng.chance(0.35f)) hat({crown(0.40f, 1.14f, 1.18f), crown(0.62f, 1.20f, 1.26f), crown(0.95f, 1.02f, 1.08f), crown(1.16f, 0.4f, 0.44f), crown(1.20f, 0.02f, 0.02f)}, top);
@@ -502,9 +518,7 @@ void carry(MeshBuilder& mb, const Dressed& is, Rng& rng) {
         }
         case CitizenRole::Resident:
             if (is.real || (!woman && rng.chance(0.12f) && !elder && is.tight)) {
-                const Color cap = extra;
-                hat({crown(0.44f, 1.14f, 1.14f), crown(0.8f, 1.08f, 1.08f), crown(1.08f, 0.7f, 0.72f), crown(1.15f, 0.02f, 0.02f)}, cap);
-                skin(mb, {{hd.at + Vec3{0, hd.h * 0.5f, hd.d * 0.7f}, hd.w * 0.9f, 0.004f, cap}, {hd.at + Vec3{0, hd.h * 0.50f, hd.d * 1.55f}, hd.w * 0.62f, 0.003f, cap}}, 8);
+                static const char* cloths[] = {"1E2A44", "24262A", "5B6168", "7A6A4C", "5A2328", "2F4A3A", "C9C4B6", "3C4F6B"}; baseball(mb, hd, palette::hex(cloths[uint32_t(seed) % 8u]), sides);
             }
             break;
         case CitizenRole::Shopper:
@@ -623,7 +637,7 @@ static void draw(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int 
         const int shade = keyed ? look->skin : tone > 0.55f ? 2 : tone > 0.30f ? 1 : 0; const bool east = shade < 2 && face.chance(shade == 1 ? 0.45f : 0.12f);
         b.african = shade == 2 ? face.range(0.72f, 0.95f) : shade == 1 ? 0.12f : 0.0f; b.asian = shade == 2 ? 0.05f : east ? face.range(0.7f, 0.95f) : shade == 1 ? 0.18f : 0.0f;
         static const float kWeights[] = {0.34f, 0.50f, 0.62f, 0.80f}; b.weight = child ? (keyed ? 0.40f + 0.06f * float(look->frame) : 0.48f) : keyed ? kWeights[look->frame & 3] : clampf(0.5f + (wide - 1.0f) * 1.5f, 0.32f, 0.8f); b.muscle = child ? 0.0f : face.range(0.0f, woman ? 0.25f : 0.65f);
-        for (float& v : b.face) { v = (face.range(-1.0f, 1.0f) + face.range(-1.0f, 1.0f)) * 0.36f * (child ? 0.5f : 1.0f); } b.face[12] += east ? 0.15f : 0.0f; b.smile = face.range(0.05f, pose == kCheer || pose == kSitCheer || pose == kBenchCheer ? 0.9f : 0.42f); 
+        for (float& v : b.face) { v = (face.range(-1.0f, 1.0f) + face.range(-1.0f, 1.0f)) * 0.36f * (child ? 0.5f : 1.0f); } for (int k = 0; k < 5; ++k) b.face[k] *= 0.55f; for (int k : {9, 10, 14, 15, 16}) b.face[k] *= 0.75f; if (woman && !child) { b.face[4] -= 0.18f; b.face[6] += 0.16f; b.face[7] += 0.10f; b.face[9] -= 0.28f; b.face[10] -= 0.16f; b.face[11] += 0.16f; } b.face[12] += east ? 0.15f : 0.0f; b.smile = face.range(0.05f, pose == kCheer || pose == kSitCheer || pose == kBenchCheer ? 0.9f : 0.42f); 
 
         Outfit w; const auto mark = [&](int which, const Color& c) { return keyed ? uint8_t(which + 1) : tint(c); };
         w.skinLayer = uint8_t(skinLayer(woman, shade == 2 ? 0.7f : shade == 1 ? 0.4f : 0.1f, elder ? 70.0f : b.old > 0.2f ? 50.0f : 25.0f)); w.skin = mark(Dye::Skin, skinTone); w.hair = w.brow = mark(Dye::Hair, hairTone); w.lashes = woman; if (!woman && stage >= Stage::Adult) { const uint32_t grows = (uint32_t(seed) * 2654435761u >> 11) % 10u; w.beard = gBeard >= 0 ? gBeard : role == CitizenRole::Soldier || role == CitizenRole::Sailor || role == CitizenRole::Officer ? 0 : grows < 3 ? 0 : grows < 6 ? 1 : grows < 8 ? 2 : 3; } w.brows = woman ? face.range(0, 2) * 2 : face.range(0, 3);

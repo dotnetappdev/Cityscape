@@ -2,6 +2,7 @@
 #pragma once
 
 #include "math/scale.h"
+#include "mesh/lettering.h"
 #include "mesh/strokes.h"
 #include "render/mesh.h"
 
@@ -21,8 +22,7 @@ inline std::string cash(int n) { return "$" + std::to_string(n); }
 inline const Color kWhite = palette::hex("EDEEEC"), kSteel = palette::hex("A9AFB4"), kDark = palette::hex("24282C"), kWood = palette::hex("9A6E42"), kGlow = palette::hex("FFF6E4").withAlpha(0.0f), kCool = palette::hex("DDF2FF").withAlpha(0.0f);
 
 inline void words(MeshBuilder& mb, const std::string& s, const Vec3& at, float h, const Color& c) {     // facing +z, centred
-    const float k = h / 5.0f, wide = float(s.size()) * 4.0f - 1.0f;
-    strokes(s, [&](float x0, float y0, float x1, float y1) { mb.addBox(at + Vec3{((x0 + x1) * 0.5f - wide * 0.5f) * k, ((y0 + y1) * 0.5f - 2.5f) * k, 0}, {(x1 - x0) * k, (y1 - y0) * k, 0.012f}, c); });
+    lettering::write(mb, s, h, lettering::block(s, h), c, [&](float x, float y, bool front) { return at + Vec3{x, y, front ? 0.006f : -0.006f}; });
 }
 
 } // namespace cityscape::indoor

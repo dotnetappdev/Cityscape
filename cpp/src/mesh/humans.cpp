@@ -488,7 +488,9 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
       static const char* cuts[] = {"", "afro01", "bob01", "bob02", "Braid01", "long01", "ponytail01", "short01", "short02", "short03", "short04"};
       if (wear.cut != Cut::Bald) if (const Part* h = part(cuts[int(wear.cut)])) { const float brim = mid.y + wear.brim * (hi - lo) * 0.5f; place(*h, 23, h->layer, wear.hair, [&](uint16_t x, uint16_t y, uint16_t z) { if (std::min({rest[x].y, rest[y].y, rest[z].y}) >= brim - 1e-4f) return false;
           // Nothing hangs in front of the eyes.
-          const Vec3 c = (rest[x] + rest[y] + rest[z]) / 3.0f; if (wear.brim < 1.0f && c.z > mid.z + (zf - zb) * 0.02f && c.y < mid.y + wear.brim * (hi - lo) * 0.5f) return false; return !(c.z > mid.z + (zf - zb) * 0.24f && c.y < mid.y + (hi - lo) * 0.13f && std::fabs(c.x) < w * 0.66f); }, [&](uint16_t, Vec3& v) {
+          const Vec3 c = (rest[x] + rest[y] + rest[z]) / 3.0f; if (wear.brim < 1.0f && c.z > mid.z + (zf - zb) * 0.05f && c.y < mid.y - 0.02f * (hi - lo)) return false; return !(c.z > mid.z + (zf - zb) * 0.24f && c.y < mid.y + (hi - lo) * 0.13f && std::fabs(c.x) < w * 0.66f); }, [&](uint16_t, Vec3& v) {
+          // Long hair lies on whatever is being worn, not through it.
+          { const float fall = 1.0f - smoothstepf(lo - 0.55f * (hi - lo), lo + 0.05f * (hi - lo), v.y); v.z += (v.z < mid.z ? -0.26f : 0.16f) * fall; }
           // A fringe is cut off above the eyebrows.
           const float line = eyeY + (hi - lo) * 0.155f, k = smoothstepf(mid.z + (zf - zb) * 0.08f, mid.z + (zf - zb) * 0.30f, v.z) * (1.0f - smoothstepf(w * 0.62f, w * 0.92f, std::fabs(v.x))); if (v.y < line) v.y = lerpf(v.y, line - (line - v.y) * 0.12f, k); if (wear.brim < 1.0f) { const float in = 1.0f - 0.10f * smoothstepf(brim - 0.45f * f.broad, brim, v.y); v.x *= in; v.z = mid.z + (v.z - mid.z) * in; v.y = std::min(v.y, brim); } }); if (detail > 1) comeAway(*h, (P[head] + R[head] * (mid - J[head])), (hi - lo) * 0.5f, (zf - zb) * 0.5f); } }
     if (detail > 1) {

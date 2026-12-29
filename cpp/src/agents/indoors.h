@@ -31,6 +31,7 @@ public:
     // For tests and pictures: straight to a storey, or something to do.
     void visitStorey(int n, bool mine, Life& me) { if (kind_ == Kind::Home) { floor_ = std::clamp(n, 0, 1); blocks_ = storey_[floor_].blocks; open_ = storey_[floor_].open; } else if (kind_ > Kind::Home) { if (n != floor_) layStorey(n); if (mine) { me.flat = homeFlat_ = floor_ * 10 + 2; me.home = building_; own_ = true; layFlat(true); } } }
     int  storey() const { return floor_; }
+    Vec3 size() const { return {W_, H_, D_}; }
     void trial(Life& me);
     void doing(int what, Life& me) { begun_ = -1; act(what, me); }
     Kind kind() const { return kind_; }

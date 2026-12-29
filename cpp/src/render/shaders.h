@@ -6,6 +6,8 @@
 // ---------------------------------------------------------------------------
 #pragma once
 
+#include <string>
+
 namespace cityscape::shaders {
 
 // Common vertex stage: everything in the world is flat-shaded vertex-coloured
@@ -269,6 +271,15 @@ float fbm(vec2 p) {
     for (int i = 0; i < 4; ++i) { s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; }
     return s / 0.9375;
 }
+// The surface of skin at the size of a millimetre: little flat plates with
+// grooves between them, and a pore where grooves meet. Height, 0 to 1.
+float plates(vec2 p) {
+    vec2 c = floor(p), f = p - c; float a = 9.0, b = 9.0;
+    for (int y = -1; y <= 1; ++y) for (int x = -1; x <= 1; ++x) { vec2 g = vec2(x, y), q = g + vec2(hash21(c + g), hash21(c + g + 57.3)) * 0.85 - f; float d = dot(q, q); if (d < a) { b = a; a = d; } else if (d < b) b = d; }
+    return clamp((sqrt(b) - sqrt(a)) * 1.9, 0.0, 1.0);
+}
+float pit(vec2 p, float much) { vec2 c = floor(p), f = p - c; vec2 q = f - 0.25 - 0.5 * vec2(hash21(c + 3.1), hash21(c + 8.7)); return smoothstep(0.24, 0.05, length(q)) * step(1.0 - much, hash21(c + 21.7)); }
+float skinHeight(vec2 p, float pores) { return plates(p) * 0.55 + plates(p * 2.3 + 5.0) * 0.22 + vnoise(p * 0.45) * 0.35 - pit(p * 0.62, pores) * 0.75; }
 vec3 toLinear(vec3 c) { return pow(c, vec3(2.2)); }
 vec3 toGamma(vec3 c)  { return pow(c, vec3(1.0 / 2.2)); }
 // Filmic curve, so bright surfaces roll off into white instead of clipping.
@@ -280,6 +291,8 @@ vec3 tonemap(vec3 x) {
 // Out to the picture. A buffer with room to spare also keeps how much brighter
 // than white something is, for the glow round it.
 uniform float uSpill;
+uniform vec4 uLamps;        // indoors: half the width, the depth and the height of the room, in metres, and how bright its lamps are
+uniform float uLampFloor;   // how high the floor is, in the world
 vec3 finish(vec3 c) { return toGamma(tonemap(c)) + uSpill * max(c - vec3(1.15), vec3(0.0)) * 0.45; }
 
 // Clear air in a direction, without clouds. Distance fades to this.
@@ -308,7 +321,8 @@ vec3 skyAt(vec3 d) {
 }
 )GLSL"
 
-inline constexpr const char* kVertexColorLitFS = R"GLSL(
+// In two halves: Visual C++ takes no text longer than 65535 bytes in one piece.
+inline const std::string kVertexColorLitFSText = std::string(R"GLSL(
 #version 330 core
 )GLSL" CITYSCAPE_SKY_GLSL CITYSCAPE_ROOM_GLSL R"GLSL(
 
@@ -395,6 +409,7 @@ vec3 surfaceTexture(int m, vec3 albedo, vec3 p, vec3 n, inout float roughness) {
     if (m == 0 || m == 4 || m == 9 || m >= 18) return albedo;
     // Bricks, blocks, tiles and slabs were laid out for a coarser scale than the city's.
     if (m == 1 || m == 2 || m == 3 || m == 13 || m == 17) p *= 1.9; else if (m == 11) p *= 1.8;
+    if (m == 2 && uLamps.w > 0.0) p *= 2.6;          // a wall one is standing next to has bricks of the real size
     vec3 an = abs(n);
     vec2 uv = an.y > 0.75 ? p.xz : (an.x > an.z ? p.zy : p.xy);
     float grime = 0.86 + 0.28 * fbm(uv * 1.7);
@@ -631,6 +646,7 @@ float sunVisibility(vec3 worldPos, float ndl) {
     return lit / 9.0;
 }
 
+)GLSL") + R"GLSL(
 float distributionGGX(float ndh, float roughness) {
     float a  = roughness * roughness;
     float a2 = a * a;
@@ -659,7 +675,7 @@ void main() {
     { vec2 du = vec2(dFdx(onPane.x), dFdy(onPane.x)), dv = vec2(dFdx(onPane.y), dFdy(onPane.y)); vec3 px = dFdx(vWorldPos), py = dFdy(vWorldPos);
       float det = du.x * dv.y - du.y * dv.x; paneWide = length(px * dv.y - py * dv.x) / max(abs(det), 1e-12); paneUp = length(py * du.x - px * du.y) / max(abs(det), 1e-12); pixel = length(px) + length(py); }
     if (pane) { person = 0; roughness = 0.11; metalness = 0.0; specular = 0.59; }
-    vec3 worn = vec3(0.0), strand = vec3(0.0); float thin = 0.0, shut = 1.0, shine = 0.0;
+    vec3 worn = vec3(0.0), strand = vec3(0.0); float thin = 0.0, shut = 1.0, shine = 0.0; vec3 under = n;
     int hairs = person == 25 ? 1 : person == 26 ? 2 : person == 29 ? 3 : 0; if (hairs > 0) person = 23;      // thin layers over the hair, and loose locks
     if (person >= 21) {
         // Skin, cloth, hair or an eye, from the photographs, dyed if a dye is given.
@@ -686,13 +702,34 @@ void main() {
             // Only some of the strands, fewer the further out; none at all once they are too fine to see.
             float lane = vTex.x * 420.0, fine = max(length(dx), length(dy)) * 420.0; if (fine > 1.6 || photo.a < 0.5) discard; float id = floor(lane), run = vnoise(vec2(id * 7.31, vTex.y * 26.0 + hash21(vec2(id, 3.0)) * 40.0));
             if (run < (hairs == 1 ? 0.52 : 0.70) || abs(fract(lane) - 0.5) > 0.42) discard; ratio *= 1.10;
-        } else if (hairs == 0 && person == 23 && photo.a < (layer == 15 ? 0.28 : 0.42)) discard;
+        } else if (hairs == 0 && person == 23) {
+            // Eyebrows thin out at the edges; the rest is cut out more sharply.
+            if (layer < 34) { float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (photo.a < 0.06 + 0.72 * grain) discard; } else if (photo.a < 0.42) discard;
+        }
         if (dye > 0) {
             if (person == 21) worn = clamp(worn * mix(vec3(1.0), wanted / max(usual, vec3(0.02)), 0.85), 0.0, 1.0);
-            else if (person == 23) worn = wanted * (shine > 0.0 ? 0.16 + 0.84 * ratio : clamp(0.25 + 0.75 * ratio, 0.35, 2.2));
+            else if (person == 23) worn = mix(vec3(dot(wanted, kLum)), wanted, 0.70) * (shine > 0.0 ? 0.16 + 0.84 * ratio : clamp(0.25 + 0.75 * ratio, 0.35, 2.2));
             else worn = wanted * clamp(0.15 + 0.85 * ratio, 0.20, 1.35);
         }
-        if (person == 21) worn = mix(worn, vec3(dot(worn, kLum)) * vec3(1.12, 0.98, 0.90), 0.16) * 0.95 / (1.0 + 0.95 * dot(worn, kLum));      // the palest skin still has to show its shape
+        if (person == 21) {
+            worn *= 0.92 / (1.0 + 0.42 * dot(worn, kLum));                                   // the palest skin still has to show its shape
+            worn = mix(vec3(dot(worn, kLum)), worn, 0.82);                                    // the photographs run to orange
+            // The fuzz under and round an eyebrow.
+            if (sharp >= 0) { float side0 = abs(at.y - 0.5), arch = 0.526 - 0.010 * smoothstep(0.03, 0.085, side0) + 0.020 * smoothstep(0.085, 0.13, side0); float d = (at.x - arch) / 0.0125, stroke = 0.55 + 0.9 * vnoise(vec2(at.x * 260.0 + at.y * 420.0, at.y * 760.0)); worn *= mix(vec3(1.0), vec3(0.36, 0.29, 0.25), clamp(exp(-d * d) * smoothstep(0.024, 0.040, side0) * (1.0 - smoothstep(0.105, 0.135, side0)) * stroke * 0.62, 0.0, 0.8)); }
+            // Blood near the surface, and none of it even: nose, cheeks, ears, chin, knuckles, and blotches everywhere.
+            float own = hash21(vec2(float(dye) * 1.7, float(layer) + 2.0)), side = abs(at.y - 0.5), flush = 0.0; float pale = smoothstep(0.10, 0.45, dot(worn, kLum));
+            if (sharp >= 0) {
+                vec2 q = (at - vec2(0.655, 0.5)) / vec2(0.055, 0.045); flush += 0.75 * exp(-dot(q, q));
+                q = vec2(at.x - 0.655, side - 0.115) / vec2(0.060, 0.055); flush += (0.45 + 0.75 * own) * exp(-dot(q, q));
+                q = vec2(at.x - 0.59, side - 0.21) / vec2(0.06, 0.035); flush += 0.9 * exp(-dot(q, q)); q = (at - vec2(0.835, 0.5)) / vec2(0.035, 0.05); flush += 0.45 * exp(-dot(q, q));
+                // Thinner, darker skin round the eyes.
+                q = vec2(at.x - 0.585, side - 0.075) / vec2(0.030, 0.045); worn *= mix(vec3(1.0), vec3(0.86, 0.79, 0.82), exp(-dot(q, q)) * (0.45 + 0.5 * fract(own * 7.0)));
+            }
+            float blotch = fbm(vTex * 46.0 + own * 9.0) - 0.5, speck = vnoise(vTex * 330.0) - 0.5; flush = flush * (0.75 + blotch * 1.1) + blotch * 0.75;
+            worn *= mix(vec3(1.0), vec3(1.07, 0.80, 0.76), clamp(flush * mix(0.45, 0.85, pale), -0.5, 1.2)); worn *= 1.0 + speck * 0.07 + (fbm(vTex * 17.0 + 3.0) - 0.5) * 0.14;
+            // Freckles on some of the fair, over the nose and cheeks.
+            float dots = max(length(dx), length(dy)) / wide.x * 300.0; if (sharp >= 0 && pale > 0.3 && fract(own * 13.0) > 0.62 && dots < 1.2) { vec2 q = vec2(at.x - 0.645, side - 0.05) / vec2(0.070, 0.13); float f = pit(vTex * 300.0, 0.42) * 0.8 + pit(vTex * 190.0 + 4.0, 0.30); worn *= mix(vec3(1.0), vec3(0.72, 0.55, 0.42), clamp(f * exp(-dot(q, q)) * 0.85 * (1.0 - dots * 0.6), 0.0, 0.8)); }
+        }
         if (person == 21) worn *= 0.10 + 0.90 * smoothstep(0.015, 0.115, vSurface.z);      // the inside of the mouth
         if (beard > 0 && sharp >= 0) {
             // Over the jaw, the chin and the lip, thicker the longer it has been left.
@@ -716,10 +753,22 @@ void main() {
             vec3 slope = sign(det) * (hx * r1 + hy * r2) * (person == 21 ? 0.0007 : 0.0004); float steep = length(slope) / max(abs(det), 1e-12); slope *= min(1.0, 0.45 / max(steep, 1e-4));
             n = normalize(n * abs(det) - slope * smoothstep(0.012, 0.002, length(dx) + length(dy)));
             if (person == 21) {
-                roughness = 0.44; specular = 0.26;
+                roughness = 0.46; specular = 0.24;
                 // Ears are thin enough for the sun to shine through.
                 vec2 ear = min(abs(at - vec2(0.59, 0.29)), abs(at - vec2(0.59, 0.71))); thin = (1.0 - smoothstep(0.06, 0.10, ear.x)) * (1.0 - smoothstep(0.03, 0.06, ear.y));
             } else { roughness = 0.40; n = normalize(n + vec3(0.0, 0.55, 0.0) + v * 0.25); }
+        }
+        if (person == 21) {
+            under = n; vec2 ds = dFdx(vTex), dt = dFdy(vTex); float side = abs(at.y - 0.5), oil = 0.35;
+            // Forehead, nose and chin are oily, cheeks are dry.
+            if (sharp >= 0) oil = mix(0.30, 1.0, smoothstep(0.13, 0.03, side) * smoothstep(0.44, 0.50, at.x) * (1.0 - smoothstep(0.86, 0.92, at.x)));
+            const float kFine = 560.0; float foot = max(length(ds), length(dt)) * kFine, near = 1.0 - smoothstep(0.35, 1.3, foot);
+            if (near > 0.0) {
+                vec2 q = vTex * kFine; float pores = sharp >= 0 ? mix(0.25, 0.75, smoothstep(0.16, 0.06, side)) : 0.12, h0 = skinHeight(q, pores), e = max(0.12, foot * 0.5); float gu = (skinHeight(q + vec2(e, 0.0), pores) - h0) / e, gv = (skinHeight(q + vec2(0.0, e), pores) - h0) / e;
+                vec3 sx = dFdx(vWorldPos), sy = dFdy(vWorldPos), c2 = cross(sy, n), c1 = cross(n, sx); float det = dot(sx, c2); vec3 along = c2 * ds.x + c1 * dt.x, up2 = c2 * ds.y + c1 * dt.y; float even2 = inversesqrt(max(max(dot(along, along), dot(up2, up2)), 1e-20)) * sign(det);
+                n = normalize(n - (along * gu + up2 * gv) * even2 * 0.25 * near); worn *= 1.0 + (h0 - 0.45) * 0.20 * near; roughness += (0.45 - h0) * 0.16 * near;
+            }
+            roughness = clamp(roughness + mix(0.10, -0.08, oil), 0.30, 0.80); specular *= mix(0.75, 1.35, oil);
         }
     }
 
@@ -804,8 +853,9 @@ void main() {
     vec3 scatter = vec3(0.0);
     if (material == 18) {
         // Skin: light bleeds past the edge of the shadow, reddest furthest in.
-        float w = dot(n, l);
-        scatter = (max(vec3(0.0), (vec3(w) + vec3(0.27, 0.17, 0.13)) / (1.0 + vec3(0.27, 0.17, 0.13))) - vec3(ndl)) * visible;
+        // Red goes deepest, so it hardly sees the pores; blue stays near the top.
+        float w = dot(under, l), top = dot(n, l); const vec3 kDeep = vec3(0.42, 0.20, 0.12); vec3 each = mix(vec3(top), vec3(w), vec3(0.85, 0.55, 0.35));
+        scatter = (max(vec3(0.0), (each + kDeep) / ((1.0 + kDeep) * (1.0 + kDeep * 0.35))) - vec3(ndl)) * visible;
         scatter += vec3(1.0, 0.22, 0.10) * thin * max(0.0, -w) * 0.45;
     }
     wrapped *= visible;
@@ -839,6 +889,17 @@ void main() {
     vec3 reflected  = skyCol * envFresnel * gloss;
 
     vec3 lit = diffuse + direct + reflected;
+    if (uLamps.w > 0.0) {
+        // The lamps in the ceiling, the nearest few of them: light that comes from
+        // somewhere, so that a brow shades an eye and a chin shades a neck.
+        const float kM = 0.1163; vec3 p = (vWorldPos - vec3(0.0, uLampFloor, 0.0)) / kM; vec2 cell = vec2(3.0, 2.7), base = floor(p.xz / cell); vec3 soft = vec3(0.0), glint = vec3(0.0); vec3 deep = person == 21 ? vec3(0.45, 0.22, 0.14) : person == 22 ? vec3(0.12) : vec3(0.03);
+        for (int j = -1; j <= 1; ++j) for (int i = -1; i <= 1; ++i) {
+            vec2 c = (base + vec2(i, j) + 0.5) * cell; c.x = clamp(c.x, -uLamps.x + 0.8, uLamps.x - 0.8); c.y = clamp(c.y, 0.8, uLamps.y - 0.8); vec3 to = vec3(c.x, uLamps.z - 0.05, c.y) - p; float d2 = dot(to, to); vec3 dir = to * inversesqrt(max(d2, 0.01)); float fall = max(dir.y, 0.0) / (1.0 + d2 * 0.42);
+            float w = dot(under, dir), t2 = dot(n, dir); vec3 each = mix(vec3(t2), vec3(w), person == 21 ? vec3(0.85, 0.55, 0.35) : vec3(0.0)); soft += fall * max(vec3(0.0), (each + deep) / ((1.0 + deep) * (1.0 + deep)));
+            vec3 hh = normalize(dir + v); float nh = max(dot(n, hh), 0.0), r2 = max(roughness, 0.16); glint += fall * distributionGGX(nh, r2) * max(t2, 0.0) * (0.04 + 0.96 * pow(1.0 - max(dot(v, hh), 0.0), 5.0));
+        }
+        float hold = person >= 21 ? mix(0.35, 1.0, shut) : 1.0, seen2 = mix(0.38, 1.0, visible); lit += (albedo * (1.0 - metalness) * soft * hold + glint * (person == 21 ? 0.55 : person == 24 ? 2.2 : 0.22) * specular * 1.6) * sunCol * uLamps.w * seen2;
+    }
     if (shine > 0.0) {
         // Hair shines in two bands across the strands: one the colour of the light, one its own.
         vec3 up = vec3(0.0, 1.0, 0.0); vec3 t1 = normalize(strand + n * (0.10 + (shine - 1.0) * 0.16)), t2 = normalize(strand - n * (0.14 - (shine - 1.0) * 0.16)), hs = normalize(l + v), ha = normalize(up + v);
@@ -846,7 +907,12 @@ void main() {
         lit = lit - direct * 0.8 + sunCol * visible * smoothstep(-0.2, 0.5, dot(n, l)) * shut * (vec3(0.034) * pow(a1, 90.0) + albedo * 0.36 * pow(a2, 22.0)) * shine + skyCol * open * shut * pow(b1, 40.0) * (vec3(0.016) + albedo * 0.18) * shine;
     }
     if (material == 19) lit += albedo * (ambient * 0.5 + sunCol * visible * 0.12) * pow(1.0 - ndv, 3.0) * 0.8;
-    if (material == 18) lit += vec3(0.26, 0.15, 0.11) * albedo * ambient * pow(1.0 - ndv, 2.0);
+    if (material == 18) {
+        lit += vec3(0.30, 0.15, 0.10) * albedo * ambient * pow(1.0 - ndv, 2.0);
+        // A thin film of oil over it all: a tighter second shine, from the sun and from the sky overhead.
+        float film = distributionGGX(ndh, max(0.22, roughness * 0.62)) * geometrySmith(ndv, ndl, roughness) / max(4.0 * ndv * ndl, 1e-4) * ndl; lit += sunCol * visible * film * 0.028 * specular * 2.2;
+        vec3 bounce = reflect(-v, n); lit += skyCol * open * shut * smoothstep(0.10, 0.95, bounce.y) * (0.020 + 0.30 * pow(1.0 - ndv, 5.0)) * specular * 3.2;
+    }
     if (person == 24) {
         // An eye is a wet ball: the sky and the sun shine back off it, and the
         // lid throws a soft shadow over the top.
@@ -963,7 +1029,7 @@ void main() {
         lit = mix(lit, vec3(3.2, 2.3, 1.35), lampOn * supplied);
     } else {
         // Painted lamps are bulbs, not beacons, until it gets dark.
-        lit = mix(lit, albedo * mix(0.9, 1.9, dark), 1.0 - vColor.a);
+        lit = mix(lit, albedo * mix(0.9, 1.9, max(dark, uLamps.w > 0.0 ? 0.6 : 0.0)), 1.0 - vColor.a);
     }
 
     if (uFieldStrength > 0.0) {
@@ -995,6 +1061,7 @@ void main() {
     FragColor = vec4(lit * uTint.rgb, uTint.a);
 }
 )GLSL";
+inline const char* const kVertexColorLitFS = kVertexColorLitFSText.c_str();
 
 // Water gets its own pass: a moving surface, depth-tinted and translucent.
 inline constexpr const char* kWaterVS = R"GLSL(

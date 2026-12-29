@@ -47,11 +47,12 @@ void ShadowMap::destroy() {
 
 void ShadowMap::fit(const Vec3& centre, float radius, const Vec3& sunDirection) {
     const Vec3 dir = sunDirection.normalised();
-    const float span = std::max(radius, 4.0f);
+    const bool room = radius < 3.0f;            // a room needs nothing like the depth that a town does
+    const float span = room ? radius : std::max(radius, 4.0f);
 
     // Stand the light far enough back that nothing between it and the box is
     // clipped away: a tower behind the camera still has to cast into view.
-    const float back = span * 2.4f + 40.0f;
+    const float back = room ? 4.0f : span * 2.4f + 40.0f;
     const Vec3 eye = centre + dir * back;
 
     // Any up vector will do except one parallel to the light.

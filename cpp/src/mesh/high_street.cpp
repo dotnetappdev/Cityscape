@@ -1,11 +1,11 @@
 #include "mesh/high_street.h"
-#include "mesh/strokes.h"
+#include "mesh/lettering.h"
 #include "render/color.h"
 #include <cmath>
 namespace cityscape::highstreet {
 namespace {
 Color lit(const char* c, float a = 0.0f) { return palette::hex(c).withAlpha(a); }
-void sign(MeshBuilder& mb, const std::string& s, const Vec3& at, float h, const Color& c, float deep = 0.03f) { const float k = h / 5.0f, wide = float(s.size()) * 4.0f - 1.0f; strokes(s, [&](float x0, float y0, float x1, float y1) { mb.addBox(at + Vec3{((x0 + x1) * 0.5f - wide * 0.5f) * k, ((y0 + y1) * 0.5f - 2.5f) * k, 0}, {(x1 - x0) * k, (y1 - y0) * k, deep}, c); }); }
+void sign(MeshBuilder& mb, const std::string& s, const Vec3& at, float h, const Color& c, float deep = 0.03f) { lettering::write(mb, s, h, lettering::block(s, h), c, [&](float x, float y, bool front) { return at + Vec3{x, y, front ? deep * 0.5f : -deep * 0.5f}; }); }
 void pane(MeshBuilder& mb, const Vec3& at, float w, float h, const Color& frame) { mb.addBox(at + Vec3{0, 0, 0.005f}, {w + 0.06f, h + 0.06f, 0.05f}, frame); mb.pushSurface(surfaces::Glass); mb.addPanel(at + Vec3{0, 0, 0.034f}, w, h, palette::GlassDay.withAlpha(0.06f)); mb.popSurface(); }
 void sides(MeshBuilder& mb, const Vec3& at, const Vec3& body, int floors, float floor, const Color& frame) { for (int side = 0; side < 3; ++side) { mb.pushMatrix(); mb.translate(at); mb.rotateY(90.0f + 90.0f * float(side)); const float out = side == 1 ? body.z * 0.5f : body.x * 0.5f, wide = side == 1 ? body.x : body.z; const int n = std::max(2, int(wide / 0.9f)); for (int f = 0; f < floors; ++f) for (int i = 0; i < n; ++i) pane(mb, {wide * ((float(i) + 0.5f) / float(n) - 0.5f), float(f) * floor + 0.62f, out}, 0.28f, 0.42f, frame); mb.popMatrix(); } }
 }
