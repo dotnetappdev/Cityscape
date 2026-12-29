@@ -49,3 +49,4 @@ unity/.vs/
 .DS_Store
 Thumbs.db
 cityscape-settings.txt
+__pycache__/
