@@ -66,7 +66,7 @@ void Studio::shade(const Camera& camera, const Vec3& sun, float sunny, int sampl
     gl::Disable(gl::BLEND); gl::Enable(gl::DEPTH_TEST); gl::Enable(gl::CULL_FACE); gl::DepthMask(gl::TRUE_);
 }
 
-void Studio::finish(float glow) {
+void Studio::finish(float glow, const Vec4& lens) {
     if (!on_) return; on_ = false; gl::screenTarget = gl::windowTarget;
     gl::BindFramebuffer(gl::READ_FRAMEBUFFER, many_); gl::BindFramebuffer(gl::DRAW_FRAMEBUFFER, one_); gl::BlitFramebuffer(0, 0, w_, h_, 0, 0, w_, h_, gl::COLOR_BUFFER_BIT, gl::NEAREST);
     gl::Disable(gl::DEPTH_TEST); gl::Disable(gl::CULL_FACE); gl::Disable(gl::BLEND);
@@ -76,7 +76,7 @@ void Studio::finish(float glow) {
     gl::Enable(gl::BLEND); gl::BlendFunc(gl::ONE, gl::ONE); spread_.set("uFirst", 0.0f);
     for (int i = 3; i >= 0; --i) { gl::BindFramebuffer(gl::FRAMEBUFFER, glow_[i].fbo); gl::Viewport(0, 0, glow_[i].w, glow_[i].h); hand(0, glow_[i + 1].texture); spread_.set("uTexel", Vec2{0.5f / float(glow_[i + 1].w), 0.5f / float(glow_[i + 1].h)}); full(spread_); }
     gl::Disable(gl::BLEND); gl::BindFramebuffer(gl::FRAMEBUFFER, gl::windowTarget); gl::Viewport(0, 0, w_, h_);
-    final_.bind(); hand(0, colour_); hand(1, glow_[0].texture); final_.set("uPicture", 0); final_.set("uGlow", 1); final_.set("uAmount", glow); final_.set("uTexel", Vec2{1.0f / float(w_), 1.0f / float(h_)}); full(final_);
+    final_.bind(); hand(0, colour_); hand(1, glow_[0].texture); final_.set("uPicture", 0); final_.set("uGlow", 1); final_.set("uAmount", glow); hand(2, depth_); final_.set("uDepth", 2); final_.set("uLens", lens); final_.set("uTexel", Vec2{1.0f / float(w_), 1.0f / float(h_)}); full(final_);
     gl::Enable(gl::DEPTH_TEST); gl::Enable(gl::CULL_FACE); gl::Clear(gl::DEPTH_BUFFER_BIT);
 }
 

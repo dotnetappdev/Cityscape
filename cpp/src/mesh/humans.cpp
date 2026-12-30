@@ -2,6 +2,8 @@
 #include "platform/gl.h"
 #include "render/color.h"
 
+#include <map>
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -144,6 +146,9 @@ static void wardrobe(Player& a, const std::vector<uint8_t>& body, const std::vec
     const auto main = [](const std::vector<Vec3>& all) { Vec3 best{}; int most = -1; const size_t step = std::max<size_t>(1, all.size() / 220); for (size_t i = 0; i < all.size(); i += step) { int n = 0; Vec3 sum{}; for (size_t k = 0; k < all.size(); k += step) if ((all[i] - all[k]).length() < 0.05f + 0.25f * all[i].length()) { ++n; sum += all[k]; } if (n > most) { most = n; best = sum / float(n); } } return best; };
     std::vector<Vec3> cloth, locks; bool clear = false; float crown = -1e9f; for (size_t i = 0; i < N; ++i) if (a.kind[i] == 0) crown = std::max(crown, a.p[i].y); bool cards = false; for (uint8_t k : a.kind) cards = cards || k == 2;
     for (size_t i = 0; i < N; ++i) { const float u = float(a.uv[i * 2]) / 65535.0f, v = float(a.uv[i * 2 + 1]) / 65535.0f; if (a.kind[i] == 1 && !a.lower[i]) { if (a.bi[i * 4] != uint8_t(g.boneOf["waist"]) && (a.bi[i * 4] != uint8_t(g.boneOf["chest"]) || a.p[i].y > a.joint[size_t(g.boneOf["neck"])].y - 1.1f)) continue; const Vec3 s = small(body, u, v, clear); if (!clear) cloth.push_back(s); } else if (cards ? a.kind[i] == 2 : a.kind[i] == 0 && a.p[i].y > crown - 0.45f) { const Vec3 s = small(cards ? hair : head, u, v, clear); if (!clear) locks.push_back(s); } }
+    // An open collar shows skin, though it is in the picture of the clothes.
+    std::vector<Vec3> face; for (size_t i = 0; i < N; ++i) if (a.kind[i] == 0 && a.p[i].y < (a.eye[0].y + a.eye[1].y) * 0.5f) { const Vec3 s = small(head, float(a.uv[i * 2]) / 65535.0f, float(a.uv[i * 2 + 1]) / 65535.0f, clear); face.push_back(s); }
+    const Vec3 skin = main(face); const float neckY = a.joint[size_t(g.boneOf["neck"])].y; for (size_t i = 0; i < N; ++i) if (a.kind[i] == 1 && !a.lower[i] && a.p[i].z > a.joint[size_t(g.boneOf["neck"])].z && a.p[i].y > neckY - 1.3f && std::abs(a.p[i].x) < 0.75f) { const Vec3 s = small(body, float(a.uv[i * 2]) / 65535.0f, float(a.uv[i * 2 + 1]) / 65535.0f, clear); const float sum = s.x + s.y + s.z, all = skin.x + skin.y + skin.z; if (sum > all * 0.55f && sum < all * 1.7f && (s * (1.0f / sum) - skin * (1.0f / all)).length() < 0.10f) a.kind[i] = 3; }
     const Vec3 k = main(cloth), l = main(locks); const float dark = l.x * 0.30f + l.y * 0.59f + l.z * 0.11f; a.dyes = a.skin < 2 && a.stage < 4 && !locks.empty() && dark > 0.002f && dark < 0.06f;       // fair hair is too like skin to be told from it
     a.key[0] = k.x; a.key[1] = k.y; a.key[2] = k.z; a.key[3] = (a.job == "football" ? 2.0f : a.name.rfind("Business_Male", 0) == 0 ? 3.0f : a.name == "Male_Adult_05" ? 4.0f : 1.0f) + std::min(dark, 0.9f);
 }
@@ -152,6 +157,56 @@ int castFor(bool woman, int stage, int skin, const std::string& job, uint32_t se
     static thread_local std::vector<int> pool; pool.clear(); for (size_t i = 0; i < gCast.size(); ++i) { const Player& p = gCast[i]; if ((p.woman != 0) == woman && p.stage == stage && p.skin == skin && p.job == job) pool.push_back(int(i)); }
     if (pool.empty()) return -1; seed = (seed ^ seed >> 15) * 2654435761u; return pool[(seed >> 8) % pool.size()];
 }
+// Some of the pictures of hair have solid black patches where nothing was painted.
+// They are filled, block by block, with the nearest hair there is.
+static void mendHair(std::vector<uint8_t>& px) {
+    size_t from = 0; for (int side = 1024; side >= 32; from += size_t(side) * size_t(side) / 2, side /= 2) {
+        const int n = side / 4; const size_t many = size_t(n) * size_t(n); if (from + many * 8 > px.size()) return; uint8_t* b = px.data() + from; std::vector<uint8_t> state(many, 0);      // 1 good, 2 all black, 3 part black
+        const auto ends = [&](size_t i, int e) { return unsigned(b[i * 8 + size_t(e) * 2]) | unsigned(b[i * 8 + size_t(e) * 2 + 1]) << 8; }; const auto dark = [](unsigned c) { return (c >> 11) <= 0 && (c >> 5 & 63) <= 1 && (c & 31) <= 0; };
+        for (size_t i = 0; i < many; ++i) { const unsigned c0 = ends(i, 0), c1 = ends(i, 1); int seen = 0, black = 0, clear = 0; for (int k = 0; k < 16; ++k) { const int q = b[i * 8 + 4 + size_t(k / 4)] >> (k % 4 * 2) & 3; if (c0 <= c1 && q == 3) { ++clear; continue; } ++seen; if (q == 0 ? dark(c0) : q == 1 ? dark(c1) : dark(c0) && dark(c1)) ++black; } state[i] = seen == 0 ? 0 : black == 16 ? 2 : black ? 3 : clear == 0 ? 1 : 0; }
+        // A lone black block is a shadow or a lash; a run of them is a hole.
+        std::vector<int> near(many, -1), line; const auto each = [&](int i, auto&& f) { const int x = i % n, y = i / n; if (x) f(i - 1); if (x + 1 < n) f(i + 1); if (y) f(i - n); if (y + 1 < n) f(i + n); };
+        std::vector<uint8_t> hole(many, 0); for (size_t i = 0; i < many; ++i) if (state[i] == 2) { int by = 0; each(int(i), [&](int k) { by += state[size_t(k)] == 2; }); if (by >= 2 || side <= 256) hole[i] = 1; }
+        for (int pass = 0; pass < 2; ++pass) { const auto was = hole; for (size_t i = 0; i < many; ++i) if (!hole[i] && (state[i] == 3 || state[i] == 2)) each(int(i), [&](int k) { if (was[size_t(k)]) hole[i] = 1; }); }
+        for (size_t i = 0; i < many; ++i) if (state[i] == 1 && !hole[i]) { near[i] = int(i); line.push_back(int(i)); }
+        for (size_t at = 0; at < line.size(); ++at) each(line[at], [&](int k) { if (near[size_t(k)] < 0) { near[size_t(k)] = near[size_t(line[at])]; line.push_back(k); } });
+        const std::vector<uint8_t> was(b, b + many * 8); for (size_t i = 0; i < many; ++i) if (hole[i] && near[i] >= 0) {
+            const uint8_t* s = &was[size_t(near[i]) * 8]; const bool cut = ends(i, 0) <= ends(i, 1) && state[i] == 3; std::memcpy(b + i * 8, s, 4); if (!cut) { std::memcpy(b + i * 8 + 4, s + 4, 4); continue; }
+            unsigned a = ends(i, 0), c = ends(i, 1); if (a > c) for (int k = 0; k < 2; ++k) std::swap(b[i * 8 + size_t(k)], b[i * 8 + 2 + size_t(k)]);
+        }
+    }
+}
+
+// Nobody in the street stares with their mouth open: the lids come down a little and
+// the lips meet. Then the outline is rounded off, by cutting the longer sides in two
+// wherever the skin or the cloth turns, and setting the new corner out on the curve.
+static void refine(Player& a, float tall) {
+    const auto shift = [&](int mood, float by) { for (size_t k = 0; k < a.moods[mood].at.size(); ++k) a.p[a.moods[mood].at[k]] += a.moods[mood].by[k] * by; };
+    shift(0, 0.17f); for (Vec3& v : a.moods[0].by) v = v * 0.83f; shift(1, -0.13f); shift(3, 0.14f);
+    // Hair is lit as one round head of it, not as the few flat cards that it is made of.
+    if (a.job.empty()) { const Vec3 mid{0, (a.eye[0].y + a.eye[1].y) * 0.5f + 0.1f, a.joint[size_t(g.boneOf["head"])].z}; for (size_t i = 0; i < a.p.size(); ++i) if (a.kind[i] == 2) { Vec3 out = a.p[i] - mid; if (out.y < 0) out.y *= 0.2f; out = out.normalised(); const Vec3 own = dot(a.n[i], a.n[i]) > 0.2f ? a.n[i] : out; a.n[i] = (out + own * (dot(own, out) < 0 ? -0.45f : 0.45f)).normalised(); } }
+    for (int pass = 0; pass < 2; ++pass) {
+        const size_t was = a.p.size(); if (was > 40000) return; const float least = tall * (pass ? 0.012f : 0.016f); std::unordered_map<uint64_t, uint16_t> made; std::vector<std::array<float, 3 * Features::Count>> feel(was); std::vector<uint8_t> hit(was, 0);
+        for (int m = 0; m < Features::Count; ++m) for (size_t k = 0; k < a.moods[m].at.size(); ++k) { const uint16_t v = a.moods[m].at[k]; hit[v] = 1; const Vec3& d = a.moods[m].by[k]; feel[v][size_t(m) * 3] += d.x; feel[v][size_t(m) * 3 + 1] += d.y; feel[v][size_t(m) * 3 + 2] += d.z; }
+        std::map<std::array<int, 6>, int> welds; const auto cut = [&](uint16_t x, uint16_t y) -> int {
+            if (a.kind[x] == 2 || a.kind[y] == 2 || a.ball[x] || a.ball[y]) return -1; const Vec3 d = a.p[y] - a.p[x]; const float turn = dot(a.n[x], a.n[y]); if (d.length() < least || turn > 0.955f || turn < 0.0f) return -1;
+            const uint64_t key = uint64_t(std::min(x, y)) << 16 | std::max(x, y); if (const auto it = made.find(key); it != made.end()) return it->second; const uint16_t v = uint16_t(a.p.size());
+            // On the curve: the middle, laid on to the plane at each end, and most of the way between those.
+            const Vec3 mid = (a.p[x] + a.p[y]) * 0.5f, on = (mid - a.n[x] * dot(mid - a.p[x], a.n[x]) + mid - a.n[y] * dot(mid - a.p[y], a.n[y])) * 0.5f; Vec3 at = mid + (on - mid) * 0.62f; const Vec3 off = at - mid; if (off.length() > d.length() * 0.16f) at = mid + off * (d.length() * 0.16f / off.length());
+            a.p.push_back(at); a.n.push_back((a.n[x] + a.n[y]).normalised()); for (size_t q = 0; q < 2; ++q) a.uv.push_back(uint16_t((int(a.uv[size_t(x) * 2 + q]) + int(a.uv[size_t(y) * 2 + q])) / 2)); a.kind.push_back(std::max(a.kind[x], a.kind[y])); a.ball.push_back(0); if (!a.lower.empty()) a.lower.push_back(a.lower[x]);
+            float share[256] = {}; for (uint16_t e : {x, y}) for (size_t q = 0; q < 4; ++q) share[a.bi[size_t(e) * 4 + q]] += float(a.bq[size_t(e) * 4 + q]) * 0.5f; int left = 255; uint8_t bone[4]; int amount[4]; float all = 0; for (int q = 0; q < 4; ++q) { int best = 0; for (int k = 1; k < 256; ++k) if (share[k] > share[best]) best = k; bone[q] = uint8_t(best); amount[q] = int(share[best] * 100); all += share[best]; share[best] = 0; }
+            for (int q = 3; q >= 0; --q) { const int w = q ? int(float(amount[q]) * 2.55f / std::max(1.0f, all) + 0.5f) : left; amount[q] = std::clamp(w, 0, left); left -= amount[q]; } for (int q = 0; q < 4; ++q) { a.bi.push_back(bone[q]); a.bq.push_back(uint8_t(amount[q])); }
+            if (hit[x] || hit[y]) for (int m = 0; m < Features::Count; ++m) { const size_t c = size_t(m) * 3; const Vec3 by = Vec3{feel[x][c] + feel[y][c], feel[x][c + 1] + feel[y][c + 1], feel[x][c + 2] + feel[y][c + 2]} * 0.5f; if (by.length() > 1e-6f) { a.moods[m].at.push_back(v); a.moods[m].by.push_back(by); } }
+            const std::array<int, 6> where{int(std::lround(at.x * 400)), int(std::lround(at.y * 400)), int(std::lround(at.z * 400)), 0, 0, 0}; a.weld.push_back(welds.try_emplace(where, int(v)).first->second); made[key] = v; return v; };
+        const std::vector<uint16_t> tri = std::move(a.lod[0]); a.lod[0].clear();
+        for (size_t t = 0; t + 2 < tri.size(); t += 3) {
+            const uint16_t c[3] = {tri[t], tri[t + 1], tri[t + 2]}; int m[3]; int many = 0; for (int k = 0; k < 3; ++k) many += (m[k] = cut(c[k], c[(k + 1) % 3])) >= 0; const auto put = [&](int x, int y, int z) { for (int q : {x, y, z}) a.lod[0].push_back(uint16_t(q)); };
+            if (many == 0) put(c[0], c[1], c[2]); else if (many == 3) { put(c[0], m[0], m[2]); put(m[0], c[1], m[1]); put(m[2], m[1], c[2]); put(m[0], m[1], m[2]); }
+            else for (int k = 0; k < 3; ++k) { const int x = c[k], y = c[(k + 1) % 3], z = c[(k + 2) % 3], xy = m[k], yz = m[(k + 1) % 3], zx = m[(k + 2) % 3]; if (many == 1 && xy >= 0) { put(x, xy, z); put(xy, y, z); } if (many == 2 && xy < 0) { put(x, y, yz); put(x, yz, zx); put(zx, yz, z); } }
+        }
+    }
+}
+
 static void loadCast(std::string path, const char* file) {
     const size_t cut = path.rfind("people.bin"); if (cut == std::string::npos) return; path.replace(cut, 10, file); std::ifstream in(path, std::ios::binary); char magic[8] = {}; if (!in.read(magic, 8) || std::memcmp(magic, "CAST0001", 8)) return;
     bool ok = true; const auto raw = [&](void* to, size_t n) { if (ok && !in.read(static_cast<char*>(to), std::streamsize(n))) ok = false; if (!ok) std::memset(to, 0, n); }; const auto u8 = [&] { uint8_t v; raw(&v, 1); return int(v); }; const auto u32 = [&] { uint32_t v; raw(&v, 4); return v; }; const auto f32 = [&] { float v; raw(&v, 4); return v; };
@@ -168,7 +223,7 @@ static void loadCast(std::string path, const char* file) {
         f->broad = clampf((p.joint[l] - p.joint[r]).length() / (a - b).length(), 0.3f, 1.3f); p.figure = f; all.push_back(std::move(p));
     }
     std::vector<std::vector<uint8_t>> pictures, lie; for (uint32_t i = 0; i < many * 4 && ok; ++i) { std::vector<uint8_t> px; list(px, bytes); pictures.push_back(std::move(px)); } for (uint32_t i = 0; i < many && ok; ++i) { std::vector<uint8_t> px; list(px, folds); lie.push_back(std::move(px)); }
-    if (!ok) { std::fprintf(stderr, "people: the file of photographed people is damaged, so it is left out\n"); return; } for (size_t i = 0; i < all.size(); ++i) wardrobe(all[i], pictures[i * 4 + 1], pictures[i * 4], pictures[i * 4 + 2]); for (Player& p : all) if (gCast.size() < 64) gCast.push_back(std::move(p)); for (auto& p : pictures) gCastPictures.push_back(std::move(p)); for (auto& p : lie) gCastFolds.push_back(std::move(p));
+    if (!ok) { std::fprintf(stderr, "people: the file of photographed people is damaged, so it is left out\n"); return; } for (size_t i = 0; i < all.size(); ++i) { if (all[i].job.empty()) mendHair(pictures[i * 4 + 2]); wardrobe(all[i], pictures[i * 4 + 1], pictures[i * 4], pictures[i * 4 + 2]); refine(all[i], all[i].figure->height); } for (Player& p : all) if (gCast.size() < 64) gCast.push_back(std::move(p)); for (auto& p : pictures) gCastPictures.push_back(std::move(p)); for (auto& p : lie) gCastFolds.push_back(std::move(p));
 }
 
 bool load(const std::vector<std::string>& places) {
@@ -375,7 +430,7 @@ Placed build(MeshBuilder& mb, const Shape& shape, const Outfit& wear, const Stan
             order.push_back(to[i]);
         }
         // Hair on flat cards shows from both sides.
-        const size_t half = made.size(), e = order.size(); std::unordered_map<uint32_t, uint32_t> other; for (size_t i = 0; i < e; i += 3) if (a.kind[from[order[i]]] == 2) { uint32_t q[3]; for (size_t k = 0; k < 3; ++k) { const auto [it, fresh] = other.try_emplace(order[i + k], uint32_t(made.size())); if (fresh) { Vertex v = made[order[i + k]]; v.normal = v.normal * -1.0f; made.push_back(v); from.push_back(from[order[i + k]]); } q[k] = it->second; } order.push_back(q[0]); order.push_back(q[2]); order.push_back(q[1]); }
+        const size_t half = made.size(), e = order.size(); std::unordered_map<uint32_t, uint32_t> other; for (size_t i = 0; i < e; i += 3) if (a.kind[from[order[i]]] == 2) { uint32_t q[3]; for (size_t k = 0; k < 3; ++k) { const auto [it, fresh] = other.try_emplace(order[i + k], uint32_t(made.size())); if (fresh) { Vertex v = made[order[i + k]]; made.push_back(v); from.push_back(from[order[i + k]]); } q[k] = it->second; } order.push_back(q[0]); order.push_back(q[2]); order.push_back(q[1]); }
         mb.addModel(made, order); const Vec3 brow = (a.eye[0] + a.eye[1]) * 0.5f; out.head = (P[head] + R[head] * (Vec3{0, brow.y + 0.12f, J[head].z + 0.1f} - J[head])) * unit; out.headW = 0.78f * unit; out.headH = 1.18f * unit; out.headD = 0.98f * unit;
         if (detail > 1) {
             Features& face = mb.features; const Mat4& m2 = mb.matrix(); std::vector<motion::Rig::Tie>& ties = face.rig.ties; ties.resize(first + made.size());

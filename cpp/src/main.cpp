@@ -194,7 +194,7 @@ int main(int argc, char** argv) {
     std::string forcedMenu, saveTest, loadPath;
     int forcedLayer = 0;
     float forcedFlight = SpaceProgram::kIdle;
-    std::string lookFor; float lookFrom = 0.8f, lookTurn = 35.0f; int lookId = -1;
+    std::string lookFor; float lookFrom = 0.8f, lookTurn = 35.0f; int lookId = -1; float faceOff = 9.0f;      // how far off the person being looked in the face is
     std::string filmPath, filmFollow; float filmSeconds = 10.0f, filmSpeed = 1.0f; int filmRate = 24, filmRide = -1; bool filmRateGiven = false; bool forcedPhoto = false;
     std::string playAs, playNear; int playCash = 0; std::vector<std::pair<float, std::string>> playScript;
     int startAge = kAges - 1, startRegion = -1, switchTo = -1, shopKind = -1; bool shopAt = false, shopTest = false; float hurt = 0; float shopX = 0, shopZ = 0, shopYaw = 0; int disastersOnly = -1; bool listBuildings = false; int roomFloor = -1; bool roomMine = false; std::vector<int> roomDo;
@@ -433,7 +433,7 @@ int main(int argc, char** argv) {
         showcaseCamera.setDistanceLimits(0.2f, 900.0f);
         // Frame the whole scene, including its depth, rather than assuming a
         // single row along X.
-        showcaseCamera.setFocus({sceneWidth * 0.5f, showcaseName.rfind("crop:", 0) == 0 || showcaseName == "hedge" ? 0.10f : showcaseName == "portraits" || showcaseName.rfind("detail", 0) == 0 || showcaseName.rfind("cast", 0) == 0 ? 0.275f : showcaseName.rfind("heads", 0) == 0 || showcaseName.rfind("mood:", 0) == 0 ? 0.98f : showcaseName.rfind("stroll:", 0) == 0 ? 1.15f : showcaseName == "joints" || showcaseName.rfind("clip:", 0) == 0 ? 4.2f : showcaseName.rfind("ways:", 0) == 0 && buildingdb::get(showcaseName.substr(5)) ? buildingmesh::estimateHeight(*buildingdb::get(showcaseName.substr(5))) * 0.5f : showcaseName.rfind("vehicle:", 0) == 0 ? 0.08f : showcaseName == "people" || showcaseName == "doing" || showcaseName == "moving" || showcaseName == "stages" || showcaseName == "variety" ? 0.17f : 1.0f, sceneDepth * 0.5f});
+        showcaseCamera.setFocus({sceneWidth * 0.5f, showcaseName.rfind("crop:", 0) == 0 || showcaseName == "hedge" ? 0.10f : showcaseName == "portraits" || showcaseName.rfind("detail", 0) == 0 || showcaseName.rfind("cast", 0) == 0 ? (std::getenv("CITYSCAPE_BUST") ? 0.455f : 0.275f) : showcaseName.rfind("heads", 0) == 0 || showcaseName.rfind("mood:", 0) == 0 ? 0.98f : showcaseName.rfind("stroll:", 0) == 0 ? 1.15f : showcaseName == "joints" || showcaseName.rfind("clip:", 0) == 0 ? 4.2f : showcaseName.rfind("ways:", 0) == 0 && buildingdb::get(showcaseName.substr(5)) ? buildingmesh::estimateHeight(*buildingdb::get(showcaseName.substr(5))) * 0.5f : showcaseName.rfind("vehicle:", 0) == 0 ? 0.08f : showcaseName == "people" || showcaseName == "doing" || showcaseName == "moving" || showcaseName == "stages" || showcaseName == "variety" ? 0.17f : 1.0f, sceneDepth * 0.5f});
         showcaseCamera.setDistance(camDistance > 0.0f
                                    ? camDistance
                                    : std::max(sceneWidth, sceneDepth) * 0.9f + 4.0f);
@@ -1531,7 +1531,9 @@ int main(int argc, char** argv) {
         if (gQuality.near > 0 && nearShadows.valid()) {
             // A second map for what is close, fine enough for fingers and window ledges.
             const float reach = clampf(camera.distance() * 0.42f + 3.5f, 4.5f, 46.0f); const Vec3 eye = camera.eye(), to = camera.focus() - eye; const float off = to.length(); const Vec3 at = eye + to * (std::min(off, std::max(off * 0.92f, 1.0f)) / std::max(off, 0.01f));
-            nearShadows.fit(player.on() || away.on() || rideKind >= 0 || off < 3.0f ? eye + to.normalised() * (indoors ? 0.9f : 3.0f) : at, indoors ? 1.6f : player.on() || rideKind >= 0 ? 7.0f : reach, lit.sunDirection); nearShadows.beginDepthPass();
+            // Closer still when somebody's face fills the picture, so that a nose and a collar cast their own.
+            faceOff = 9.0f; if (lookId >= 0 && lookFor != "lights") faceOff = lookFrom; else if (!player.on() && rideKind < 0 && off < 0.42f) faceOff = off;
+            if (faceOff < 0.42f) nearShadows.fit(eye + to.normalised() * faceOff, 0.10f + faceOff * 1.6f, lit.sunDirection); else nearShadows.fit(player.on() || away.on() || rideKind >= 0 || off < 3.0f ? eye + to.normalised() * (indoors ? 0.9f : 3.0f) : at, indoors ? 1.6f : player.on() || rideKind >= 0 ? 7.0f : reach, lit.sunDirection); nearShadows.beginDepthPass();
             depthShader.bind(); depthShader.set("uLightViewProjection", nearShadows.lightViewProjection()); depthShader.set("uModel", Mat4::identity()); drawSolidWorld(nearShadows.lightViewProjection()); nearShadows.endDepthPass(w, h);
         }
         gNearShadows = gQuality.near > 0 && nearShadows.valid() ? &nearShadows : nullptr;
@@ -1760,7 +1762,7 @@ if (const Vec3 size = room.size(); indoors) shadows.fit({0, gLampFloor, size.z *
             }
         }
 
-        if (drawnToStage) { stage.finish(gQuality.glow); if (w != windowW || h != windowH) { w = windowW; h = windowH; gl::Viewport(0, 0, w, h); } gSpill = 0.0f; }
+        if (drawnToStage) { { const bool portrait = !indoors && !elsewhere && faceOff < 0.42f && gQuality.shade > 0; stage.finish(gQuality.glow, portrait ? Vec4{camera.nearPlane(), camera.farPlane(), faceOff * 1.25f, smoothstepf(0.42f, 0.16f, faceOff)} : Vec4{}); } if (w != windowW || h != windowH) { w = windowW; h = windowH; gl::Viewport(0, 0, w, h); } gSpill = 0.0f; }
 
         // --- build tools ---
         if (!inMenu && !photo.on && !player.on() && !away.on()) {

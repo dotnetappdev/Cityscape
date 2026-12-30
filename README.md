@@ -17,6 +17,7 @@ on your own graphics card.
 
 | | |
 | --- | --- |
+| ![Face to face in the evening](docs/images/people-evening.jpg)<br>Face to face in the evening | ![Some of the people](docs/images/people-faces.jpg)<br>Some of the people |
 | ![People at work, seen through the glass](docs/images/rooms-office.jpg)<br>People at work, seen through the glass | ![Flats at night](docs/images/rooms-night.jpg)<br>Flats at night |
 | ![A school at work](docs/images/rooms-school.jpg)<br>A school at work | ![Wards in the hospital](docs/images/rooms-ward.jpg)<br>Wards in the hospital |
 | ![Walking round a grocer's](docs/images/shop-grocer.jpg)<br>Walking round a grocer's | ![A clothes shop](docs/images/shop-clothes.jpg)<br>A clothes shop |

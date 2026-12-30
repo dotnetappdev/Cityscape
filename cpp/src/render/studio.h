@@ -24,7 +24,7 @@ public:
     // After the solid world, before anything see-through: shade the corners.
     void shade(const Camera& camera, const Vec3& sun, float sunny, int samples);
     // Glow, and out to the window.
-    void finish(float glow);
+    void finish(float glow, const Vec4& lens = {});
     static uint32_t target();           // what is being drawn to: this, or the window
 
 private:

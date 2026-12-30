@@ -663,12 +663,12 @@ float sunVisibility(vec3 worldPos, float ndl) {
         // where something touches the ground and soften with distance from it.
         vec3 q = (uNearViewProjection * vec4(worldPos, 1.0)).xyz * 0.5 + 0.5; vec2 edge = min(q.xy, 1.0 - q.xy); float inside = smoothstep(0.0, 0.05, min(edge.x, edge.y));
         if (inside > 0.0 && q.z < 1.0) {
-            float slope = clamp(tan(acos(clamp(ndl, 0.0, 1.0))), 0.0, 6.0), hold = (0.004 + 0.010 * slope) / uNearRange, spin = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853, sum = 0.0, count = 0.0, perWorld = 1.0 / uNearWidth;
-            for (int i = 0; i < 8; ++i) { float a = spin + float(i) * 2.399963, r = sqrt((float(i) + 0.5) / 8.0) * max(0.12 * perWorld, uNearTexel * 2.0), d = texture(uNearMap, q.xy + vec2(cos(a), sin(a)) * r).r; if (d < q.z - hold) { sum += d; count += 1.0; } }
+            float slope = clamp(tan(acos(clamp(ndl, 0.0, 1.0))), 0.0, 6.0), fine = clamp(uNearWidth / 9.0, 0.06, 1.0), hold = (0.004 * max(fine, 0.10) + 0.010 * slope * max(fine, 0.5)) / uNearRange, spin = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853, sum = 0.0, count = 0.0, perWorld = 1.0 / uNearWidth;
+            for (int i = 0; i < 8; ++i) { float a = spin + float(i) * 2.399963, r = sqrt((float(i) + 0.5) / 8.0) * max(0.12 * mix(0.30, 1.0, fine) * perWorld, uNearTexel * 2.0), d = texture(uNearMap, q.xy + vec2(cos(a), sin(a)) * r).r; if (d < q.z - hold) { sum += d; count += 1.0; } }
             float sunHere = 1.0;
             if (count > 0.0) {
-                float wide = clamp((q.z - sum / count) * uNearRange * 0.045, 0.004, 0.13) * perWorld; wide = max(wide, uNearTexel * 1.3); sunHere = 0.0;
-                for (int i = 0; i < 24; ++i) { float a = spin + float(i) * 2.399963; sunHere += (q.z - hold * (1.0 + wide * uNearWidth * 12.0)) <= texture(uNearMap, q.xy + vec2(cos(a), sin(a)) * sqrt((float(i) + 0.5) / 24.0) * wide).r ? 1.0 : 0.0; }
+                float wide = clamp((q.z - sum / count) * uNearRange * 0.045, 0.004 * mix(0.35, 1.0, fine), 0.13) * perWorld; wide = max(wide, uNearTexel * 1.3); sunHere = 0.0;
+                for (int i = 0; i < 24; ++i) { float a = spin + float(i) * 2.399963; sunHere += (q.z - hold * (1.0 + wide * uNearWidth * 12.0 / max(fine, 0.25))) <= texture(uNearMap, q.xy + vec2(cos(a), sin(a)) * sqrt((float(i) + 0.5) / 24.0) * wide).r ? 1.0 : 0.0; }
                 sunHere /= 24.0;
             }
             if (inside >= 1.0) return sunHere;
@@ -722,6 +722,7 @@ void main() {
     if (pane) { person = 0; roughness = 0.11; metalness = 0.0; specular = 0.59; }
     vec3 worn = vec3(0.0), strand = vec3(0.0); float thin = 0.0, shut = 1.0, shine = 0.0; vec3 under = n;
     int hairs = person == 25 ? 1 : person == 26 ? 2 : person == 29 ? 3 : 0; if (hairs > 0) person = 23;      // thin layers over the hair, and loose locks
+    float wet = 0.0;
     if (person == 30) {
         // Somebody photographed whole. Their pictures are as they are; all that is left to say is how each part shines.
         int which = int(vWhole.x * 255.0 + 0.5), dress = which / 64, dyed = int(vWhole.y * 255.0 + 0.5) % 10; which -= dress * 64; int kind = 1, first = int(uCast.x) + which * 4; vec2 at = vTex, dx = dFdx(vTex), dy = dFdy(vTex); vec4 photo;
@@ -731,7 +732,7 @@ void main() {
         // The middle of the face has a sharper picture of its own.
         if (kind == 0 && at.x > 0.254 && at.x < 0.746 && at.y > 0.054 && at.y < 0.546) photo = textureGrad(uSharp, vec3((at - vec2(0.25, 0.05)) * 2.0, float(first + 3)), dx * 2.0, dy * 2.0);
         else photo = textureGrad(uSharp, vec3(at, float(first + kind)), dx, dy);
-        if (kind == 2) { float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (photo.a < 0.25 + 0.4 * grain) discard; photo.rgb /= max(photo.a, 0.2); if (dot(n, v) < 0.0) n = -n; }
+        if (kind == 2) { float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (photo.a < 0.25 + 0.4 * grain) discard; photo.rgb /= max(photo.a, 0.2); if (!(dot(n, n) > 0.5)) n = v; n = normalize(n + v * max(0.0, 0.35 - dot(n, v))); }
         worn = toLinear(photo.rgb); shut = max(vSurface.z, 0.12); under = n; metalness = 0.0;
         // Skin is redder than it is anything else, and never very dark or grey: this tells it from hair and eyebrows.
         float bright = max(worn.r, 0.001), warm = (worn.r - worn.b) / bright, flesh = kind == 1 ? bare : kind == 0 ? smoothstep(0.42, 0.60, warm) * smoothstep(0.05, 0.14, worn.r) : 0.0;
@@ -749,13 +750,16 @@ void main() {
             } else if (key.w >= 1.0 && !below) {
                 // Everything of the main colour becomes another; what is printed on it, and what is under it, stays.
                 const vec3 kCloth[12] = vec3[12](vec3(0.022, 0.035, 0.085), vec3(0.52, 0.50, 0.46), vec3(0.120, 0.018, 0.026), vec3(0.032, 0.070, 0.048), vec3(0.130, 0.137, 0.145), vec3(0.230, 0.320, 0.430), vec3(0.020, 0.020, 0.023), vec3(0.290, 0.180, 0.055), vec3(0.030, 0.110, 0.125), vec3(0.440, 0.350, 0.260), vec3(0.085, 0.042, 0.095), vec3(0.200, 0.066, 0.034));
-                float usual = max(dot(key.rgb, kGrey), 0.012); vec3 a = (worn + 0.01) / (worn.r + worn.g + worn.b + 0.03), b = (key.rgb + 0.01) / (key.r + key.g + key.b + 0.03);
+                // Judged by the cloth round about, not by each thread, or a pale dye comes out covered in specks.
+                vec3 round2 = toLinear(textureGrad(uSharp, vec3(at, float(first + kind)), max(abs(dx), vec2(0.007, 0.0)), max(abs(dy), vec2(0.0, 0.007))).rgb); float usual = max(dot(key.rgb, kGrey), 0.012); vec3 a = (mix(round2, worn, 0.25) + 0.01) / (dot(mix(round2, worn, 0.25), vec3(1.0)) + 0.03), b = (key.rgb + 0.01) / (key.r + key.g + key.b + 0.03);
                 // A bare throat over a brown jacket: the jacket's colour, but far lighter.
                 bare = max(bare, (1.0 - smoothstep(0.10, 0.17, length(usually - vec3(0.55, 0.28, 0.17)))) * smoothstep(1.9, 2.7, light / usual) * smoothstep(0.08, 0.14, light));
-                float same = (1.0 - smoothstep(0.07, 0.16, length(a - b))) * (1.0 - bare) * smoothstep(0.10, 0.28, light / usual); vec3 to = kCloth[(which * 5 + dress * 4 + dress / 3) % 12];
-                worn = mix(worn, to * clamp(light / usual, 0.0, 1.45), same);
+                float same = (1.0 - smoothstep(0.07, 0.16, length(a - b))) * (1.0 - bare) * smoothstep(0.02, 0.10, dot(round2, kGrey) / usual); same = max(same, (1.0 - bare) * smoothstep(0.55, 0.30, light / usual) * smoothstep(0.35, 0.6, dot(round2, kGrey) / usual)); vec3 to = kCloth[(which * 5 + dress * 4 + dress / 3) % 12];
+                worn = mix(worn, to * clamp(light / usual, 0.42, 1.45), same);
             } else if (key.w >= 1.0) worn = mix(worn, dress == 1 ? worn * 0.42 : dress == 2 ? mix(vec3(light), worn, 0.35) * 0.80 : min(mix(vec3(light), worn, 0.8) * vec3(1.55, 1.48, 1.40), vec3(0.75)), 1.0 - bare);
         }
+        // What was never painted under the top layer of hair is dark, but it is hair.
+        if (kind == 2 && key.w >= 1.0) { float least = 0.40 * max(fract(key.w), 0.008); if (light < least) { worn = light > 0.0015 ? worn * least / light : vec3(1.35, 0.92, 0.62) * least; light = least; } }
         if (dyed > 0 && key.w >= 1.0 && (kind == 2 || (kind == 0 && !(at.x > 0.19 && at.x < 0.36 && at.y > 0.84)))) {
             vec3 to = dyed == 1 ? vec3(0.032, 0.020, 0.013) : dyed == 2 ? vec3(0.105, 0.046, 0.021) : vec3(0.250, 0.140, 0.062); float usual = max(fract(key.w), 0.008);
             float hair = kind == 2 ? 1.0 : (1.0 - flesh) * (1.0 - smoothstep(0.10, 0.20, light)); worn = mix(worn, to * clamp(light / usual, 0.15, 2.2), hair);       // but not teeth
@@ -764,9 +768,20 @@ void main() {
             vec3 pu = dFdx(vWorldPos), pv = dFdy(vWorldPos), cv = cross(pv, n), cu = cross(n, pu), tu = cv * dx.x + cu * dy.x, tv = cv * dx.y + cu * dy.y; float even = inversesqrt(max(max(dot(tu, tu), dot(tv, tv)), 1e-20));
             vec2 f = textureGrad(uClothFolds, vec3(at.x * 0.5 + (kind == 0 ? 0.0 : 0.5), at.y, uCast.y + float(which)), dx * vec2(0.5, 1.0), dy * vec2(0.5, 1.0)).rg * 2.0 - 1.0; n = normalize(n * sqrt(max(0.05, 1.0 - dot(f, f))) + (tu * f.x - tv * f.y) * even);
         }
-        roughness = kind == 2 ? 0.50 : mix(kind == 0 ? 0.55 : 0.88, 0.48, flesh); specular = kind == 2 ? 0.14 : mix(0.10, 0.22, flesh); worn = mix(worn, mix(vec3(dot(worn, vec3(0.30, 0.59, 0.11))), worn, 0.88) * 0.90, flesh);
+        roughness = kind == 2 ? 0.46 : mix(kind == 0 ? 0.55 : 0.88, 0.47, flesh); specular = kind == 2 ? 0.16 : mix(0.10, 0.27, flesh);
+        // Skin: a little paler and less orange than the camera saw it, never one even colour, and pitted close to.
+        worn = mix(worn, mix(vec3(dot(worn, kGrey)), worn, 0.74) * vec3(0.93, 0.94, 0.96), flesh);
+        if (flesh > 0.3) { float own = float(which) * 3.7; worn *= mix(vec3(1.0), mix(vec3(1.0), vec3(1.06, 0.90, 0.87), clamp(fbm(vTex * 21.0 + own) * 1.7 - 0.5, 0.0, 1.0)) * (1.0 + (fbm(vTex * 9.0 + own) - 0.5) * 0.14), flesh); }
+        {
+            float fine = flesh > 0.3 ? 520.0 : 1150.0, foot = max(length(dx), length(dy)) * fine, near = flesh > 0.3 ? 1.0 - smoothstep(0.35, 1.2, foot) : 1.0 - smoothstep(0.22, 0.60, foot);
+            if (near > 0.0 && kind != 2) {
+                vec3 sx = dFdx(vWorldPos), sy = dFdy(vWorldPos), c2 = cross(sy, n), c1 = cross(n, sx); float det = dot(sx, c2); vec3 along = c2 * dx.x + c1 * dy.x, up2 = c2 * dx.y + c1 * dy.y; float even2 = inversesqrt(max(max(dot(along, along), dot(up2, up2)), 1e-20)) * sign(det); vec2 q = vTex * fine;
+                if (flesh > 0.3) { float e = max(0.12, foot * 0.5), h0 = skinHeight(q, 0.45), gu = (skinHeight(q + vec2(e, 0.0), 0.45) - h0) / e, gv = (skinHeight(q + vec2(0.0, e), 0.45) - h0) / e; n = normalize(n - (along * gu + up2 * gv) * even2 * 0.10 * near * flesh); worn *= 1.0 + (h0 - 0.45) * 0.13 * near * flesh; roughness += (0.45 - h0) * 0.14 * near * flesh; }
+                else { vec2 yarn = fract(q) - 0.5; bool over = fract((floor(q.x) + floor(q.y)) * 0.5) > 0.25; float lie = over ? yarn.x : yarn.y; n = normalize(n + (over ? along : up2) * even2 * lie * 0.13 * near); worn *= 1.0 + near * (0.05 - 0.22 * abs(over ? yarn.x : yarn.y)); }
+            }
+        }
         // The eyes are in the corner of the picture of the head, and are wet.
-        if (kind == 0 && at.x > 0.19 && at.x < 0.36 && at.y > 0.84) { roughness = 0.08; specular = 0.5; worn *= 0.85; flesh = 0.0; }
+        if (kind == 0 && at.x > 0.19 && at.x < 0.36 && at.y > 0.84) { roughness = 0.08; specular = 0.5; worn *= mix(vec3(0.72, 0.68, 0.66), vec3(0.90), smoothstep(0.30, 0.10, dot(worn, kGrey))); flesh = 0.0; wet = 1.0; }
         person = kind == 2 || (kind == 0 && flesh < 0.35) ? 23 : flesh > 0.35 ? 21 : 22;
     } else if (person >= 21) {
         // Skin, cloth, hair or an eye, from the photographs, dyed if a dye is given.
@@ -1034,19 +1049,19 @@ void main() {
     // Wrapped diffuse softens the terminator, which suits the stylised look.
     float wrapped = ndl;
     float open = skyVisibility(vWorldPos, n);
-    ambient *= mix(vec3(shut), vec3(1.0), person == 21 ? vec3(0.30, 0.10, 0.06) : vec3(0.0));      // light that has been through skin comes out red
+    ambient *= mix(vec3(shut), vec3(1.0), person == 21 ? vec3(0.20, 0.09, 0.06) : vec3(0.0));      // light that has been through skin comes out red
     ambient *= open;
     // Sunlit ground lights the walls that face it.
     ambient += sunCol * vec3(0.30, 0.28, 0.22) * 0.16 * (1.0 - hemi * 0.8) * open;
 
     // Cast shadows take out the direct sun only. The ambient term stays, so
     // what is in shadow is still readable rather than black.
-    float visible = mix(1.0, sunVisibility(vWorldPos, ndl), uShadowStrength);
+    float visible = mix(1.0, sunVisibility(vWorldPos, person >= 21 ? max(dot(under, l), 0.0) : ndl), uShadowStrength);
     vec3 scatter = vec3(0.0);
     if (material == 18) {
         // Skin: light bleeds past the edge of the shadow, reddest furthest in.
         // Red goes deepest, so it hardly sees the pores; blue stays near the top.
-        float w = dot(under, l), top = dot(n, l); const vec3 kDeep = vec3(0.42, 0.20, 0.12); vec3 each = mix(vec3(top), vec3(w), vec3(0.85, 0.55, 0.35));
+        float w = dot(under, l), top = dot(n, l); const vec3 kDeep = vec3(0.20, 0.135, 0.108); vec3 each = mix(vec3(top), vec3(w), vec3(0.75, 0.50, 0.35));
         scatter = (max(vec3(0.0), (each + kDeep) / ((1.0 + kDeep) * (1.0 + kDeep * 0.35))) - vec3(ndl)) * visible;
         scatter += vec3(1.0, 0.22, 0.10) * thin * max(0.0, -w) * 0.45;
     }
@@ -1098,6 +1113,7 @@ void main() {
         float a1 = sqrt(max(0.0, 1.0 - pow(dot(t1, hs), 2.0))), a2 = sqrt(max(0.0, 1.0 - pow(dot(t2, hs), 2.0))), b1 = sqrt(max(0.0, 1.0 - pow(dot(t1, ha), 2.0)));
         lit = lit - direct * 0.8 + sunCol * visible * smoothstep(-0.2, 0.5, dot(n, l)) * shut * (vec3(0.034) * pow(a1, 90.0) + albedo * 0.36 * pow(a2, 22.0)) * shine + skyCol * open * shut * pow(b1, 40.0) * (vec3(0.016) + albedo * 0.18) * shine;
     }
+    if (person == 23 && shine <= 0.0) { float through = pow(max(dot(-v, l), 0.0), 3.0) * 0.8 + 0.30; vec3 tint = pow(albedo, vec3(0.80)); lit += tint * sunCol * mix(0.25, 1.0, visible) * through * 0.30 * max(0.25, shut) + tint * skyCol * 0.16; }
     if (material == 19) lit += albedo * (ambient * 0.5 + sunCol * visible * 0.12) * pow(1.0 - ndv, 3.0) * 0.8;
     if (material == 18) {
         lit += vec3(0.30, 0.15, 0.10) * albedo * ambient * pow(1.0 - ndv, 2.0);
@@ -1105,6 +1121,7 @@ void main() {
         float film = distributionGGX(ndh, max(0.22, roughness * 0.62)) * geometrySmith(ndv, ndl, roughness) / max(4.0 * ndv * ndl, 1e-4) * ndl; lit += sunCol * visible * film * 0.028 * specular * 2.2;
         vec3 bounce = reflect(-v, n); lit += skyCol * open * shut * smoothstep(0.10, 0.95, bounce.y) * (0.020 + 0.30 * pow(1.0 - ndv, 5.0)) * specular * 3.2;
     }
+    if (wet > 0.0) { vec3 back = reflect(-v, n); lit = lit * mix(0.60, 1.0, smoothstep(0.45, -0.10, n.y)) + skyCol * smoothstep(0.25, 0.60, back.y) * (0.05 + 0.4 * pow(1.0 - ndv, 5.0)) + sunCol * visible * pow(max(dot(back, l), 0.0), 220.0) * 5.0; }
     if (person == 24) {
         // An eye is a wet ball: the sky and the sun shine back off it, and the
         // lid throws a soft shadow over the top.
@@ -1721,7 +1738,10 @@ in vec2 vNdc;
 uniform sampler2D uPicture, uGlow;
 uniform vec2 uTexel;
 uniform float uAmount;
+uniform sampler2D uDepth; uniform vec4 uLens;      // near, far, how far off it is sharp, and how soft the rest goes (0 for all sharp)
 out vec4 FragColor;
+float off(vec2 uv) { float z = texture(uDepth, uv).r * 2.0 - 1.0; return 2.0 * uLens.x * uLens.y / (uLens.y + uLens.x - z * (uLens.y - uLens.x)); }
+float blurOf(float d) { return clamp((1.0 - uLens.z / max(d, 0.01)) * 1.35 - 0.12, 0.0, 1.0) * uLens.w; }
 vec3 at(vec2 uv) { return min(texture(uPicture, uv).rgb, vec3(1.0)); }
 float bright(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 void main() {
@@ -1733,6 +1753,10 @@ void main() {
         vec2 dir = vec2(-((a + b) - (c + d)), (a + c) - (b + d)); dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + max((a + b + c + d) * 0.03, 0.008)), vec2(-6.0), vec2(6.0)) * uTexel;
         vec3 x = 0.5 * (at(uv + dir * (1.0 / 3.0 - 0.5)) + at(uv + dir * (2.0 / 3.0 - 0.5))), y = x * 0.5 + 0.25 * (at(uv - dir * 0.5) + at(uv + dir * 0.5)); float k = bright(y); col = k < lo || k > hi ? x : y;
     } else col = clamp(m + (m - 0.25 * (nw + ne + sw + se)) * 0.18, min(m, min(min(nw, ne), min(sw, se))) * 0.94, max(m, max(max(nw, ne), max(sw, se))) * 1.04);
+    if (uLens.w > 0.0) {
+        // Face to face, the street behind goes soft, as it would through a camera.
+        float mine = blurOf(off(uv)), spin = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853; if (mine > 0.02) { vec3 sum = col; float all = 1.0; for (int i = 0; i < 40; ++i) { float a = spin + float(i) * 2.399963, r = sqrt((float(i) + 0.5) / 40.0) * mine * 0.013; vec2 q = uv + vec2(cos(a), sin(a) * uTexel.y / uTexel.x) * r; float his = blurOf(off(q)); float w = step(r * 0.8, his * 0.013 + 1e-4); vec3 c = at(q); w *= 1.0 + 1.5 * smoothstep(0.7, 1.0, bright(c)); sum += c * w; all += w; } col = mix(col, sum / all, smoothstep(0.02, 0.12, mine)); }
+    }
     vec3 glow = texture(uGlow, uv).rgb * uAmount * 0.32; col = 1.0 - (1.0 - col) * exp(-glow);
     col = mix(vec3(bright(col)), col, 1.07); col = mix(col, col * col * (3.0 - 2.0 * col), 0.16);
     vec2 v = vNdc * 0.62; col *= 1.0 - 0.16 * smoothstep(0.25, 0.85, dot(v, v));
