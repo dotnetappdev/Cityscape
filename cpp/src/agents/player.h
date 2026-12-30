@@ -26,7 +26,7 @@ class Player {
 public:
     enum class Mode : uint8_t { Off = 0, Walk, Drive, Fly, Inside, Shift, Sport, Watch };
     enum class Craft : uint8_t { Car = 0, Helicopter, Light, Airliner, Jet };
-    enum class Game : uint8_t { Penalties = 0, IceShots, Hoops, FieldGoals, Batting, Golf, Rally, Count };
+    enum class Game : uint8_t { Penalties = 0, IceShots, Hoops, FieldGoals, Batting, Golf, Rally, Range, Count };
     enum class Cue : uint8_t { None = 0, Step, Kick, Goal, Miss, Crash, Splash, Cash, Horn, Door, Whistle, Bell };
 
     struct Controls {
@@ -97,7 +97,7 @@ private:
     struct Shell { int w = 0, d = 0; std::vector<uint8_t> wall, tall; std::vector<float> low, high; };
     struct Ride  { Craft craft = Craft::Car; VehicleKind kind = VehicleKind::Car; int variant = 0; Vec3 at{}; float yaw = 0, steer = 0, rolled = 0, nose = 0, pitch = 0, roll = 0, speed = 0, throttle = 0, vy = 0, spin = 0, air = 99; bool airborne = false, siren = false; float still = 0; int32_t home = -1; };
     struct Choice { std::string text; int what; int cost; };
-    enum { kDoctor = 1, kWork, kEat, kClothes, kRest, kClass, kLight, kAirliner, kJet, kHeli, kWatch, kOut, kTake, kGame = 40, kOpen = 60, kPayIn, kCash = 100 };
+    enum { kDoctor = 1, kWork, kEat, kClothes, kRest, kClass, kLight, kAirliner, kJet, kHeli, kWatch, kOut, kTake, kOwnCar, kGame = 40, kOpen = 60, kPayIn, kCash = 100, kBuyCar = 1000000 };
     void cashMachine(World& w);
 
     const Shell& shell(const BuildingInstance& b);

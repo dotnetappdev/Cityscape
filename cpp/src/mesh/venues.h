@@ -14,6 +14,9 @@ namespace cityscape::venues {
 // Every seat in the stands: where, and which way it looks in degrees.
 struct Seat { Vec3 at; float facing; };
 std::vector<Seat> seats(const std::string& id, const Vec3& foot);
+// The driving range: the bay kept for the player, and the greens to hit.
+struct RangeSpot { Vec3 tee, green[3]; };
+RangeSpot rangeSpot(const Vec3& foot);
 bool build(MeshBuilder& mb, const std::string& id, const Vec3& foot, Rng& rng);
 
 // The racing line round the circuit, `t` running 0 to 1, in the building's own

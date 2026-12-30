@@ -339,18 +339,11 @@ void TerrainRenderer::scatterScenery(const WorldGrid& grid, int x, int z, const 
     if (tile.terrain == TerrainType::Rock && rng.chance(0.10f * sceneryDensity_)) {
         const float ox = float(x) + rng.range(0.25f, 0.75f);
         const float oz = float(z) + rng.range(0.25f, 0.75f);
-        sceneryBuilder_.pushMatrix();
-        sceneryBuilder_.translate(ox, grid.sampleHeight(ox, oz), oz);
-        sceneryBuilder_.rotateY(rng.range(0.0f, 360.0f));
-        nature::buildRock(sceneryBuilder_, rng.nextUInt() & 0x7FFFFFFF, rng.range(0.7f, 1.6f));
-        sceneryBuilder_.popMatrix();
+        const Mat4 at = Mat4::translation({ox, grid.sampleHeight(ox, oz), oz}) * Mat4::rotationY(rng.range(0.0f, kTwoPi)); plant(x, z, size_t(kStreets + 3), rng.nextUInt(), at * Mat4::scaling(Vec3{rng.range(0.7f, 1.6f)}));
     } else if (tile.terrain == TerrainType::Meadow && rng.chance(0.14f * sceneryDensity_)) {
         const float ox = float(x) + rng.range(0.25f, 0.75f);
         const float oz = float(z) + rng.range(0.25f, 0.75f);
-        sceneryBuilder_.pushMatrix();
-        sceneryBuilder_.translate(ox, grid.sampleHeight(ox, oz), oz);
-        nature::buildFlowerPatch(sceneryBuilder_, rng.nextUInt() & 0x7FFFFFFF);
-        sceneryBuilder_.popMatrix();
+        plant(x, z, size_t(kStreets + 2), rng.nextUInt(), Mat4::translation({ox, grid.sampleHeight(ox, oz), oz}) * Mat4::rotationY(rng.range(0.0f, kTwoPi)));
     }
 }
 
@@ -362,7 +355,7 @@ TerrainRenderer::Stock& TerrainRenderer::stock(size_t look, bool full) {
     if (stock_.size() <= look) stock_.resize(look + 1);
     if (!stock_[look]) stock_[look] = std::make_unique<Stock>();
     Stock& s = *stock_[look]; const size_t kind = look / size_t(kLooks); const int32_t seed = int32_t(1000 + look * 97);
-    const auto make = [&](MeshBuilder& mb, bool fine) { if (int(kind) >= kStreets) nature::buildStreetTree(mb, seed, int(kind) > kStreets, {0, 0, -1}, season_, fine); else nature::buildTree(mb, TreeKind(kind), seed, season_, fine); };
+    const auto make = [&](MeshBuilder& mb, bool fine) { if (int(kind) == kStreets + 3) nature::buildRock(mb, seed, 1.0f, fine); else if (int(kind) == kStreets + 2) nature::buildFlowerPatch(mb, seed, fine); else if (int(kind) >= kStreets) nature::buildStreetTree(mb, seed, int(kind) > kStreets, {0, 0, -1}, season_, fine); else nature::buildTree(mb, TreeKind(kind), seed, season_, fine); };
     if (!s.made) { s.made = true; make(s.light, false); s.light.toMesh(s.far); }
     if (full && !s.full) { s.full = true; MeshBuilder mb; make(mb, true); mb.toMesh(s.near); }
     return s;

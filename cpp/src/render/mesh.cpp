@@ -379,6 +379,39 @@ void MeshBuilder::addChamferedBox(const Vec3& baseCentre, const Vec3& size, floa
     }
 }
 
+// What a carpenter and a plumber add to a bare roof: soffits, fascias with a gutter on
+// them, and a capping along the ridge. `eaves` go round with the slope on their left.
+void MeshBuilder::dressRoof(const std::vector<std::pair<Vec3, Vec3>>& eaves, const std::vector<std::pair<Vec3, Vec3>>& verges, const Vec3& ridgeA, const Vec3& ridgeB, const Color& color) {
+    const float* t = current_.m; const float m = 0.1163f / std::max(0.05f, std::sqrt(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]));    // a metre, at the size this is being drawn
+    const Color board = Color{0.82f, 0.80f, 0.76f, 1.0f}, gutter = Color{0.13f, 0.13f, 0.14f, 1.0f};
+    const auto bar = [&](const Vec3& a, const Vec3& b, const Vec3& up, const Vec3& out, const Color& c) {      // a square bar from a to b, `up` tall and `out` thick
+        const Vec3 p[8] = {a, b, b + up, a + up, a + out, b + out, b + up + out, a + up + out}; addQuad(p[4], p[5], p[6], p[7], c); addQuad(p[3], p[2], p[1], p[0], c); addQuad(p[7], p[6], p[2], p[3], c); addQuad(p[0], p[1], p[5], p[4], c); addQuad(p[0], p[4], p[7], p[3], c); addQuad(p[5], p[1], p[2], p[6], c); };
+    pushSurface(surfaces::Matt);
+    for (const auto& [a, b] : eaves) {
+        const Vec3 along = (b - a).normalised(), out{-along.z, 0, along.x}; const Vec3 o = out * -1.0f;
+        bar(a - Vec3{0, 0.17f * m, 0}, b - Vec3{0, 0.17f * m, 0}, {0, 0.17f * m, 0}, o * (0.03f * m), board);
+        // Half a pipe, near enough: three sides of one.
+        const Vec3 g = o * (0.03f * m) - Vec3{0, 0.05f * m, 0}, A = a + g, B = b + g; const Vec3 q[4] = {{}, o * (0.02f * m) - Vec3{0, 0.06f * m, 0}, o * (0.07f * m) - Vec3{0, 0.06f * m, 0}, o * (0.09f * m)};
+        for (int k = 0; k < 3; ++k) { addQuad(A + q[k], B + q[k], B + q[k + 1], A + q[k + 1], gutter); addQuad(A + q[k + 1], B + q[k + 1], B + q[k], A + q[k], gutter.shaded(0.7f)); }
+        addTriangle(A, A + q[1], A + q[3], gutter); addTriangle(B, B + q[3], B + q[1], gutter); addTriangle(A + q[1], A + q[2], A + q[3], gutter); addTriangle(B + q[1], B + q[3], B + q[2], gutter);
+        // The soffit, back to the wall.
+        const Vec3 in = out * (0.6f * m); addQuad(a - Vec3{0, 0.16f * m, 0} + in, b - Vec3{0, 0.16f * m, 0} + in, b - Vec3{0, 0.16f * m, 0}, a - Vec3{0, 0.16f * m, 0}, board.shaded(0.62f)); addQuad(a - Vec3{0, 0.16f * m, 0}, b - Vec3{0, 0.16f * m, 0}, b - Vec3{0, 0.16f * m, 0} + in, a - Vec3{0, 0.16f * m, 0} + in, board.shaded(0.62f));
+    }
+    for (const auto& [a, b] : verges) {
+        // Bargeboards up the gable, and the shaded underside of the tiles behind them.
+        const Vec3 flat = Vec3{b.x - a.x, 0, b.z - a.z}.normalised(), out{flat.z, 0, -flat.x}; const Vec3 drop{0, 0.19f * m, 0}; bar(a - drop, b - drop, drop, out * (0.03f * m), board); bar(a - drop, b - drop, drop, out * (-0.03f * m), board);
+    }
+    popSurface();
+    // Ridge tiles, a hoop of four sides, and a joint at every one of them.
+    const Vec3 l = ridgeB - ridgeA; const float len = l.length(); if (len < 0.1f * m) return; const Vec3 u = l / len, s = Vec3{-u.z, 0, u.x}; const int n = std::clamp(int(len / (0.45f * m)), 1, 24); pushSurface(surfaces::Plaster); const Color cap = color.shaded(0.86f);
+    for (int i = 0; i < n; ++i) {
+        const Vec3 a = ridgeA + u * (len * float(i) / float(n)), b = ridgeA + u * (len * (float(i) + 0.96f) / float(n)); const float r = 0.13f * m; const Vec3 h[5] = {s * -r - Vec3{0, 0.10f * m, 0}, s * (-r * 0.75f) + Vec3{0, 0.03f * m, 0}, Vec3{0, 0.075f * m, 0}, s * (r * 0.75f) + Vec3{0, 0.03f * m, 0}, s * r - Vec3{0, 0.10f * m, 0}}; const Color c = cap.shaded(0.93f + 0.14f * float((i * 7) % 5) / 4.0f);
+        for (int k = 0; k < 4; ++k) addQuad(b + h[k], a + h[k], a + h[k + 1], b + h[k + 1], c);
+        for (int k = 0; k < 3; ++k) { addTriangle(a + h[0], a + h[k + 2], a + h[k + 1], c); addTriangle(b + h[0], b + h[k + 1], b + h[k + 2], c); }
+    }
+    popSurface();
+}
+
 void MeshBuilder::addGableRoof(const Vec3& baseCentre, const Vec3& footprint, float height,
                                const Color& color, bool ridgeAlongZ, float overhang,
                                std::optional<Color> gableWall, Surface gableSurface) {
@@ -403,9 +436,11 @@ void MeshBuilder::addGableRoof(const Vec3& baseCentre, const Vec3& footprint, fl
         addQuad({cx - hx, y0, cz - hz}, {cx - hx, y0, cz + hz}, ridgeFront, ridgeBack, slopeB);
         if (gableWall) pushSurface(gableSurface);
         const float gx = hx - in, gz = hz - in, gy = y0 + height * in / hx;
+        if (gableWall) { addQuad({cx - gx, y0, cz + gz}, {cx + gx, y0, cz + gz}, {cx + gx, gy, cz + gz}, {cx - gx, gy, cz + gz}, gable); addQuad({cx + gx, y0, cz - gz}, {cx - gx, y0, cz - gz}, {cx - gx, gy, cz - gz}, {cx + gx, gy, cz - gz}, gable); }
         addTriangle({cx - gx, gy, cz + gz}, {cx + gx, gy, cz + gz}, {cx, y1, cz + gz}, gable);
         addTriangle({cx + gx, gy, cz - gz}, {cx - gx, gy, cz - gz}, {cx, y1, cz - gz}, gable);
         if (gableWall) popSurface();
+        if (surface_.material == surfaces::TileTex) dressRoof({{{cx + hx, y0, cz - hz}, {cx + hx, y0, cz + hz}}, {{cx - hx, y0, cz + hz}, {cx - hx, y0, cz - hz}}}, {{{cx + hx, y0, cz + hz}, ridgeFront}, {{cx - hx, y0, cz + hz}, ridgeFront}, {{cx + hx, y0, cz - hz}, ridgeBack}, {{cx - hx, y0, cz - hz}, ridgeBack}}, ridgeBack, ridgeFront, color);
     } else {
         const Vec3 ridgeRight{cx + hx, y1, cz};
         const Vec3 ridgeLeft {cx - hx, y1, cz};
@@ -413,9 +448,11 @@ void MeshBuilder::addGableRoof(const Vec3& baseCentre, const Vec3& footprint, fl
         addQuad({cx + hx, y0, cz - hz}, {cx - hx, y0, cz - hz}, ridgeLeft,  ridgeRight, slopeB);
         if (gableWall) pushSurface(gableSurface);
         const float gx = hx - in, gz = hz - in, gy = y0 + height * in / hz;
+        if (gableWall) { addQuad({cx + gx, y0, cz + gz}, {cx + gx, y0, cz - gz}, {cx + gx, gy, cz - gz}, {cx + gx, gy, cz + gz}, gable); addQuad({cx - gx, y0, cz - gz}, {cx - gx, y0, cz + gz}, {cx - gx, gy, cz + gz}, {cx - gx, gy, cz - gz}, gable); }
         addTriangle({cx + gx, gy, cz + gz}, {cx + gx, gy, cz - gz}, {cx + gx, y1, cz}, gable);
         addTriangle({cx - gx, gy, cz - gz}, {cx - gx, gy, cz + gz}, {cx - gx, y1, cz}, gable);
         if (gableWall) popSurface();
+        if (surface_.material == surfaces::TileTex) dressRoof({{{cx + hx, y0, cz + hz}, {cx - hx, y0, cz + hz}}, {{cx - hx, y0, cz - hz}, {cx + hx, y0, cz - hz}}}, {{{cx + hx, y0, cz + hz}, ridgeRight}, {{cx + hx, y0, cz - hz}, ridgeRight}, {{cx - hx, y0, cz + hz}, ridgeLeft}, {{cx - hx, y0, cz - hz}, ridgeLeft}}, ridgeLeft, ridgeRight, color);
     }
 }
 
@@ -439,6 +476,7 @@ void MeshBuilder::addHipRoof(const Vec3& baseCentre, const Vec3& footprint, floa
     addQuad({cx - hx, y0, cz - hz}, {cx - hx, y0, cz + hz}, ridgeFront, ridgeBack, slopeB);
     addTriangle({cx - hx, y0, cz + hz}, {cx + hx, y0, cz + hz}, ridgeFront, hip);
     addTriangle({cx + hx, y0, cz - hz}, {cx - hx, y0, cz - hz}, ridgeBack, hip);
+    if (surface_.material == surfaces::TileTex) dressRoof({{{cx + hx, y0, cz - hz}, {cx + hx, y0, cz + hz}}, {{cx - hx, y0, cz + hz}, {cx - hx, y0, cz - hz}}, {{cx + hx, y0, cz + hz}, {cx - hx, y0, cz + hz}}, {{cx - hx, y0, cz - hz}, {cx + hx, y0, cz - hz}}}, {}, ridgeBack, ridgeFront, color);
 }
 
 void MeshBuilder::addPyramid(const Vec3& baseCentre, const Vec3& footprint, float height,
@@ -581,6 +619,10 @@ void MeshBuilder::addPanel(const Vec3& centre, float width, float height, const 
 }
 
 void MeshBuilder::drape(size_t firstIndex, float baseY, float below, const std::function<float(float, float)>& rise) {
+    if (below <= 0.0f) {
+        // The lot of it, whatever its height: a yard with things standing about on it.
+        std::vector<bool> done(vertices_.size(), false); for (size_t i = firstIndex; i < indices_.size(); ++i) if (const uint32_t v = indices_[i]; !done[v]) { done[v] = true; Vertex& p = vertices_[v]; p.position.y += std::max(0.0f, rise(p.position.x, p.position.z)); } return;
+    }
     std::vector<uint32_t> kept(indices_.begin() + long(firstIndex), indices_.end());
     indices_.resize(firstIndex);
     constexpr float kEdge = 0.3f;

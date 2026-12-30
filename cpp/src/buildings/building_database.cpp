@@ -1147,6 +1147,7 @@ void buildPlaceables() {
             {"bandstand",         "Bandstand",                 3, 3,  240,  4,  2, 1, 12.0f, 0.70f,  1.0f,  4.0f, "2E5B45", "A small stage in the park. Local bands play every evening and sell tickets."},
             {"concert_arena",     "Concert arena",             8, 7, 3200, 60, 45, 3, 40.0f, 1.90f, 28.0f, 18.0f, "6A2C91", "Screens, lights and room for hundreds. Set the ticket price and pick who plays."},
             {"golf_course",       "Golf course",              14,10, 2600, 20, 16, 2, 30.0f, 1.20f,  4.0f,  0.0f, "4C8C3A", "Nine greens, bunkers, a lake to lose balls in, and a clubhouse."},
+            {"driving_range",     "Driving range",             4, 8,  900, 12, 10, 1, 20.0f, 1.00f,  5.0f,  0.0f, "3E7F4A", "Two decks of bays, targets to aim at and tall nets. Hit a bucket of balls yourself."},
             {"amusement_park",    "Amusement park",           12,10, 6800, 64, 60, 3, 44.0f, 2.20f, 30.0f, 14.0f, "D0342C", "A rollercoaster, a big wheel, dodgems and more. Set the ticket price, or have a go yourself."},
             {"funfair",           "Funfair",                   6, 5, 1300, 18, 14, 1, 24.0f, 1.10f,  8.0f,  7.0f, "E27AA0", "A small big wheel, a carousel and a chair swing. Good for a town just starting out."},
             {"ice_rink",          "Ice hockey rink",           7, 5, 1900, 30, 24, 2, 26.0f, 1.30f, 16.0f,  8.0f, "2B5FA8", "Hockey in the evening, skating for everyone in the day."},
@@ -1398,6 +1399,11 @@ void buildPlaceables() {
         d.iconColor = palette::hex("E07A2C");
         d.description = "Sells train, ferry and plane tickets. Three in ten more people travel with one in town.";
         add(std::move(d));
+    }
+    {
+        BuildingDef d; d.id = "car_dealer"; d.displayName = "Car dealership"; d.category = BuildCategory::Transport; d.archetype = BuildingArchetype::Shop;
+        d.sizeX = 4; d.sizeZ = 3; d.floors = 1; d.cost = 720; d.upkeepPerDay = 12; d.jobs = 14; d.powerDemand = 4.0f; d.waterDemand = 1.0f; d.sewageOutput = 1.0f; d.landValueBonus = 1.0f; d.requiredLevel = 2; d.xpReward = 70;
+        d.iconColor = palette::hex("3E6E8E"); d.description = "New cars, one make to each showroom. Walk in and buy yourself one."; add(std::move(d));
     }
     // The high street. Cities put these up among the shops by themselves, too.
     struct Front { const char *id, *name, *about; int cost, jobs; const char* colour; }; for (const Front& f : {Front{"bank", "Bank", "Accounts, loans and cash machines. Money in the bank earns a little every day.", 620, 14, "2F6E9E"}, {"cinema", "Cinema", "Two screens and a great deal of popcorn. A night out for the whole street.", 780, 12, "B23A48"}, {"gym", "Gym", "Treadmills, weights and mats. Keeps people well.", 460, 8, "E2622A"}}) {
@@ -1844,7 +1850,7 @@ void buildAges() {
     static const char* first[3][60] = {
         {"zone_res_low", "zone_com_low", "zone_industry", "zone_farm", "zone_park", "road_dirt", "path_foot", "pasture_cows", "pasture_sheep", "orchard", "granary", "well", "quarry", "move_building", "terrain_raise", "terrain_lower", "terrain_level", "plant_trees", "demolish"},
         {"road_street", "road_bridge", "farmhouse", "barn", "stable", "windmill", "market", "church", "cemetery", "lumber_mill", "plaza", "monument", "lighthouse", "dock"},
-        {"zone_res_med", "road_avenue", "grow_res_cottage", "grow_res_house", "grow_res_terrace", "grow_com_shop", "grow_com_parade", "grow_ind_workshop", "grow_ind_works", "grow_ind_plant", "greenhouse", "irrigation_pump", "power_coal", "power_hydro", "power_substation", "water_pump", "water_tower", "water_treatment", "sewage_outlet", "sewage_septic", "sewage_treatment", "police_post", "fire_post", "clinic", "bank", "cinema", "gym", "town_hall", "school_primary", "school_high", "library", "park_small", "playground", "sports_field", "bandstand", "golf_course", "funfair", "stadium", "bus_depot", "rail_track", "train_station", "ferry_terminal", "army_base", "naval_yard", "workshop", "factory", "warehouse", "district_paint", "district_rub", "bus_line", "storm_shelter", "university"}};
+        {"zone_res_med", "road_avenue", "grow_res_cottage", "grow_res_house", "grow_res_terrace", "grow_com_shop", "grow_com_parade", "grow_ind_workshop", "grow_ind_works", "grow_ind_plant", "greenhouse", "irrigation_pump", "power_coal", "power_hydro", "power_substation", "water_pump", "water_tower", "water_treatment", "sewage_outlet", "sewage_septic", "sewage_treatment", "police_post", "fire_post", "clinic", "bank", "cinema", "gym", "car_dealer", "town_hall", "school_primary", "school_high", "library", "park_small", "playground", "sports_field", "bandstand", "golf_course", "driving_range", "funfair", "stadium", "bus_depot", "rail_track", "train_station", "ferry_terminal", "army_base", "naval_yard", "workshop", "factory", "warehouse", "district_paint", "district_rub", "bus_line", "storm_shelter", "university"}};
     for (BuildingDef& d : g_all) {
         for (int a = 0; a < 3; ++a) for (const char* id : first[a]) if (id && d.id == id) d.age = a;
         if (d.id == "space_centre") d.age = 4;

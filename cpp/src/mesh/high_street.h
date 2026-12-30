@@ -9,4 +9,7 @@ bool build(MeshBuilder& mb, const std::string& id, const Vec3& foot, float floor
 // Where a building has cash machines, measured from its middle, facing its front (+z).
 std::vector<Vec3> cashMachines(const BuildingDef& def, int32_t seed);
 void cashMachine(MeshBuilder& mb);           // in metres, back at z = 0
+// A showroom, a workshop, and rows of cars outside, all of the one make.
+void dealership(MeshBuilder& mb, const Vec3& foot, float floor, int32_t seed);
+int makeSold(int32_t seed);
 }

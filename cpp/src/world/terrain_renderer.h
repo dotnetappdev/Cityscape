@@ -81,7 +81,7 @@ private:
     struct Stood { Mat4 at; uint16_t look; };
     struct Lot { Mesh mesh; std::vector<Stood> trees; Vec3 lo, hi; };
     struct Stock { MeshBuilder light; Mesh far, near; bool made = false, full = false; };
-    static constexpr int kLot = 8, kLots = kChunkSize / kLot, kLooks = 8, kStreets = int(TreeKind::Count);     // the last two kinds are street trees, wide and narrow
+    static constexpr int kLot = 8, kLots = kChunkSize / kLot, kLooks = 8, kStreets = int(TreeKind::Count);     // after the trees: street trees, wide and narrow, then flowers and rocks
     Stock& stock(size_t look, bool full);
     void plant(int x, int z, size_t kind, uint32_t pick, const Mat4& at);
 

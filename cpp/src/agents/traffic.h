@@ -38,7 +38,7 @@ struct TrafficPlan {
 
 class Traffic {
 public:
-    static constexpr int kVariants = 5;
+    static constexpr int kVariants = 8;
 
     void initialise(const WorldGrid& grid, int32_t seed);
     // Matches the traffic to the streets and the plan.

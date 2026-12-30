@@ -40,8 +40,8 @@ Color seasonalLeaf(float season01, Rng& rng);
 void foliage(MeshBuilder& mb, const Vec3& centre, const Vec3& radii, const Color& leaf, Rng& rng, int sprays, bool twoSided = false, float grain = 1.0f);
 
 void buildBush(MeshBuilder& mb, int32_t seed);
-void buildRock(MeshBuilder& mb, int32_t seed, float scale = 1.0f);
-void buildFlowerPatch(MeshBuilder& mb, int32_t seed);
+void buildRock(MeshBuilder& mb, int32_t seed, float scale = 1.0f, bool fine = true);
+void buildFlowerPatch(MeshBuilder& mb, int32_t seed, bool fine = true);
 
 // Which tree suits a tile, given its terrain and how high and wet it is.
 TreeKind kindForTile(TerrainType terrain, float height, float heightScale, Rng& rng);

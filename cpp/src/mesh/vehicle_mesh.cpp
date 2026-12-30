@@ -74,10 +74,11 @@ void box(MeshBuilder& mb, const Vec3& at, const Vec3& size, const Color& c) { mb
 void both(MeshBuilder& mb, const Vec3& at, const Vec3& size, const Color& c) { for (float e : {-1.0f, 1.0f}) mb.addBox({e * at.x, at.y, at.z}, size, c); }
 void ball(MeshBuilder& mb, const Vec3& at, const Vec3& r, const Color& c) { mb.addFacetedSphere(at, r, gDetail ? 7 : 4, gDetail ? 12 : 7, c); }
 
+int gSpokes = 5;                     // on an alloy wheel: five pairs, or this many plain
 enum class Rim { Alloy, Steel, Lorry, Farm };
 // One wheel, its outer face at x. A tyre with rounded shoulders, a dish, and spokes or holes.
 void wheel(MeshBuilder& mb, float x, float z, float r, float wide, bool front, Rim rim, bool turnsRound = true, const Color& paint = kRim) {
-    const bool left = x < 0.0f; const float e = left ? -1.0f : 1.0f; const int sides = gDetail ? (r > 0.6f ? 28 : 22) : 11; const Vec3 hub{x - e * wide * 0.5f, r, z}; const size_t from = mb.vertices().size(); const float h = wide * 0.5f, dish = r * (rim == Rim::Alloy ? 0.70f : rim == Rim::Farm ? 0.56f : 0.60f);
+    const bool left = x < 0.0f; const float e = left ? -1.0f : 1.0f; const int sides = gDetail ? (r > 0.6f ? 32 : 28) : 16; const Vec3 hub{x - e * wide * 0.5f, r, z}; const size_t from = mb.vertices().size(); const float h = wide * 0.5f, dish = r * (rim == Rim::Alloy ? 0.755f : rim == Rim::Farm ? 0.56f : 0.60f);
     mb.pushSurface(surfaces::Rubber);
     if (!gDetail) bodywork::spin(mb, hub, {{h * 0.90f, dish}, {h, r * 0.86f}, {h * 0.72f, r}, {-h * 0.72f, r}, {-h, r * 0.80f}}, sides, kTyre, left);
     else bodywork::spin(mb, hub, {{h * 0.90f, dish}, {h, r * 0.80f}, {h * 0.97f, r * 0.93f}, {h * 0.80f, r * 0.99f}, {h * 0.4f, r}, {-h * 0.4f, r}, {-h * 0.80f, r * 0.99f}, {-h, r * 0.90f}, {-h * 0.9f, dish}, {-h * 0.8f, 0.0f}}, sides, kTyre, left);
@@ -87,16 +88,17 @@ void wheel(MeshBuilder& mb, float x, float z, float r, float wide, bool front, R
     if (rim == Rim::Alloy && !gDetail) {
         // From across the street: a dark dish and five spokes.
         mb.pushSurface(surfaces::Metal); bodywork::spin(mb, hub, {{h * 0.45f, 0.0f}, {h * 0.70f, dish * 0.92f}}, sides, deep, left); mb.popSurface();
-        for (int i = 0; i < 5; ++i) { const float a = float(i) * kTwoPi / 5.0f; const Vec3 in{hub.x + e * h * 0.86f, hub.y, hub.z}, out = in + Vec3{0, std::sin(a), std::cos(a)} * (dish * 0.92f), side = Vec3{0, std::cos(a), -std::sin(a)} * (r * 0.075f); if (left) mb.addQuad(in + side, out + side, out - side, in - side, metal); else mb.addQuad(in - side, out - side, out + side, in + side, metal); }
+        for (int i = 0; i < gSpokes; ++i) { const float a = float(i) * kTwoPi / float(gSpokes); const Vec3 in{hub.x + e * h * 0.86f, hub.y, hub.z}, out = in + Vec3{0, std::sin(a), std::cos(a)} * (dish * 0.92f), side = Vec3{0, std::cos(a), -std::sin(a)} * (r * 0.375f / float(gSpokes)); if (left) mb.addQuad(in + side, out + side, out - side, in - side, metal); else mb.addQuad(in - side, out - side, out + side, in + side, metal); }
     } else if (rim == Rim::Alloy) {
         mb.pushSurface(surfaces::Metal); bodywork::spin(mb, hub, {{h * 0.28f, 0.0f}, {h * 0.28f, dish * 0.60f}, {h * 0.20f, dish * 0.9f}, {h * 0.86f, dish * 0.90f}}, sides, deep, left);
         bodywork::spin(mb, hub, {{h * 0.42f, 0.0f}, {h * 0.42f, dish * 0.66f}, {h * 0.30f, dish * 0.68f}}, sides, palette::hex("6E7277"), left); mb.popSurface();
-        const int n = 5; for (int i = 0; i < n; ++i) for (float w : {-0.13f, 0.13f}) {
-            const float a = float(i) * kTwoPi / float(n) + w, b = float(i) * kTwoPi / float(n) + w * 1.6f, half = r * 0.042f; const Vec3 in{hub.x + e * h * 0.78f, hub.y + std::sin(a) * dish * 0.16f, hub.z + std::cos(a) * dish * 0.16f}, out{hub.x + e * h * 0.88f, hub.y + std::sin(b) * dish * 0.90f, hub.z + std::cos(b) * dish * 0.90f}, side = Vec3{0, std::cos(a), -std::sin(a)} * half;
+        const int n = gSpokes; for (int i = 0; i < n; ++i) for (float w : {-0.13f, 0.13f}) {
+            if (n > 5 && w > 0) continue;
+            const float a = float(i) * kTwoPi / float(n) + w, b = float(i) * kTwoPi / float(n) + (n > 5 ? 0.0f : w * 1.6f), half = r * (n > 5 ? 0.80f / float(n) : 0.074f); const Vec3 in{hub.x + e * h * 0.78f, hub.y + std::sin(a) * dish * 0.16f, hub.z + std::cos(a) * dish * 0.16f}, out{hub.x + e * h * 0.88f, hub.y + std::sin(b) * dish * 0.90f, hub.z + std::cos(b) * dish * 0.90f}, side = Vec3{0, std::cos(a), -std::sin(a)} * half;
             const Vec3 back{-e * h * 0.22f, 0, 0}; const auto face = [&](const Vec3& p, const Vec3& q, const Vec3& s, const Vec3& t) { if (left) mb.addQuad(t, s, q, p, metal); else mb.addQuad(p, q, s, t, metal); };
             face(in - side, out - side, out + side, in + side); face(in + side, out + side, out + side + back, in + side + back); face(out - side, in - side, in - side + back, out - side + back);
         }
-        bodywork::spin(mb, hub, {{h * 0.86f, 0.0f}, {h * 0.84f, dish * 0.15f}, {h * 0.70f, dish * 0.20f}}, gDetail ? 12 : 7, metal, left);
+        bodywork::spin(mb, hub, {{h * 0.90f, 0.0f}, {h * 0.88f, dish * 0.19f}, {h * 0.70f, dish * 0.27f}}, gDetail ? 12 : 7, metal, left);
     } else {
         // A pressed wheel: a cone, holes round it, and a hub sticking out.
         const float in = front && rim == Rim::Lorry ? h * 0.95f : rim == Rim::Lorry ? -h * 0.1f : h * 0.45f;
@@ -113,7 +115,7 @@ void well(MeshBuilder& mb, const Body& b, const bodywork::Arch& w, float inner) 
         const float a0 = kPi * float(i) / float(n), a1 = kPi * float(i + 1) / float(n), r = w.r * 1.0f; const Vec3 p{0, w.y + std::sin(a0) * r, w.z + std::cos(a0) * r}, q{0, w.y + std::sin(a1) * r, w.z + std::cos(a1) * r};
         const float o0 = std::fabs(b.on(clampf(p.z, w.z - w.r * 0.99f, w.z + w.r * 0.99f), 1.0f).x) - 0.012f, o1 = std::fabs(b.on(clampf(q.z, w.z - w.r * 0.99f, w.z + w.r * 0.99f), 1.0f).x) - 0.012f;
         const Vec3 A{e * o0, p.y, p.z}, B{e * o1, q.y, q.z}, C{e * inner, q.y, q.z}, D{e * inner, p.y, p.z}; mb.addQuad(A, B, C, D, kBlack); mb.addQuad(D, C, B, A, kBlack);
-        mb.addTriangle({e * inner, w.y - 0.2f, w.z}, e > 0 ? D : C, e > 0 ? C : D, kBlack);
+        mb.addTriangle({e * inner, w.y - 0.2f, w.z}, e > 0 ? D : C, e > 0 ? C : D, kBlack); mb.addTriangle({e * inner, w.y - 0.2f, w.z}, e > 0 ? C : D, e > 0 ? D : C, kBlack);
     }
     mb.popSurface();
 }
@@ -143,21 +145,37 @@ void lifeStar(MeshBuilder& mb, const Vec3& at, float r, bool side) {
 
 enum class Style { Saloon, Hatch, Estate, Suv, Sports };
 
+// The makes sold here. All made up, each with a face of its own.
+enum class Grille { Bars, Mesh, None, Upright, Slot }; enum class Lamps { Swept, Round, Stacked, Bar, Hook }; enum class Tail { Cluster, Across, Rounds, Upright, Hook };
+struct Make { const char* name; Color accent; Grille grille; Lamps lamps; Tail tail; int spokes; float longer, taller, nose, sweep, rounder; const char* models[5]; };      // saloon, hatchback, estate, SUV, sports
+const Make kMakes[] = {
+    {"HALDEN",  palette::hex("1F3F73"), Grille::Mesh,    Lamps::Hook,    Tail::Hook,    10, 0.10f,  0.00f,  0.02f,  0.00f, 0.02f, {"H4", "H1", "H4 TOURER", "HX", "HR"}},
+    {"CORVANE", palette::hex("B0202A"), Grille::Bars,    Lamps::Swept,   Tail::Cluster,  5, 0.00f, -0.01f,  0.00f,  0.08f, 0.04f, {"ARIA", "PICO", "ARIA SW", "TERRA", "VELOCE"}},
+    {"MARLOW",  palette::hex("1D5A3C"), Grille::Upright, Lamps::Round,   Tail::Rounds,   7, -0.12f, 0.02f,  0.04f, -0.06f, 0.06f, {"REGENT", "IMP", "SHIRE", "MOOR", "ROADSTER"}},
+    {"TESSARO", palette::hex("5B2D82"), Grille::Slot,    Lamps::Stacked, Tail::Across,   6, 0.04f,  0.01f, -0.01f,  0.04f, 0.03f, {"T60", "T20", "T60 CROSS", "T80", "T-S"}},
+    {"NORDVIK", palette::hex("3E6E8E"), Grille::Bars,    Lamps::Hook,    Tail::Upright,  5, 0.12f,  0.01f,  0.03f, -0.05f, 0.00f, {"N70", "N30", "N70 LONG", "N90", "N50 C"}},
+    {"SAKARO",  palette::hex("C8641E"), Grille::Slot,    Lamps::Swept,   Tail::Hook,     5, -0.05f, 0.00f, -0.02f,  0.06f, 0.05f, {"HIKARI", "MICO", "HIKARI W", "RIDGE", "KAZE"}},
+    {"VANTOR",  palette::hex("23262B"), Grille::Upright, Lamps::Stacked, Tail::Upright,  6, 0.18f,  0.03f,  0.06f, -0.08f, 0.00f, {"CROWN", "DART", "PLAINS", "SUMMIT", "BLAZE"}},
+    {"LUMEN",   palette::hex("2FA7A0"), Grille::None,    Lamps::Bar,     Tail::Across,  10, 0.05f,  0.00f, -0.04f,  0.16f, 0.08f, {"ION", "SPARK", "ION AIR", "VOLT X", "ARC"}}};
+constexpr int kMakeCount = int(sizeof(kMakes) / sizeof(kMakes[0]));
+int gMake = 0;
+
+
 struct Trim { bool police = false, taxi = false; };
 
 void motorcar(MeshBuilder& mb, Rng& rng, Style kind, const Color& paint, Trim extra = {}) {
-    const bool suv = kind == Style::Suv, low = kind == Style::Sports, hatch = kind == Style::Hatch, estate = kind == Style::Estate;
-    const float L = hatch ? 4.15f : estate ? 4.75f : suv ? 4.65f : low ? 4.45f : 4.7f, F = L * 0.5f, H = hatch ? 1.47f : estate ? 1.46f : suv ? 1.69f : low ? 1.25f : 1.44f, W = hatch ? 0.89f : suv ? 0.945f : low ? 0.94f : 0.91f;
-    const float r = suv ? 0.365f : low ? 0.345f : 0.325f, S = suv ? 0.27f : low ? 0.15f : 0.20f, front = F - (hatch ? 0.80f : low ? 0.92f : 0.88f), rear = -F + (hatch ? 0.72f : low ? 0.95f : estate || suv ? 0.95f : 1.02f);
-    const float hood = suv ? 1.03f : low ? 0.80f : hatch ? 0.95f : 0.92f, belt = suv ? 1.10f : low ? 0.86f : hatch ? 0.97f : 0.95f, tail = suv ? 1.10f : low ? 0.93f : hatch ? 1.0f : estate ? 0.98f : 1.05f;
+    const Make& make = kMakes[size_t(gMake)]; gSpokes = make.spokes; const bool suv = kind == Style::Suv, low = kind == Style::Sports, hatch = kind == Style::Hatch, estate = kind == Style::Estate;
+    const float L = (hatch ? 4.10f : estate ? 4.72f : suv ? 4.60f : low ? 4.42f : 4.66f) + make.longer * (hatch ? 0.6f : 1.0f), F = L * 0.5f, H = (hatch ? 1.47f : estate ? 1.46f : suv ? 1.69f : low ? 1.25f : 1.44f) + make.taller, W = hatch ? 0.89f : suv ? 0.945f : low ? 0.94f : 0.91f;
+    const float r = suv ? 0.375f : low ? 0.350f : 0.335f, S = suv ? 0.27f : low ? 0.15f : 0.20f, front = F - (hatch ? 0.80f : low ? 0.92f : 0.88f), rear = -F + (hatch ? 0.72f : low ? 0.95f : estate || suv ? 0.95f : 1.02f);
+    const float hood = (suv ? 1.03f : low ? 0.80f : hatch ? 0.95f : 0.92f) + make.nose * 0.6f, belt = suv ? 1.10f : low ? 0.86f : hatch ? 0.97f : 0.95f, tail = suv ? 1.10f : low ? 0.93f : hatch ? 1.0f : estate ? 0.98f : 1.05f;
     // Where the screens meet the roof and the bodywork.
-    const float w0 = F - (hatch ? 1.02f : low ? 1.55f : suv ? 1.22f : 1.30f), w1 = w0 - (suv ? 0.72f : low ? 0.82f : 0.84f), b0 = hatch ? -F + 0.10f : estate ? -F + 0.12f : suv ? -F + 0.10f : low ? -F + 0.42f : -F + 0.70f, b1 = hatch ? b0 + 0.42f : estate ? b0 + 0.44f : suv ? b0 + 0.34f : low ? b0 + 1.25f : b0 + 0.95f, mid = (w1 + b1) * 0.5f;
+    const float w0 = F - (hatch ? 1.00f : low ? 1.52f : suv ? 1.20f : 1.27f) + make.sweep * 0.9f, w1 = w0 - (suv ? 0.74f : low ? 0.86f : 0.88f) - make.sweep, b0 = hatch ? -F + 0.10f : estate ? -F + 0.12f : suv ? -F + 0.10f : low ? -F + 0.42f : -F + 0.70f, b1 = hatch ? b0 + 0.42f : estate ? b0 + 0.44f : suv ? b0 + 0.38f + make.sweep : low ? b0 + 1.25f : b0 + 1.00f + make.sweep, mid = (w1 + b1) * 0.5f;
     const bool notch = kind == Style::Saloon || low;
-    Shape s; s.drop = suv ? 0.10f : 0.09f;
+    Shape s; s.drop = (suv ? 0.12f : 0.115f) + make.rounder * 0.5f;
     if (notch) s.top = Line{{-F, tail - 0.17f}, {-F + 0.05f, tail - 0.05f}, {-F + 0.18f, tail - 0.005f}, {b0, tail + 0.005f}, {b0 + 0.16f, tail + 0.085f}, {b1, H - 0.05f}, {lerpf(b1, mid, 0.6f), H - 0.005f}, {mid, H}, {w1, H - 0.045f}, {w0 - 0.16f, hood + 0.115f}, {w0 + 0.03f, hood + 0.03f}, {F - 0.65f, hood - 0.055f}, {F - 0.28f, hood - 0.15f}, {F - 0.10f, hood - 0.24f}, {F - 0.03f, hood - 0.31f}, {F, hood - 0.38f}};
     else s.top = Line{{-F, tail - 0.18f}, {-F + 0.045f, tail - 0.02f}, {b0 + 0.02f, tail + 0.06f}, {b1, H - 0.055f}, {lerpf(b1, mid, 0.5f), H - 0.012f}, {mid, H}, {w1, H - 0.045f}, {w0 - 0.16f, hood + 0.125f}, {w0 + 0.03f, hood + 0.03f}, {F - 0.60f, hood - 0.055f}, {F - 0.28f, hood - 0.145f}, {F - 0.10f, hood - 0.235f}, {F - 0.03f, hood - 0.31f}, {F, hood - 0.38f}};
     s.belt = Line{{-F, tail - 0.27f}, {-F + 0.06f, tail - 0.13f}, {-F + 0.30f, tail - 0.055f}, {rear, belt + 0.02f}, {mid, belt}, {w0, belt - 0.045f}, {F - 0.62f, hood - 0.10f}, {F - 0.25f, hood - 0.185f}, {F - 0.08f, hood - 0.275f}, {F, hood - 0.40f}};
-    s.half = Line{{-F, W * 0.76f}, {-F + 0.04f, W * 0.85f}, {-F + 0.20f, W * 0.94f}, {rear, W * (low ? 1.02f : 1.0f)}, {mid, W * 0.985f}, {front, W}, {F - 0.42f, W * 0.965f}, {F - 0.16f, W * 0.87f}, {F - 0.05f, W * 0.74f}, {F, W * 0.60f}};
+    const float q = make.rounder; s.half = Line{{-F, W * (0.58f - q)}, {-F + 0.035f, W * (0.73f - q * 0.6f)}, {-F + 0.12f, W * 0.855f}, {-F + 0.32f, W * 0.945f}, {rear, W * (low ? 1.025f : 1.005f)}, {mid, W * 0.975f}, {front, W * 1.005f}, {F - 0.50f, W * 0.945f}, {F - 0.24f, W * 0.845f}, {F - 0.10f, W * (0.725f - q * 0.4f)}, {F - 0.03f, W * (0.58f - q * 0.7f)}, {F, W * (0.42f - q)}};
     s.sill = Line{{-F, S + 0.19f}, {-F + 0.10f, S + 0.09f}, {-F + 0.45f, S}, {F - 0.45f, S}, {F - 0.10f, S + 0.01f}, {F, S + 0.06f}};
     s.rail = Line{{-F, 0.80f}, {b0, notch ? 0.84f : 0.82f}, {b1, 0.715f}, {mid, 0.70f}, {w1, 0.72f}, {w0, 0.86f}, {F - 0.5f, 0.80f}, {F, 0.70f}};
     s.arches = {{front, r + 0.01f, r + 0.055f}, {rear, r + 0.01f, r + 0.055f}};
@@ -187,29 +205,56 @@ void motorcar(MeshBuilder& mb, Rng& rng, Style kind, const Color& paint, Trim ex
         for (float e : {-0.24f, 0.18f}) { const Vec3 p = b.on(w0 - 0.02f, -0.02f - e * 0.2f, 0.02f); mb.pushMatrix(); mb.translate({e, p.y, w0 - 0.07f}); mb.rotateZ(e < 0 ? 4.0f : -2.0f); mb.addBox({-0.20f, 0.012f, 0}, {0.50f, 0.012f, 0.02f}, kBlack); mb.popMatrix(); }
     }
     b.side({rear + r + 0.10f, S - 0.01f}, {front - r - 0.10f, S - 0.01f}, {front - r - 0.09f, S + (suv ? 0.14f : 0.075f)}, {rear + r + 0.09f, S + (suv ? 0.14f : 0.075f)}, kTrim, 0.008f, 6);
-    // The face: bumper, grille, intakes.
-    const float y0 = hood - 0.355f, y1 = hood - 0.215f; const float nose = b.on(F, 1.0f).z; 
-    box(mb, {0, hood - 0.44f, nose - 0.012f}, {W * 1.00f, 0.115f, 0.05f}, kBlack); if (gDetail) for (int i = 0; i < 4; ++i) box(mb, {0, hood - 0.485f + 0.030f * float(i), nose + 0.013f}, {W * 0.96f, 0.007f, 0.006f}, kSteel);
-    box(mb, {0, S + 0.135f, nose - 0.01f}, {W * 1.12f, 0.10f, 0.05f}, kBlack); both(mb, {W * 0.70f, S + 0.16f, nose - 0.075f}, {0.17f, 0.085f, 0.06f}, kBlack);
-    box(mb, {0, S + 0.075f, nose - 0.04f}, {W * 1.08f, 0.045f, 0.10f}, kTrim); plate(mb, S + 0.235f, nose + 0.022f, true);
-    // And the back: lower valance, plate, badge, exhausts.
-    box(mb, {0, S + 0.19f, -F + 0.05f}, {W * 1.34f, 0.15f, 0.12f}, kTrim); if (gDetail) { box(mb, {0, S + 0.40f, -F - 0.001f}, {W * 1.46f, 0.012f, 0.008f}, gap); both(mb, {W * 0.50f, (S + 0.40f + tail - 0.2f) * 0.5f, -F - 0.001f}, {0.010f, tail - 0.6f - S, 0.008f}, gap); b.side({-F, S + 0.40f}, {rear - r - 0.03f, S + 0.40f}, {rear - r - 0.03f, S + 0.412f}, {-F, S + 0.412f}, gap, 0.006f, 1); b.seam(F - 0.34f, S + 0.42f, F - 0.42f, y0 + 0.09f, gap); }; plate(mb, notch ? tail - 0.36f : tail - 0.40f, -F - 0.012f, false);
-    mb.pushSurface(surfaces::Chrome); for (float e : {-1.0f, 1.0f}) if (e > 0 || low || suv) { mb.pushMatrix(); mb.translate({e * W * 0.56f, S + 0.10f, -F - 0.03f}); mb.rotateX(90.0f); mb.addCylinder({}, 0.038f, 0.038f, 0.10f, 9, kSteel, true, true, kBlack); mb.popMatrix(); }
-    box(mb, {0, hood - 0.37f, nose + 0.012f}, {0.13f, 0.075f, 0.02f}, kSteel); box(mb, {0, tail - 0.20f, -F - 0.006f}, {0.11f, 0.055f, 0.014f}, kSteel); mb.popSurface();
-    // Lamps, let into the wings.
-    mb.pushSurface(surfaces::Glass);
-    const auto lampAt = [&](float z, float down) { return At{F - z, s.belt.at(F - z) - down}; };
-    b.side(lampAt(0.52f, 0.085f), lampAt(0.012f, 0.105f), lampAt(0.012f, 0.004f), lampAt(0.60f, 0.012f), palette::hex("30363C"), 0.010f); mb.popSurface();
-    b.side(lampAt(0.30f, 0.075f), lampAt(0.14f, 0.088f), lampAt(0.14f, 0.022f), lampAt(0.32f, 0.024f), white(0), 0.020f);
-    b.side(lampAt(0.11f, 0.085f), lampAt(0.03f, 0.090f), lampAt(0.03f, 0.022f), lampAt(0.11f, 0.024f), white(0), 0.020f);
-    b.side(lampAt(0.50f, 0.030f), lampAt(0.34f, 0.040f), lampAt(0.34f, 0.022f), lampAt(0.52f, 0.018f), palette::hex("E08A1E"), 0.020f);
-    const Color red = lamp(palette::hex("C01A17")), deepRed = palette::hex("5E0E10"); const float t0 = tail - (notch ? 0.27f : 0.30f), t1 = tail - 0.115f;
-    if (notch) { b.side({-F + 0.03f, t0}, {-F + 0.34f, t0 + 0.05f}, {-F + 0.38f, t1 + 0.01f}, {-F + 0.05f, t1 - 0.01f}, deepRed, 0.010f, 5); b.side({-F + 0.04f, t0 + 0.045f}, {-F + 0.30f, t0 + 0.075f}, {-F + 0.30f, t0 + 0.105f}, {-F + 0.05f, t0 + 0.080f}, red, 0.020f, 5); both(mb, {W * 0.62f, tail - 0.205f, -F - 0.002f}, {W * 0.36f, 0.105f, 0.02f}, deepRed); both(mb, {W * 0.62f, tail - 0.205f, -F - 0.012f}, {W * 0.32f, 0.032f, 0.012f}, red); }
-    else { b.side({-F + 0.03f, t0}, {-F + 0.30f, t0 + 0.06f}, {-F + 0.24f, t1 + 0.14f}, {-F + 0.045f, t1 + 0.055f}, deepRed, 0.010f, 5); b.side({-F + 0.035f, t0 + 0.035f}, {-F + 0.21f, t0 + 0.075f}, {-F + 0.19f, t0 + 0.13f}, {-F + 0.045f, t0 + 0.10f}, red, 0.020f, 4); both(mb, {W * 0.66f, tail - 0.235f, -F - 0.002f}, {W * 0.24f, 0.13f, 0.02f}, deepRed); both(mb, {W * 0.66f, tail - 0.245f, -F - 0.012f}, {W * 0.20f, 0.045f, 0.012f}, red); }
+    // The face: every piece laid round the curve of the nose.
+    const float y0 = hood - 0.355f, nose = F, g1 = hood - 0.285f; const Color bright = make.grille == Grille::Mesh || low ? palette::hex("2A2D31") : kSteel;
+    const auto piece = [&](float x0, float a0, float c0, float x1, float a1, float c1, const Color& c, float out, int n = 8) { b.face(true, x0 * W, a0, c0, x1 * W, a1, c1, c, out, n); };
+    switch (make.grille) {
+        case Grille::Bars:    piece(0, g1 - 0.185f, g1, 0.50f, g1 - 0.150f, g1 - 0.018f, kBlack, 0.006f); for (int i = 0; i < 4; ++i) { const float y = g1 - 0.155f + 0.040f * float(i); piece(0, y, y + 0.011f, 0.485f, y - 0.002f, y + 0.007f, bright, 0.012f, 6); } piece(0, g1 - 0.004f, g1 + 0.014f, 0.52f, g1 - 0.024f, g1 - 0.008f, bright, 0.014f); break;
+        case Grille::Mesh:    piece(0, S + 0.19f, g1 + 0.02f, 0.30f, S + 0.19f, g1 + 0.02f, kBlack, 0.007f, 4); piece(0.30f, S + 0.19f, g1 + 0.02f, 0.46f, S + 0.30f, g1 - 0.05f, kBlack, 0.007f, 3); if (gDetail) for (int i = 0; i < 9; ++i) { const float y = lerpf(S + 0.21f, g1, float(i) / 8.0f); piece(0, y, y + 0.006f, 0.34f, y, y + 0.006f, palette::hex("4A4E54"), 0.012f, 3); } piece(0, g1 + 0.012f, g1 + 0.028f, 0.31f, g1 + 0.012f, g1 + 0.028f, kSteel, 0.015f, 4); break;
+        case Grille::Upright: piece(0, g1 - 0.20f, g1 + 0.015f, 0.44f, g1 - 0.20f, g1 + 0.010f, kBlack, 0.006f); for (int i = 0; i < 6; ++i) { const float x = 0.035f + 0.076f * float(i); piece(x, g1 - 0.19f, g1 + 0.005f, x + 0.026f, g1 - 0.19f, g1 + 0.004f, kSteel, 0.016f, 1); } piece(0, g1 + 0.006f, g1 + 0.026f, 0.46f, g1 + 0.002f, g1 + 0.020f, kSteel, 0.018f); piece(0, g1 - 0.214f, g1 - 0.198f, 0.46f, g1 - 0.212f, g1 - 0.198f, kSteel, 0.018f); break;
+        case Grille::Slot:    piece(0, g1 - 0.055f, g1 - 0.002f, 0.60f, g1 - 0.050f, g1 - 0.006f, kBlack, 0.006f); piece(0, g1 - 0.034f, g1 - 0.024f, 0.58f, g1 - 0.032f, g1 - 0.024f, bright, 0.012f); break;
+        default:              piece(0, g1 - 0.022f, g1 - 0.010f, 0.60f, g1 - 0.016f, g1 - 0.004f, white(0), 0.010f); break;
+    }
+    piece(0, S + 0.075f, S + (make.grille == Grille::Mesh ? 0.17f : 0.185f), 0.62f, S + 0.085f, S + 0.165f, kBlack, 0.007f); piece(0.66f, S + 0.09f, S + 0.225f, 0.84f, S + 0.11f, S + 0.185f, kBlack, 0.007f, 4); piece(0, S + 0.030f, S + 0.060f, 0.86f, S + 0.045f, S + 0.072f, kTrim, 0.014f);
+    if (gDetail) { piece(0.70f, S + 0.13f, S + 0.165f, 0.76f, S + 0.13f, S + 0.165f, white(0), 0.012f, 1); piece(0, hood - 0.200f, hood - 0.194f, 0.62f, hood - 0.225f, hood - 0.219f, gap, 0.003f); }
+    plate(mb, S + 0.245f, nose + 0.018f, true);
+    // And the back: valance, plate, exhausts, and the lid's edge.
+    const auto rearPiece = [&](float x0, float a0, float c0, float x1, float a1, float c1, const Color& c, float out, int n = 8) { b.face(false, x0 * W, a0, c0, x1 * W, a1, c1, c, out, n); };
+    rearPiece(0, S + 0.115f, S + 0.265f, 0.80f, S + 0.115f, S + 0.225f, kTrim, 0.010f); if (gDetail) { rearPiece(0, S + 0.394f, S + 0.404f, 0.97f, S + 0.396f, S + 0.406f, gap, 0.004f); rearPiece(0.52f, S + 0.40f, tail - 0.19f, 0.530f, S + 0.40f, tail - 0.19f, gap, 0.004f, 1); b.seam(F - 0.34f, S + 0.42f, F - 0.42f, y0 + 0.09f, gap); }
+    plate(mb, notch ? tail - 0.385f : tail - 0.425f, -F - 0.012f, false);
+    mb.pushSurface(surfaces::Chrome); if (make.grille != Grille::None) for (float e : {-1.0f, 1.0f}) if (e > 0 || low || suv) { mb.pushMatrix(); mb.translate({e * W * 0.54f, S + 0.10f, b.edge(W * 0.54f, S + 0.2f, false) + 0.04f}); mb.rotateX(90.0f); mb.addCylinder({}, 0.036f, 0.036f, 0.10f, 12, kSteel, true, true, kBlack); mb.popMatrix(); }
+    // The badge: a shape for each make, at both ends, and its name on the lid.
+    for (float e : {1.0f, -1.0f}) {
+        const float y = e > 0 ? (make.grille == Grille::Mesh || make.grille == Grille::Upright ? hood - 0.232f : g1 - (make.grille == Grille::Slot ? -0.030f : make.grille == Grille::None ? -0.035f : 0.075f)) : tail - 0.205f, z = b.edge(0, y, e > 0); mb.pushMatrix(); mb.translate({0, y, z + e * 0.012f}); if (e < 0) mb.rotateY(180.0f);
+        const auto disc = [&](float rr, float d, const Color& c, int sides) { mb.pushMatrix(); mb.rotateX(90.0f); mb.addCylinder({}, rr, rr, d, sides, c, true, true); mb.popMatrix(); };
+        switch (gMake % 4) { case 0: disc(0.050f, 0.012f, kSteel, 20); disc(0.037f, 0.017f, make.accent, 20); break; case 1: mb.rotateZ(45.0f); mb.addBox({}, {0.072f, 0.072f, 0.016f}, kSteel); mb.addBox({0, 0, 0.004f}, {0.050f, 0.050f, 0.016f}, make.accent); break; case 2: disc(0.047f, 0.012f, make.accent, 6); disc(0.026f, 0.018f, kSteel, 6); break; default: for (float w : {-1.0f, 1.0f}) { mb.pushMatrix(); mb.translate({w * 0.036f, 0, 0}); mb.rotateZ(w * 14.0f); mb.addBox({}, {0.066f, 0.020f, 0.012f}, kSteel); mb.popMatrix(); } disc(0.024f, 0.016f, make.accent, 14); break; }
+        mb.popMatrix();
+    }
+    if (gDetail && !extra.police) { const float y = notch ? tail - 0.285f : tail - 0.310f, z = b.edge(0.1f, y, false) - 0.008f; endWords(mb, make.name, y, z, 0.044f, kSteel, -1.0f); }
+    mb.popSurface();
+    // Headlamps, wrapped round the corners.
+    const float hy = hood - 0.262f; const Color lens = palette::hex("2C3238"), amber = palette::hex("E08A1E");
+    switch (make.lamps) {
+        case Lamps::Swept:   mb.pushSurface(surfaces::Glass); piece(0.52f, hy - 0.085f, hy - 0.020f, 0.955f, hy - 0.020f, hy + 0.045f, lens, 0.007f, 12); mb.popSurface(); piece(0.58f, hy - 0.066f, hy - 0.030f, 0.70f, hy - 0.050f, hy - 0.012f, white(0), 0.013f, 3); piece(0.735f, hy - 0.044f, hy - 0.006f, 0.83f, hy - 0.030f, hy + 0.008f, white(0), 0.013f, 3); piece(0.53f, hy - 0.092f, hy - 0.080f, 0.90f, hy - 0.044f, hy - 0.034f, white(0), 0.013f); break;
+        case Lamps::Round: {
+            for (float e : {-1.0f, 1.0f}) { const float x = W * 0.70f, y = hy - 0.045f, z = b.edge(x, y, true); mb.pushSurface(surfaces::Chrome); ball(mb, {e * x, y, z - 0.030f}, {0.105f, 0.105f, 0.070f}, kSteel); mb.popSurface(); ball(mb, {e * x, y, z - 0.012f}, {0.086f, 0.086f, 0.066f}, white(0)); ball(mb, {e * W * 0.72f, hy - 0.205f, b.edge(W * 0.72f, hy - 0.205f, true) - 0.010f}, {0.042f, 0.042f, 0.026f}, amber); } break; }
+        case Lamps::Stacked: mb.pushSurface(surfaces::Glass); piece(0.50f, hy - 0.130f, hy - 0.012f, 0.93f, hy - 0.100f, hy + 0.012f, lens, 0.007f, 12); mb.popSurface(); for (int k = 0; k < 2; ++k) for (int q = 0; q < 2; ++q) piece(0.55f + 0.15f * float(q), hy - 0.114f + 0.052f * float(k), hy - 0.076f + 0.052f * float(k), 0.655f + 0.15f * float(q), hy - 0.108f + 0.052f * float(k), hy - 0.070f + 0.052f * float(k), white(0), 0.013f, 2); piece(0.87f, hy - 0.088f, hy - 0.010f, 0.90f, hy - 0.086f, hy - 0.006f, amber, 0.013f, 1); break;
+        case Lamps::Bar:     mb.pushSurface(surfaces::Glass); piece(0.56f, hy - 0.062f, hy - 0.022f, 0.95f, hy - 0.026f, hy + 0.012f, lens, 0.007f, 12); mb.popSurface(); piece(0.56f, hy - 0.040f, hy - 0.026f, 0.93f, hy - 0.008f, hy + 0.006f, white(0), 0.014f); piece(0.66f, hy - 0.150f, hy - 0.115f, 0.78f, hy - 0.140f, hy - 0.105f, white(0), 0.010f, 2); break;
+        default:             mb.pushSurface(surfaces::Glass); piece(0.50f, hy - 0.110f, hy - 0.022f, 0.945f, hy - 0.064f, hy + 0.028f, lens, 0.007f, 12); mb.popSurface(); piece(0.52f, hy - 0.040f, hy - 0.026f, 0.90f, hy + 0.004f, hy + 0.016f, white(0), 0.013f); piece(0.52f, hy - 0.104f, hy - 0.026f, 0.545f, hy - 0.102f, hy - 0.022f, white(0), 0.013f, 1); piece(0.62f, hy - 0.092f, hy - 0.050f, 0.74f, hy - 0.080f, hy - 0.036f, white(0), 0.013f, 3); break;
+    }
+    // Tail lamps.
+    const Color red = lamp(palette::hex("C01A17")), deepRed = palette::hex("6A0F11"); const float t1 = tail - 0.135f, t0 = tail - (notch ? 0.265f : 0.30f);
+    switch (make.tail) {
+        case Tail::Across:  rearPiece(0, t1 - 0.060f, t1 - 0.018f, 0.955f, t1 - 0.052f, t1 - 0.006f, deepRed, 0.007f, 14); rearPiece(0, t1 - 0.046f, t1 - 0.032f, 0.94f, t1 - 0.036f, t1 - 0.020f, red, 0.014f, 14); break;
+        case Tail::Rounds:  for (float e : {-1.0f, 1.0f}) for (int k = 0; k < 2; ++k) { const float x = W * (0.80f - 0.17f * float(k)), y = (t0 + t1) * 0.5f - 0.01f, z = b.edge(x, y, false); mb.pushSurface(surfaces::Chrome); ball(mb, {e * x, y, z + 0.024f}, {0.066f, 0.066f, 0.048f}, kSteel); mb.popSurface(); ball(mb, {e * x, y, z + 0.010f}, {0.052f, 0.052f, 0.046f}, k ? deepRed : red); } break;
+        case Tail::Upright: rearPiece(0.76f, t0 - 0.13f, t1, 0.95f, t0 - 0.10f, t1 + 0.010f, deepRed, 0.007f, 6); rearPiece(0.79f, t0 - 0.11f, t1 - 0.02f, 0.835f, t0 - 0.105f, t1 - 0.015f, red, 0.014f, 2); break;
+        case Tail::Hook:    rearPiece(0.48f, t0 + 0.02f, t1, 0.965f, t0 + 0.05f, t1 + 0.010f, deepRed, 0.007f, 12); rearPiece(0.50f, t1 - 0.030f, t1 - 0.014f, 0.94f, t1 - 0.024f, t1 - 0.006f, red, 0.014f, 12); rearPiece(0.50f, t0 + 0.03f, t1 - 0.014f, 0.535f, t0 + 0.032f, t1 - 0.014f, red, 0.014f, 1); break;
+        default:            rearPiece(0.52f, t0, t1, 0.965f, t0 + 0.055f, t1 + 0.010f, deepRed, 0.007f, 12); rearPiece(0.54f, t0 + 0.040f, t0 + 0.082f, 0.93f, t0 + 0.078f, t0 + 0.112f, red, 0.014f, 12); rearPiece(0.60f, t0 + 0.012f, t0 + 0.032f, 0.74f, t0 + 0.022f, t0 + 0.046f, palette::hex("D9D4CC"), 0.013f, 3); break;
+    }
     b.over(notch ? b1 - 0.16f : b1 + 0.005f, notch ? b1 - 0.12f : b1 + 0.03f, 0.05f, 0.05f, red, 0.010f, 1);
     mb.popSurface(); mb.pushSurface(surfaces::Lacquer); mirror(mb, b, frontLow - 0.02f, s.belt.at(frontLow) + 0.055f, rng.chance(0.3f) ? kBlack : paint);
     if (low && rng.chance(0.3f)) { const float y = s.top.at(-F + 0.22f); box(mb, {0, y + 0.13f, -F + 0.20f}, {W * 1.6f, 0.025f, 0.22f}, paint); both(mb, {W * 0.52f, y + 0.06f, -F + 0.22f}, {0.03f, 0.13f, 0.12f}, kBlack); }
-    if (!notch) { const float y = s.top.at(b1); box(mb, {0, y + 0.012f, b1 - 0.02f}, {W * 1.24f, 0.03f, 0.18f}, paint); }
+    if (!notch) { const float y = s.top.at(b1); box(mb, {0, y - 0.004f, b1 - 0.02f}, {W * 0.96f, 0.022f, 0.16f}, paint); }
     mb.popSurface();
     if ((estate || suv) && !extra.police) { mb.pushSurface(surfaces::Chrome); for (float e : {-1.0f, 1.0f}) { const float x = e * W * 0.62f; box(mb, {x, H + 0.02f, mid}, {0.035f, 0.03f, (w1 - b1) * 0.86f}, kSteel); for (float z : {mid - (w1 - b1) * 0.41f, mid, mid + (w1 - b1) * 0.41f}) box(mb, {x, H - 0.012f, z}, {0.035f, 0.05f, 0.08f}, kSteel); } mb.popSurface(); }
     const Color rims = rng.chance(0.25f) ? palette::hex("33363B") : kRim; const float x = W * 0.985f - 0.02f;
@@ -258,7 +303,7 @@ void van(MeshBuilder& mb, Rng& rng, const Color& paint) {
 void pickup(MeshBuilder& mb, Rng& rng) {
     const Color paint = palette::jitter(pick(rng, kPaints), rng, 0.02f); const float L = 5.35f, F = L * 0.5f, W = 0.96f, H = 1.82f, r = 0.39f, front = F - 0.95f, rear = -F + 1.20f, cab = -F + 1.62f;
     Shape s; s.drop = 0.11f; s.top = Line{{cab, H - 0.12f}, {cab + 0.10f, H - 0.03f}, {0.2f, H}, {F - 2.12f, H - 0.05f}, {F - 1.50f, 1.32f}, {F - 1.34f, 1.24f}, {F - 0.5f, 1.17f}, {F - 0.14f, 1.10f}, {F - 0.03f, 1.00f}, {F, 0.90f}};
-    s.belt = Line{{cab, 1.12f}, {F - 1.4f, 1.12f}, {F - 0.4f, 1.06f}, {F - 0.08f, 0.95f}, {F, 0.80f}}; s.half = Line{{cab, W * 0.98f}, {0, W}, {front, W * 1.02f}, {F - 0.38f, W * 0.99f}, {F - 0.12f, W * 0.92f}, {F, W * 0.80f}};
+    s.belt = Line{{cab, 1.12f}, {F - 1.4f, 1.12f}, {F - 0.4f, 1.06f}, {F - 0.08f, 0.95f}, {F, 0.80f}}; s.half = Line{{cab, W * 0.98f}, {0, W}, {front, W * 1.02f}, {F - 0.42f, W * 0.97f}, {F - 0.16f, W * 0.89f}, {F - 0.05f, W * 0.80f}, {F, W * 0.66f}};
     s.sill = Line{{cab, 0.44f}, {F - 0.4f, 0.44f}, {F, 0.50f}}; s.rail = Line{{cab, 0.76f}, {F - 2.1f, 0.74f}, {F - 1.35f, 0.88f}, {F, 0.84f}}; s.arches = {{front, r + 0.05f, r + 0.10f}};
     Shape t; t.box = true; t.drop = 0.03f; t.top = Line{{-F, 1.13f}, {-F + 0.05f, 1.15f}, {cab - 0.03f, 1.15f}}; t.belt = Line{{-F, 1.0f}, {cab, 1.0f}}; t.half = Line{{-F, W * 0.96f}, {-F + 0.06f, W * 0.99f}, {rear, W * 1.02f}, {cab - 0.03f, W * 0.99f}}; t.sill = Line{{-F, 0.52f}, {cab, 0.46f}}; t.rail = Line{{-F, 0.95f}, {cab, 0.95f}}; t.arches = {{rear, r + 0.05f, r + 0.10f}};
     Body b(mb, s, gDetail), bed(mb, t, gDetail); mb.pushSurface(surfaces::Lacquer); b.skin(paint); bed.skin(paint); mirror(mb, b, F - 1.72f, 1.24f, rng.chance(0.5f) ? paint : kBlack, 1.3f); mb.popSurface(); well(mb, b, s.arches[0], 0.5f); well(mb, bed, t.arches[0], 0.5f);
@@ -268,7 +313,8 @@ void pickup(MeshBuilder& mb, Rng& rng) {
     const float mid = -0.02f; b.side({mid + 0.04f, 1.17f}, {F - 1.86f, 1.17f}, {F - 2.16f, 1.68f}, {mid + 0.05f, 1.69f}, kPane, 0.007f, 6); b.side({cab + 0.16f, 1.17f}, {mid - 0.04f, 1.17f}, {mid - 0.03f, 1.69f}, {cab + 0.18f, 1.66f}, kPane, 0.007f, 6); mb.addBox({0, 1.42f, cab - 0.004f}, {1.18f, 0.40f, 0.014f}, kPane); mb.popSurface();
     const Color gap = palette::shade(paint, 0.5f); b.seam(F - 1.70f, 0.55f, F - 1.68f, 1.12f, gap); b.seam(mid, 0.55f, mid, 1.13f, gap); for (float z : {mid + 0.18f, cab + 0.34f}) both(mb, {W + 0.012f, 1.03f, z}, {0.03f, 0.04f, 0.18f}, kSteel); both(mb, {W * 0.95f, 0.42f, 0.18f}, {0.18f, 0.06f, 1.7f}, kTrim);
     const float nose = F; box(mb, {0, 0.88f, nose - 0.02f}, {1.16f, 0.30f, 0.09f}, kBlack); mb.pushSurface(surfaces::Chrome); for (int i = 0; i < 3; ++i) box(mb, {0, 0.79f + 0.09f * float(i), nose + 0.03f}, {1.14f, 0.026f, 0.014f}, kSteel); box(mb, {0, 0.58f, nose - 0.03f}, {1.60f, 0.17f, 0.18f}, kSteel); box(mb, {0, 0.62f, -F - 0.04f}, {1.82f, 0.15f, 0.16f}, kSteel); mb.popSurface(); plate(mb, 0.58f, nose + 0.08f, true); plate(mb, 0.82f, -F - 0.012f, false);
-    mb.pushSurface(surfaces::Glass); b.side({F - 0.36f, 0.84f}, {F - 0.03f, 0.80f}, {F - 0.03f, 0.98f}, {F - 0.32f, 1.03f}, palette::hex("363C42"), 0.008f, 4); mb.popSurface(); b.side({F - 0.26f, 0.87f}, {F - 0.06f, 0.84f}, {F - 0.06f, 0.94f}, {F - 0.24f, 0.97f}, white(0), 0.012f, 3);
+    mb.pushSurface(surfaces::Glass); b.face(true, 0.60f, 0.76f, 0.97f, 0.93f, 0.82f, 1.02f, palette::hex("363C42"), 0.010f, 10); mb.popSurface(); b.face(true, 0.63f, 0.79f, 0.86f, 0.80f, 0.80f, 0.875f, white(0), 0.018f, 5); b.face(true, 0.62f, 0.915f, 0.935f, 0.88f, 0.955f, 0.975f, white(0), 0.018f, 6);
+    if (gDetail) endWords(mb, kMakes[size_t(gMake)].name, 1.02f, -F - 0.008f, 0.085f, kSteel, -1.0f);
     both(mb, {W * 0.88f, 0.98f, -F + 0.004f}, {0.15f, 0.26f, 0.04f}, palette::hex("7A1012")); both(mb, {W * 0.88f, 1.02f, -F - 0.010f}, {0.12f, 0.10f, 0.03f}, lamp(palette::hex("C01A17"))); mb.popSurface();
     for (float e : {-1.0f, 1.0f}) { wheel(mb, e * 0.945f, front, r, 0.26f, true, Rim::Alloy); wheel(mb, e * 0.945f, rear, r, 0.26f, false, Rim::Alloy); }
 }
@@ -574,7 +620,7 @@ void hoverCar(MeshBuilder& mb, Rng& rng) {
 } // namespace
 
 void build(MeshBuilder& mb, VehicleKind kind, int32_t seed, int detail) {
-    gDetail = detail; gWheels.clear(); struct Plain { MeshBuilder& m; int was; ~Plain() { m.setRooms(was); } } plain{mb, mb.rooms()}; mb.setRooms(0);      // no offices behind a windscreen
+    gDetail = detail; gWheels.clear(); gSpokes = 5; gMake = makeOf(kind, seed); struct Plain { MeshBuilder& m; int was; ~Plain() { m.setRooms(was); } } plain{mb, mb.rooms()}; mb.setRooms(0);      // no offices behind a windscreen
     Rng rng(seed);
     // Vehicles are modelled at something close to a tile long because that is
     // the easy scale to draw them at, but a car that nearly fills its lane
@@ -593,6 +639,12 @@ void build(MeshBuilder& mb, VehicleKind kind, int32_t seed, int detail) {
     mb.popSurface();
     mb.popMatrix();
 }
+
+int makes() { return kMakeCount; }
+int makeOf(VehicleKind kind, int32_t seed) { return int(uint32_t(seed / 17 + int(kind) * 3) % uint32_t(kMakeCount)); }
+const char* makeName(int make) { return kMakes[size_t(make % kMakeCount)].name; }
+Color makeColour(int make) { return kMakes[size_t(make % kMakeCount)].accent; }
+int32_t seedFor(VehicleKind kind, int make, int which) { const int n = (make - int(kind) * 3 % kMakeCount + kMakeCount * 4) % kMakeCount; return int32_t((n + kMakeCount * (1 + which * 3)) * 17 + which % 17); }
 
 const std::vector<Wheel>& turning() { return gWheels; }
 

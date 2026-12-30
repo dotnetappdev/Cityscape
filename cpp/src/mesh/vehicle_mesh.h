@@ -25,6 +25,13 @@ namespace vehiclemesh {
 // `detail` 0 is for vehicles that are part of a building, parked for good.
 void build(MeshBuilder& mb, VehicleKind kind, int32_t seed, int detail = 1);
 
+// The makes of car there are, and a seed that gives one of a make: `which` for another colour.
+int makes();
+int makeOf(VehicleKind kind, int32_t seed);
+const char* makeName(int make);
+Color makeColour(int make);
+int32_t seedFor(VehicleKind kind, int make, int which);
+
 // The wheels of the vehicle built last: which corners they are, whether they
 // steer, where the hub is and how big.
 struct Wheel { uint32_t from, to; bool steers; Vec3 hub; float radius; };

@@ -400,7 +400,7 @@ vec2 courses(vec2 uv, vec2 size, float joint, float bond) {
     vec2 d = size * 0.5 - e;                          // distance to the joint
     float w = max(fwidth(uv.x), fwidth(uv.y));
     float line = 1.0 - smoothstep(joint, joint + w * 1.2, min(d.x, d.y));
-    float fade = 1.0 - smoothstep(size.y * 0.25, size.y * 0.7, w);
+    float fade = 1.0 - smoothstep(size.y * 0.16, size.y * 0.42, w);
     return vec2(line * fade, mix(0.5, hash21(cell), fade));
 }
 
@@ -417,22 +417,25 @@ vec3 surfaceTexture(int m, vec3 albedo, vec3 p, vec3 n, inout float roughness) {
     }
     if (m == 0 || m == 4 || m == 9 || m >= 18) return albedo;
     // Bricks, blocks, tiles and slabs were laid out for a coarser scale than the city's.
-    if (m == 1 || m == 2 || m == 3 || m == 13 || m == 17) p *= 1.9; else if (m == 11) p *= 1.8;
-    if (m == 2 && uLamps.w > 0.0) p *= 2.6;          // a wall one is standing next to has bricks of the real size
-    vec3 an = abs(n);
+    vec3 an = abs(n), was = p * 1.9;
+    // Courses of brick, stone and tile are the size they are in life, or a shade over.
+    if (m == 2) p *= uLamps.w > 0.0 ? 4.94 : 4.2; else if (m == 1) p *= 3.7; else if (m == 3) p *= 5.2; else if (m == 13 || m == 17) p *= 1.9; else if (m == 11) p *= 1.8;
     vec2 uv = an.y > 0.75 ? p.xz : (an.x > an.z ? p.zy : p.xy);
-    float grime = 0.86 + 0.28 * fbm(uv * 1.7);
+    vec2 big = an.y > 0.75 ? was.xz : (an.x > an.z ? was.zy : was.xy); if (m > 3) big = uv; float grime = 0.86 + 0.28 * fbm(big * 1.7);
 
     if (m == 2) {                                   // brick
         vec2 b = courses(uv, vec2(0.13, 0.044), 0.0035, 0.5);
-        vec3 c = albedo * (0.74 + 0.52 * b.y) * grime;
-        c = mix(c, c * vec3(1.12, 0.92, 0.84), step(0.8, b.y));
-        return mix(c, vec3(0.42, 0.39, 0.34) * grime, b.x * 0.75);
+        // Each firing came out a little different, and rain has run down from the sills.
+        float batch = vnoise(big * vec2(2.3, 5.1)), wet = smoothstep(0.52, 0.80, fbm(vec2(big.x * 5.0, big.y * 0.7 + 4.0)));
+        vec3 c = albedo * 0.90 * (0.70 + 0.60 * b.y) * grime * (0.90 + 0.20 * batch) * (0.94 + 0.12 * vnoise(uv * 70.0));
+        c = mix(c, c * vec3(0.62, 0.58, 0.62), step(0.88, b.y)); c = mix(c, c * vec3(1.15, 0.98, 0.84), step(b.y, 0.16)); c *= 1.0 - 0.18 * wet;
+        // From far off there is only the average of brick and mortar.
+        return mix(mix(c, vec3(0.42, 0.39, 0.34) * grime, 0.07), vec3(0.42, 0.39, 0.34) * grime, b.x * 0.62);
     }
     if (m == 1) {                                   // dressed stone, concrete
         vec2 b = courses(uv, vec2(0.30, 0.131), 0.004, 0.5);
-        vec3 c = albedo * 1.18 * (0.9 + 0.2 * b.y) * grime * (0.95 + 0.1 * vnoise(uv * 60.0));
-        return c * (1.0 - 0.28 * b.x);
+        vec3 c = albedo * 1.14 * (0.90 + 0.20 * b.y) * grime * (0.93 + 0.14 * vnoise(uv * 60.0)) * (1.0 - 0.16 * smoothstep(0.50, 0.80, fbm(vec2(big.x * 6.0, big.y * 0.6))));
+        return c * (1.0 - 0.26 * b.x);
     }
     if (m == 3) {                                   // roof tiles, following the slope
         vec2 r = an.y > 0.98 ? p.xz : (an.x > an.z ? p.zy : p.xy);
@@ -442,7 +445,9 @@ vec3 surfaceTexture(int m, vec3 albedo, vec3 p, vec3 n, inout float roughness) {
         float lap = fract(r.y / size.y);
         float w = fwidth(r.y) / size.y;
         float lapShade = mix(1.0, 0.72 + 0.42 * lap, 1.0 - smoothstep(0.3, 0.9, w));
-        return albedo * (0.76 + 0.48 * b.y) * lapShade * grime * (1.0 - 0.45 * b.x);
+        vec3 c = albedo * (0.74 + 0.52 * b.y) * lapShade * grime * (1.0 - 0.45 * b.x) * (0.88 + 0.24 * vnoise(big * vec2(1.4, 2.6)));
+        // Lichen and moss, thickest where it stays damp.
+        c = mix(c, vec3(0.135, 0.140, 0.085), smoothstep(0.66, 0.82, fbm(big * 2.6 + 11.0)) * 0.34); return mix(c, c * vec3(1.35, 1.3, 1.15), step(0.94, b.y) * 0.5);
     }
     if (m == 5 || m == 12) {                        // tarmac, and the paint on it
         float w = fwidth(p.x) + fwidth(p.z);
@@ -920,6 +925,27 @@ void main() {
         }
         // Light comes through a leaf from behind, and little of it gets down between the plants.
         float through = max(0.0, -dot(n, l)) * max(0.0, dot(-v, l)); if (cut != 6) albedo = mix(vec3(dot(albedo, vec3(0.30, 0.59, 0.11))), albedo, 0.80) * vec3(0.80, 0.76, 0.86); albedo *= shade * (1.0 + 0.5 * through);
+    }
+    if (material == 3 && n.y < 0.98) {
+        // Every course stands on the one below, so it catches the light along its foot.
+        vec3 an = abs(n); float slope = max(sqrt(1.0 - n.y * n.y), 0.25), rows = vWorldPos.y * 5.2 / slope / 0.105, w = fwidth(rows), close = 1.0 - smoothstep(0.25, 0.8, w); vec3 down = normalize(vec3(n.x, -(n.x * n.x + n.z * n.z) / max(n.y, 0.2), n.z));
+        float side = (an.x > an.z ? vWorldPos.z : vWorldPos.x) * 5.2 / 0.11 + floor(rows) * 0.5; n = normalize(n + down * (0.35 * exp(-fract(rows) * 7.0) - 0.05) * close + vec3(an.x > an.z ? 0.0 : 1.0, 0.0, an.x > an.z ? 1.0 : 0.0) * (hash21(vec2(floor(side), floor(rows))) - 0.5) * 0.16 * close);
+    }
+    if (material == 36) {
+        // Mown grass: stripes on a fairway, a finer check on a green, tufts in the rough.
+        float kind = vSurface.x * 255.0, w = fwidth(vWorldPos.x) + fwidth(vWorldPos.z), close = 1.0 - smoothstep(0.004, 0.02, w), mid = 1.0 - smoothstep(0.03, 0.2, w); vec2 p = vWorldPos.xz, q = vec2(p.x + p.y, p.x - p.y) * 0.7071;
+        float blade = vnoise(p * vec2(330.0, 210.0)) * 0.6 + vnoise(p.yx * vec2(410.0, 260.0)) * 0.4 - 0.5, band = kind < 80.0 ? 0.0 : kind < 150.0 ? sign(sin(q.x * 17.0)) : sign(sin(q.x * 40.0)) * 0.6 + sign(sin(q.y * 40.0)) * 0.6;
+        albedo = mix(vec3(dot(albedo, vec3(0.30, 0.59, 0.11))), albedo, 0.84) * vec3(0.70, 0.62, 0.66) * (0.90 + 0.20 * fbm(p * 1.4)) * (1.0 + (kind < 80.0 ? 0.55 : 0.28) * blade * close) * (1.0 + 0.085 * band); if (kind < 80.0) albedo *= 0.80 + 0.42 * mix(0.5, fbm(p * 9.0), mid);
+        roughness = 0.92; specular = 0.06; metalness = 0.0;
+    }
+    if (material == 35) {
+        // Weathered stone: beds and cracks across it, grit, and lichen on what faces the sky.
+        vec3 p = vWorldPos * 34.0; vec3 an = abs(n); vec2 uv = an.y > 0.6 ? p.xz : (an.x > an.z ? p.zy : p.xy); float close = 1.0 - smoothstep(0.3, 1.5, max(fwidth(uv.x), fwidth(uv.y)));
+        float bed = vnoise(vec2(p.y * 1.1 + 0.6 * vnoise(p.xz * 0.6), (p.x + p.z) * 0.10)), grit = vnoise(uv * 7.0) - 0.5, crack = 1.0 - smoothstep(0.0, 0.05, abs(vnoise(uv * 0.55 + 0.5 * vnoise(uv * 1.9)) - 0.5)), broad = fbm(uv * 0.30);
+        vec2 lean = vec2(vnoise(uv * 2.6 + vec2(0.4, 0.0)) - vnoise(uv * 2.6 - vec2(0.4, 0.0)), vnoise(uv * 2.6 + vec2(0.0, 0.4)) - vnoise(uv * 2.6 - vec2(0.0, 0.4))) * close; n = normalize(n - (an.y > 0.6 ? vec3(lean.x, 0.0, lean.y) : an.x > an.z ? vec3(0.0, lean.y, lean.x) : vec3(lean.x, lean.y, 0.0)) * 0.9);
+        albedo *= (0.66 + 0.34 * bed + 0.40 * broad) * (1.0 + 0.35 * grit * close) * (1.0 - 0.45 * crack * close);
+        float grows = smoothstep(0.52, 0.70, vnoise(uv * 0.75 + 7.0)) * smoothstep(0.05, 0.6, n.y); albedo = mix(albedo, vec3(0.31, 0.31, 0.20), grows * 0.55); albedo = mix(albedo, vec3(0.42, 0.29, 0.08), smoothstep(0.76, 0.86, vnoise(uv * 1.3 + 31.0)) * 0.30 * close);
+        roughness = 0.93; specular = 0.08; metalness = 0.0;
     }
     if (material == 34) {
         // Bark: long plates with dark cracks between, or a birch's pale skin with its marks.

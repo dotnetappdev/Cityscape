@@ -54,6 +54,11 @@ public:
     void side(const At& a, const At& b, const At& c, const At& d, const Color& colour, float out = 0.004f, int across = 6) const;
     // A piece over the top between two places along, reaching `u` to each side at either end.
     void over(float z0, float z1, float u0, float u1, const Color& colour, float out = 0.004f, int along = 6) const;
+    // Where the nose (or the tail) is, `x` out from the middle and `y` up.
+    float edge(float x, float y, bool nose) const;
+    // A piece laid round the nose or the tail, from `x0` out to `x1`, between two heights at
+    // either end. On both sides alike.
+    void face(bool nose, float x0, float lo0, float hi0, float x1, float lo1, float hi1, const Color& colour, float out = 0.008f, int columns = 8) const;
     // A thin line up the side between two heights: the edge of a door.
     void seam(float z0, float y0, float z1, float y1, const Color& c, float wide = 0.010f) const;
     float front() const { return s_.top.to(); }
@@ -62,7 +67,7 @@ public:
 
 private:
     void cut(const std::vector<Corner>& corners, const Color& colour, float out = 0.0f) const;
-    std::vector<std::array<Corner, 3>> faces_;
+    std::vector<std::array<Corner, 3>> faces_; mutable std::vector<std::array<Vec3, 3>> ends_[2];
     void sheet(const std::vector<Vec3>& p, const std::vector<Vec3>& n, int columns, const Color& c, bool flip) const;
     MeshBuilder& mb_; Shape s_; int detail_;
 };

@@ -68,6 +68,8 @@ on your own graphics card.
 | ![The railway](docs/images/railway.jpg)<br>The railway | ![A city street](docs/images/street.jpg)<br>A city street |
 | ![A wheat field](docs/images/fields-wheat.jpg)<br>A wheat field | ![Sunflowers](docs/images/fields-sunflowers.jpg)<br>Sunflowers |
 | ![Rows of lettuce](docs/images/fields-cabbage.jpg)<br>Rows of lettuce | ![A vineyard above the sea](docs/images/fields-vines.jpg)<br>A vineyard above the sea |
+| ![A terrace](docs/images/terraces.jpg)<br>A terrace | ![A car dealership](docs/images/dealership.jpg)<br>A car dealership |
+| ![The golf course](docs/images/golf-course.jpg)<br>The golf course | ![The driving range](docs/images/driving-range.jpg)<br>The driving range |
 | ![Woods above the sea](docs/images/woods.jpg)<br>Woods above the sea | ![Street trees](docs/images/street-trees.jpg)<br>Street trees |
 | ![Farms and orchards](docs/images/farms.jpg)<br>Farms and orchards | ![Rain](docs/images/rain.jpg)<br>Rain |
 | ![A wide avenue](docs/images/wide-avenue.jpg)<br>A wide avenue, with a turning lane down the middle | ![A tower going up](docs/images/tower-site.jpg)<br>A tower going up |

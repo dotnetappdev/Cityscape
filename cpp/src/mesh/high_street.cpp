@@ -1,5 +1,7 @@
 #include "mesh/high_street.h"
 #include "mesh/lettering.h"
+#include "mesh/vehicle_mesh.h"
+#include "math/scale.h"
 #include "render/color.h"
 #include <cmath>
 namespace cityscape::highstreet {
@@ -29,6 +31,42 @@ bool build(MeshBuilder& mb, const std::string& id, const Vec3& foot, float floor
     const Color brick = palette::hex("5A4A44"), frame = palette::hex("22262A"), hot = palette::hex("E2622A"); const float h = floor * 1.75f; mb.pushSurface(surfaces::Brick); mb.addGroundedBox(at, {w, h, body.z}, brick); mb.popSurface(); mb.pushSurface(surfaces::Metal); mb.addBox(at + Vec3{0, h + 0.05f, 0}, {w + 0.08f, 0.14f, body.z + 0.08f}, frame); mb.popSurface();
     mb.addBox({0, h * 0.80f, face + 0.03f}, {w * 0.96f, 0.46f, 0.08f}, frame); sign(mb, "GYM", {-w * 0.22f, h * 0.80f, face + 0.085f}, 0.30f, lit("FF8A4A"), 0.02f); mb.addBox({w * 0.17f, h * 0.80f, face + 0.08f}, {w * 0.36f, 0.05f, 0.02f}, hot); for (float e : {-1.0f, 1.0f}) for (int i = 0; i < 3; ++i) mb.addBox({w * 0.17f + e * (w * 0.18f + 0.045f * float(i)), h * 0.80f, face + 0.08f}, {0.03f, 0.30f - 0.07f * float(i), 0.02f}, hot);
     const int n = std::max(3, int(w * 0.72f / 0.62f)); for (int i = 0; i < n; ++i) pane(mb, {-w * 0.46f + w * 0.70f * (float(i) + 0.5f) / float(n), 0.52f, face}, w * 0.70f / float(n) - 0.07f, 0.82f, frame); mb.addBox({w * 0.37f, 0.44f, face + 0.02f}, {0.66f, 0.88f, 0.05f}, hot); for (float e : {-0.15f, 0.15f}) { mb.pushSurface(surfaces::Glass); mb.addPanel({w * 0.37f + e, 0.42f, face + 0.05f}, 0.26f, 0.74f, palette::GlassDay.withAlpha(0.06f)); mb.popSurface(); } sides(mb, at, body, 1, floor, frame); for (int i = 0; i < 3; ++i) mb.addGroundedBox(at + Vec3{w * (0.25f * float(i) - 0.25f), h + 0.1f, -body.z * 0.12f}, {0.42f, 0.24f, 0.34f}, palette::hex("B9BEC1")); return true;
+}
+
+int makeSold(int32_t seed) { uint32_t h = uint32_t(seed) * 2654435761u; h ^= h >> 15; return int(h % uint32_t(vehiclemesh::makes())); }
+
+void dealership(MeshBuilder& mb, const Vec3& foot, float floor, int32_t seed) {
+    Rng rng(seed); const int make = makeSold(seed); const std::string name = vehiclemesh::makeName(make); const Color own = vehiclemesh::makeColour(make), white = palette::hex("ECEEEF"), dark = palette::hex("23272B"), steel = palette::hex("AEB4B8"); const float X = foot.x * 0.5f, Z = foot.z * 0.5f; const float M = 1.0f / (8.6f * scale::gPlot);
+    const VehicleKind sold[] = {VehicleKind::Hatchback, VehicleKind::Suv, VehicleKind::Car, VehicleKind::Estate, VehicleKind::Sports}; int which = 0;
+    const auto car = [&](VehicleKind k, const Vec3& at, float turn, int detail) { mb.pushMatrix(); mb.translate(at); mb.rotateY(turn); vehiclemesh::build(mb, k, vehiclemesh::seedFor(k, make, 1 + which++ * 5 + int(uint32_t(seed) % 7u)), detail); mb.popMatrix(); };
+    mb.pushMatrix(); mb.translate({0, 0.075f, 0}); struct Back { MeshBuilder& b; ~Back() { b.popMatrix(); } } back{mb};      // clear of the grass
+    mb.pushSurface(surfaces::Asphalt); for (int i = 0; i < 16; ++i) for (int k = 0; k < 12; ++k) mb.addFlatQuad({((float(i) + 0.5f) / 16.0f - 0.5f) * foot.x, 0.012f, ((float(k) + 0.5f) / 12.0f - 0.5f) * foot.z}, foot.x / 16.0f, foot.z / 12.0f, palette::hex("4A4D51")); mb.popSurface();
+    // The showroom: a white frame, glass all the way up on three sides, and the cars inside it.
+    const float w = 14.5f * M, d = 10.0f * M, h = 4.6f * M, cx = -X + w * 0.5f + 0.8f * M, cz = -Z + d * 0.5f + 0.6f * M, f = cz + d * 0.5f;
+    mb.pushSurface(surfaces::Plaster); mb.addGroundedBox({cx, 0, cz}, {w, 0.14f * M, d}, palette::hex("C9CCCE")); mb.addGroundedBox({cx, 0, cz - d * 0.5f + 0.12f * M}, {w, h, 0.24f * M}, white); mb.addGroundedBox({cx, h, cz}, {w + 1.6f * M, 0.16f * M, d + 1.6f * M}, white); mb.addGroundedBox({cx, h + 0.16f * M, cz}, {w + 1.7f * M, 0.95f * M, d + 1.7f * M}, own); mb.addGroundedBox({cx, h + 1.11f * M, cz}, {w + 1.78f * M, 0.10f * M, d + 1.78f * M}, white); mb.popSurface();
+    mb.pushSurface(Surface{70, 0, 60, 0}); mb.addFlatQuad({cx, 0.146f * M, cz}, w - 0.3f * M, d - 0.3f * M, palette::hex("E4E5E3")); mb.popSurface();
+    for (int i = 0; i < 3; ++i) for (int k = 0; k < 2; ++k) mb.addBox({cx + (float(i) - 1.0f) * w * 0.31f, h - 0.03f * M, cz + (float(k) - 0.5f) * d * 0.46f}, {2.6f * M, 0.04f * M, 0.28f * M}, lit("FFF6E2"));
+    sign(mb, name, {cx, h * 0.62f, cz - d * 0.5f + 0.27f * M}, 0.80f * M, own, 0.03f);
+    mb.pushSurface(surfaces::Metal); for (int side = 0; side < 3; ++side) { mb.pushMatrix(); mb.translate({cx, 0, cz}); mb.rotateY(float(side - 1) * 90.0f); const float out = side == 1 ? d * 0.5f : w * 0.5f, wide = side == 1 ? w : d; const int n = side == 1 ? 7 : 5;
+        for (int i = 0; i <= n; ++i) mb.addGroundedBox({(float(i) / float(n) - 0.5f) * wide, 0, out - 0.05f * M}, {0.07f * M, h, 0.11f * M}, dark); mb.addBox({0, 0.18f * M, out - 0.05f * M}, {wide, 0.10f * M, 0.12f * M}, dark); mb.addBox({0, 2.75f * M, out - 0.05f * M}, {wide, 0.07f * M, 0.11f * M}, dark); mb.popMatrix(); }
+    // The way in, under the name.
+    for (float e : {-1.0f, 1.0f}) { mb.addGroundedBox({cx + e * 1.12f * M, 0, f + 0.10f * M}, {0.10f * M, 2.7f * M, 0.34f * M}, steel); mb.addBox({cx + e * 0.12f * M, 1.15f * M, f + 0.06f * M}, {0.035f * M, 0.9f * M, 0.05f * M}, steel); } mb.addBox({cx, 2.75f * M, f + 0.34f * M}, {2.6f * M, 0.12f * M, 0.9f * M}, own); mb.popSurface();
+    sign(mb, name, {cx, h + 0.63f * M, f + 0.86f * M}, 0.62f * M, white.withAlpha(0.0f), 0.05f);
+    mb.pushSurface(surfaces::Plaster); for (float e : {-1.0f, 1.0f}) { mb.addCylinder({cx + e * w * 0.30f, 0.14f * M, cz + d * 0.10f}, 2.75f * M, 2.75f * M, 0.09f * M, 36, palette::hex("BFC3C6"), true); } mb.popSurface();
+    car(VehicleKind::Sports, {cx - w * 0.30f, 0.23f * M, cz + d * 0.10f}, 38.0f, 1); car(make % 2 ? VehicleKind::Suv : VehicleKind::Car, {cx + w * 0.30f, 0.23f * M, cz + d * 0.10f}, -34.0f, 1);
+    mb.addGroundedBox({cx, 0.14f * M, cz - d * 0.28f}, {2.4f * M, 1.02f * M, 0.75f * M}, white); mb.addBox({cx, 1.18f * M, cz - d * 0.28f}, {2.5f * M, 0.06f * M, 0.85f * M}, own); mb.addBox({cx + 0.5f * M, 1.42f * M, cz - d * 0.29f}, {0.5f * M, 0.32f * M, 0.03f * M}, dark);
+    // The workshop beside it, two bays with their doors half up.
+    const float ww = foot.x - w - 2.6f * M, wd = 9.0f * M, wh = 4.9f * M, wx = X - ww * 0.5f - 0.7f * M, wz = -Z + wd * 0.5f + 0.6f * M, wf = wz + wd * 0.5f; mb.pushSurface(surfaces::Metal); mb.addGroundedBox({wx, 0, wz}, {ww, wh, wd}, palette::hex("B9BEC1")); for (int i = 0; i < int(ww / (0.5f * M)); ++i) mb.addBox({wx - ww * 0.5f + (float(i) + 0.5f) * 0.5f * M, wh * 0.5f, wf + 0.02f * M}, {0.06f * M, wh, 0.05f * M}, palette::hex("A7ADB1")); mb.addGroundedBox({wx, wh, wz}, {ww + 0.3f * M, 0.22f * M, wd + 0.3f * M}, dark); mb.popSurface();
+    const int bays = std::max(1, int(ww / (4.2f * M))); for (int i = 0; i < bays; ++i) { const float bx = wx + (float(i) + 0.5f - float(bays) * 0.5f) * ww / float(bays), up = i % 2 ? 0.0f : 1.9f * M; mb.addBox({bx, 1.75f * M, wf + 0.04f * M}, {3.3f * M, 3.5f * M, 0.05f * M}, palette::hex("15181B")); for (int k = 0; k < 9; ++k) { const float y = up + (float(k) + 0.5f) * 0.385f * M; if (y < 3.45f * M) mb.addBox({bx, y, wf + 0.08f * M}, {3.2f * M, 0.36f * M, 0.05f * M}, palette::hex("DADDDF")); } }
+    sign(mb, "SERVICE", {wx, 4.2f * M, wf + 0.08f * M}, 0.42f * M, dark, 0.03f);
+    // The forecourt: two rows nose out to the street, with their bays painted.
+    for (int row = 0; row < 2; ++row) {
+        const float z = Z - (row ? 9.4f : 3.3f) * M; if (z < std::max(f, wf) + 2.9f * M) break; const float from = -X + (row ? 1.0f : 3.4f) * M, to = X - 1.0f * M, bay = 2.75f * M; const int n = int((to - from) / bay); mb.pushSurface(surfaces::RoadPaint); for (int i = 0; i <= n; ++i) mb.addFlatQuad({from + bay * float(i), 0.016f, z}, 0.10f * M, 4.8f * M, white); mb.popSurface();
+        for (int i = 0; i < n; ++i) if (!(row && std::fabs(from + bay * (float(i) + 0.5f) - cx) < 2.2f * M) && !rng.chance(0.10f)) { const Vec3 at{from + bay * (float(i) + 0.5f), 0.012f, z}; const VehicleKind k = sold[size_t(rng.range(0, 5))]; car(k, at, row ? 180.0f : 0.0f, 0); }
+    }
+    // Flags, a tall sign by the road, and lamps.
+    for (int i = 0; i < 4; ++i) { const float x = -X + foot.x * (float(i) + 0.6f) / 4.2f, z = Z - 0.35f * M; mb.pushSurface(surfaces::Metal); mb.addCylinder({x, 0, z}, 0.05f * M, 0.035f * M, 6.4f * M, 8, steel, true); mb.popSurface(); const Color c = i % 2 ? white : own; Vec3 p = {x, 0, z}; for (int k = 0; k < 6; ++k) { const auto at = [&](int q, float y) { const float u = float(q) / 6.0f; return p + Vec3{u * 0.85f * M, y - u * 0.10f * M, std::sin(u * 5.0f + float(i)) * 0.09f * M * u}; }; mb.addQuad(at(k, 3.2f * M), at(k + 1, 3.2f * M), at(k + 1, 6.2f * M), at(k, 6.2f * M), c.shaded(0.94f + 0.06f * float(k % 2))); mb.addQuad(at(k + 1, 3.2f * M), at(k, 3.2f * M), at(k, 6.2f * M), at(k + 1, 6.2f * M), c.shaded(0.86f)); } }
+    const Vec3 t{-X + 1.5f * M, 0, Z - 1.4f * M}; mb.pushSurface(surfaces::Paint); mb.addGroundedBox(t, {1.7f * M, 5.6f * M, 0.42f * M}, own); mb.addGroundedBox(t, {1.8f * M, 0.35f * M, 0.55f * M}, dark); mb.addBox(t + Vec3{0, 4.75f * M, 0}, {1.72f * M, 1.2f * M, 0.44f * M}, white); mb.popSurface(); for (float e : {1.0f, -1.0f}) { mb.pushMatrix(); mb.translate(t); if (e < 0) mb.rotateY(180.0f); lettering::write(mb, name, 0.34f * M, 1.5f * M, own, [&](float x, float y, bool front) { return Vec3{x, 4.75f * M + y, (0.225f + (front ? 0.02f : 0.0f)) * M}; }); lettering::write(mb, "NEW CARS", 0.22f * M, 1.45f * M, white.withAlpha(0.0f), [&](float x, float y, bool front) { return Vec3{x, 3.7f * M + y, (0.215f + (front ? 0.02f : 0.0f)) * M}; }); mb.popMatrix(); }
 }
 
 std::vector<Vec3> cashMachines(const BuildingDef& d, int32_t seed) {

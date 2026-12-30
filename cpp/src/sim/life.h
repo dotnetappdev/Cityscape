@@ -15,6 +15,7 @@ struct Life {
     float    relief = 85, clean = 85, fun = 70;                      // the rest of what a body needs, out of 100
     float    beard = 0;                      // how long since a shave
     int32_t  bank = 0, owed = 0, account = 0; float interest = 0;    // money put by, money borrowed, and whether there is an account
+    int32_t  car = 0;                        // the one you own: 1 + its kind * 16 + which
     int      unshaven() const { return beard < 25 ? 0 : beard < 55 ? 1 : beard < 90 ? 2 : 3; }
 
     // As the day goes by.

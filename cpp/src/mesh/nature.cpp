@@ -292,44 +292,49 @@ void buildBush(MeshBuilder& mb, int32_t seed) {
     }
 }
 
-// Boulders. Also used as the quarry's visible stone.
-void buildRock(MeshBuilder& mb, int32_t seed, float scale) {
+// Boulders. Also used as the quarry's visible stone. Each is a block broken along a
+// dozen planes, its edges worn round, sitting in the ground with chips about it.
+void buildRock(MeshBuilder& mb, int32_t seed, float scale, bool fine) {
     const Stood stood(mb, cityscape::scale::kTree);
     Rng rng(seed);
-    const Color c = palette::jitter(palette::Rock, rng, 0.1f);
-
-    const int lumps = rng.range(1, 4);
-    for (int i = 0; i < lumps; ++i) {
-        const Vec3 p = Vec3{rng.bell() * 0.3f, rng.range(0.05f, 0.25f), rng.bell() * 0.3f} * scale;
-        const Vec3 r = Vec3{rng.range(0.25f, 0.5f), rng.range(0.18f, 0.38f),
-                            rng.range(0.25f, 0.5f)} * scale;
-        // Weathered and half sunk, turned so no two show the same face.
-        mb.pushMatrix();
-        mb.translate(p.x, p.y * 0.45f, p.z);
-        mb.rotateY(rng.range(0.0f, 360.0f));
-        mb.rotateX(rng.range(-14.0f, 14.0f));
-        mb.pushSurface(surfaces::Stone);
-        mb.addFacetedSphere(Vec3{}, r, 6, 10, palette::shade(c, 0.05f * float(i)), 0.085f * scale, &rng);
-        mb.popSurface();
-        mb.popMatrix();
+    const Color c = palette::jitter(palette::Rock, rng, 0.1f); Surface stone = surfaces::Stone; stone.material = surfaces::RockTex; mb.pushSurface(stone);
+    const int lumps = rng.range(2, 5), chips = fine ? rng.range(3, 8) : 0;
+    for (int i = 0; i < lumps + chips; ++i) {
+        const bool chip = i >= lumps; const float a = rng.range(0.0f, kTwoPi), out = (chip ? rng.range(0.4f, 0.85f) : i == 0 ? 0.0f : rng.range(0.22f, 0.45f)) * scale, big = (chip ? rng.range(0.03f, 0.08f) : i == 0 ? rng.range(0.30f, 0.46f) : rng.range(0.13f, 0.28f)) * scale;
+        const Vec3 at{std::cos(a) * out, big * 0.22f, std::sin(a) * out}, stretch{rng.range(0.85f, 1.35f), rng.range(0.60f, 0.95f), rng.range(0.85f, 1.25f)}; Vec3 face[13]; float far[13];
+        for (int k = 0; k < 13; ++k) { const float y = 1.0f - 2.0f * (float(k) + 0.5f) / 13.0f, t = float(k) * 2.39996f + rng.range(-0.5f, 0.5f), q = std::sqrt(std::max(0.0f, 1.0f - y * y)); face[k] = Vec3{std::cos(t) * q, y + rng.range(-0.2f, 0.2f), std::sin(t) * q}.normalised(); far[k] = rng.range(0.70f, 1.0f); }
+        const int rows = !fine ? 5 : chip ? 6 : 18, cols = !fine ? 7 : chip ? 8 : 26; const float turn = rng.range(0.0f, 9.0f);
+        const auto on = [&](float v, float u) {
+            const float ph = v * kPi, th = u * kTwoPi; const Vec3 d{std::sin(ph) * std::cos(th), std::cos(ph), std::sin(ph) * std::sin(th)}; float s = 0.0f; for (int k = 0; k < 13; ++k) { const float f = std::max(0.0f, dot(d, face[k])) / far[k], f2 = f * f, f4 = f2 * f2, f8 = f4 * f4; s += f8 * f8 * f4; }
+            const float r = std::pow(s, -1.0f / 20.0f) * (1.0f + 0.018f * std::sin(d.x * 13.0f + turn) * std::sin(d.y * 11.0f + turn * 2.0f) * std::sin(d.z * 12.0f)); return at + Vec3{d.x * stretch.x, d.y * stretch.y, d.z * stretch.z} * (r * big); };
+        std::vector<Vec3> p, n; const Color shade = palette::jitter(c, rng, 0.05f);
+        for (int v = 0; v <= rows; ++v) for (int u = 0; u <= cols; ++u) { const float V = float(v) / float(rows), U = float(u) / float(cols), e = 0.012f, V0 = clampf(V, 0.02f, 0.98f); p.push_back(on(V, U)); n.push_back(cross(on(V0, U + e) - on(V0, U - e), on(V0 + e, U) - on(V0 - e, U)).normalised()); if (dot(n.back(), p.back() - at) < 0) n.back() = n.back() * -1.0f; }
+        const size_t w = size_t(cols + 1); const auto tri = [&](size_t x, size_t y, size_t z) { if ((p[x] - p[y]).length() < 1e-6f || (p[y] - p[z]).length() < 1e-6f || (p[z] - p[x]).length() < 1e-6f) return; if (dot(cross(p[y] - p[x], p[z] - p[x]), n[x] + n[y] + n[z]) < 0) std::swap(y, z); mb.addCardTriangle({p[x], p[y], p[z]}, {n[x], n[y], n[z]}, {shade, shade, shade}, {stone, stone, stone}); };
+        for (size_t v = 0; v < size_t(rows); ++v) for (size_t u = 0; u < size_t(cols); ++u) { const size_t k = v * w + u; tri(k, k + w, k + w + 1); tri(k, k + w + 1, k + 1); }
     }
+    mb.popSurface();
 }
 
-// A clump of wildflowers -- cheap scenery that sells the meadows.
-void buildFlowerPatch(MeshBuilder& mb, int32_t seed) {
-    const Stood stood(mb, cityscape::scale::kStreet);
-    Rng rng(seed);
-    const Color stem = palette::hex("5A8C3F");
-    const Color petals[] = {palette::FlowerPink, palette::FlowerYellow,
-                            palette::hex("B98BD9"), palette::hex("E8E8E8")};
-
-    const int count = rng.range(5, 11);
-    for (int i = 0; i < count; ++i) {
-        const Vec3 p{rng.bell() * 0.4f, 0.0f, rng.bell() * 0.4f};
-        const float h = rng.range(0.12f, 0.26f);
-        mb.addBox(p + Vec3{0.0f, h * 0.5f, 0.0f}, {0.018f, h, 0.018f}, stem);
-        mb.addFacetedSphere(p + Vec3{0.0f, h, 0.0f}, Vec3{0.045f}, 2, 4,
-                            petals[rng.range(0, 4)]);
+// Wildflowers in the long grass: drifts of one or two kinds, as they grow.
+void buildFlowerPatch(MeshBuilder& mb, int32_t seed, bool fine) {
+    Rng rng(seed); constexpr float M = cityscape::scale::kMetre;
+    // Petals, how many; how wide the flower, how tall it stands, in metres.
+    struct Kind { Color petal, heart; int petals; float wide, tall, cup; };
+    static const Kind kinds[] = {{palette::hex("F4F3EE"), palette::hex("E2B52B"), 11, 0.060f, 0.42f, 8.0f}, {palette::hex("CC2F1E"), palette::hex("1E1A1C"), 4, 0.085f, 0.52f, 42.0f}, {palette::hex("F0C61E"), palette::hex("D29A12"), 5, 0.042f, 0.38f, 38.0f}, {palette::hex("3F5FC4"), palette::hex("5A3E8E"), 9, 0.052f, 0.55f, 26.0f}, {palette::hex("D58BB8"), palette::hex("E9D77A"), 5, 0.050f, 0.36f, 20.0f}};
+    const Kind pair[2] = {kinds[size_t(rng.range(0, 5))], kinds[size_t(rng.range(0, 5))]}; const Color stem = palette::hex("5B7F3A");
+    const auto strip = [&](const Vec3& a, const Vec3& b, const Vec3& side, const Vec3& n, const Color& c0, const Color& c1, uint8_t cut) {
+        const auto s = [&](float u, float v) { return Surface{uint8_t(cut * 16 + 8), uint8_t(u * 255.0f), uint8_t(v * 255.0f), surfaces::PlantTex}; };
+        mb.addCardTriangle({a - side, a + side, b + side}, {n, n, n}, {c0, c0, c1}, {s(0, 0), s(0, 1), s(1, 1)}); mb.addCardTriangle({a - side, b + side, b - side}, {n, n, n}, {c0, c1, c1}, {s(0, 0), s(1, 1), s(1, 0)}); };
+    const int flowers = fine ? rng.range(75, 110) : 30, grass = fine ? 120 : 0;
+    for (int i = 0; i < grass; ++i) { const float a = rng.range(0.0f, kTwoPi), r = std::sqrt(rng.range(0.0f, 1.0f)) * 0.42f, t = rng.range(0.0f, kTwoPi), h = rng.range(0.22f, 0.50f) * M; const Vec3 p{std::cos(a) * r, 0, std::sin(a) * r}, lean{std::cos(t) * h * 0.45f, h, std::sin(t) * h * 0.45f}, side{-std::sin(t) * 0.011f * M, 0, std::cos(t) * 0.011f * M}; strip(p, p + lean, side, {0, 1, 0}, palette::shade(stem, 0.12f), palette::tint(palette::hex("8C9A4E"), rng.range(0.0f, 0.2f)), 2); }
+    for (int i = 0; i < flowers; ++i) {
+        const Kind& k = pair[rng.chance(0.7f) ? 0 : 1]; const float a = rng.range(0.0f, kTwoPi), r = std::sqrt(rng.range(0.0f, 1.0f)) * 0.33f, h = k.tall * rng.range(0.8f, 1.35f) * M, t = rng.range(0.0f, kTwoPi), wide = k.wide * 2.3f * rng.range(0.8f, 1.15f) * M; const Vec3 p{std::cos(a) * r, 0, std::sin(a) * r}, top = p + Vec3{std::cos(t) * h * 0.18f, h, std::sin(t) * h * 0.18f}; const Color petal = palette::jitter(k.petal, rng, 0.04f);
+        if (!fine) { const float q = wide * 0.75f; mb.pushSurface(surfaces::Foliage); mb.addQuad(top + Vec3{-q, 0, q}, top + Vec3{q, 0, q}, top + Vec3{q, 0, -q}, top + Vec3{-q, 0, -q}, petal); mb.popSurface(); continue; }
+        for (int s = 0; s < 2; ++s) strip(p, top, s ? Vec3{0.0035f * M, 0, 0} : Vec3{0, 0, 0.0035f * M}, {0, 1, 0}, palette::shade(stem, 0.1f), stem, 2);
+        for (int s = 0; s < 2; ++s) { const float b = t + float(s) * 2.7f; const Vec3 at = lerp(p, top, 0.22f + 0.24f * float(s)); strip(at, at + Vec3{std::cos(b) * h * 0.26f, h * 0.10f, std::sin(b) * h * 0.26f}, Vec3{-std::sin(b), 0, std::cos(b)} * (0.018f * M), {0, 1, 0}, stem, palette::tint(stem, 0.08f), 1); }
+        const Vec3 up = Vec3{std::cos(t) * 0.35f, 1.0f, std::sin(t) * 0.35f}.normalised(), s0 = cross(up, Vec3{1, 0, 0}).normalised(), s1 = cross(up, s0); const float cup = std::sin(k.cup * 0.01745f), flat = std::cos(k.cup * 0.01745f);
+        for (int q = 0; q < k.petals; ++q) { const float b = float(q) * kTwoPi / float(k.petals); const Vec3 out = s0 * std::cos(b) + s1 * std::sin(b), side = (s1 * std::cos(b) - s0 * std::sin(b)) * (wide * 0.5f * std::min(1.0f, 4.6f / float(k.petals))); strip(top + out * wide * 0.06f, top + (out * flat + up * cup) * wide * 0.5f, side, up, palette::shade(petal, 0.12f), petal, 6); }
+        mb.pushSurface(surfaces::Foliage); mb.addFacetedSphere(top + up * (wide * 0.05f), Vec3{wide * 0.13f}, 3, 6, k.heart); mb.popSurface();
     }
 }
 

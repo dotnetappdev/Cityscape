@@ -17,6 +17,7 @@
 #include <optional>
 #include <string>
 #include <functional>
+#include <utility>
 #include <vector>
 
 namespace cityscape {
@@ -35,7 +36,7 @@ struct Surface {
 namespace surfaces {
 // Must match the material switch in kVertexColorLitFS.
 enum Material : uint8_t { Plain = 0, MasonryTex, BrickTex, TileTex, GlassTex,
-                          AsphaltTex, GroundTex, PlasterTex, FeltTex, LampTex, LeafTex, PaveTex, RoadPaintTex, OldConcreteTex, LeafCardTex, NeedleCardTex, PlantTex = 31, HedgeTex = 32, TilthTex = 33, BarkTex = 34 };
+                          AsphaltTex, GroundTex, PlasterTex, FeltTex, LampTex, LeafTex, PaveTex, RoadPaintTex, OldConcreteTex, LeafCardTex, NeedleCardTex, PlantTex = 31, HedgeTex = 32, TilthTex = 33, BarkTex = 34, RockTex = 35, MownTex = 36 };
 // The materials a city is actually made of.
 inline constexpr Surface Matt     {245,   0,  28, Plain};   // render, plaster, soil
 inline constexpr Surface Stone    {225,   0,  38, MasonryTex};   // masonry, concrete
@@ -221,6 +222,7 @@ public:
     void addChamferedBox(const Vec3& baseCentre, const Vec3& size, float chamfer,
                          const Color& wall, std::optional<Color> top = std::nullopt);
 
+    void dressRoof(const std::vector<std::pair<Vec3, Vec3>>& eaves, const std::vector<std::pair<Vec3, Vec3>>& verges, const Vec3& ridgeA, const Vec3& ridgeB, const Color& color);
     void addGableRoof(const Vec3& baseCentre, const Vec3& footprint, float height,
                       const Color& color, bool ridgeAlongZ = true, float overhang = 0.08f,
                       std::optional<Color> gableWall = std::nullopt,

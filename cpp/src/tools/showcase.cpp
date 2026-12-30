@@ -154,11 +154,11 @@ bool build(const std::string& name, MeshBuilder& mb, float& widthOut, float& dep
     }
     if (name.rfind("vehicle:", 0) == 0) {
         // The kinds asked for by number, each from in front and from behind.
-        float x = 0.0f, deepest = 0.0f; size_t at = 8;
+        float x = 0.0f, deepest = 0.0f; size_t at = 8; int each = 0;
         while (at < name.size()) {
             const int k = std::atoi(name.c_str() + at); at = name.find(',', at); at = at == std::string::npos ? name.size() : at + 1;
             const float l = vehiclemesh::rawLength(VehicleKind(k)) * 0.408f;
-            for (int v = 0; v < 2; ++v) { x += l * 0.46f + 0.05f; mb.pushMatrix(); mb.translate({x, 0.0f, 0.5f}); mb.rotateY(v ? 145.0f : 35.0f); vehiclemesh::build(mb, VehicleKind(k), 3000 + k * 131 + v * 17); mb.popMatrix(); x += l * 0.46f + 0.05f; }
+            for (int v = 0; v < 2; ++v) { x += l * 0.46f + 0.05f; mb.pushMatrix(); mb.translate({x, 0.0f, 0.5f}); mb.rotateY(v ? 145.0f : 35.0f); vehiclemesh::build(mb, VehicleKind(k), vehiclemesh::seedFor(VehicleKind(k), each, 1 + each % 5), name.back() == '-' ? 0 : 1); mb.popMatrix(); x += l * 0.46f + 0.05f; } ++each;
             deepest = std::max(deepest, l);
         }
         widthOut = x; depthOut = 1.0f;
@@ -313,9 +313,9 @@ bool build(const std::string& name, MeshBuilder& mb, float& widthOut, float& dep
         return true;
     }
     if (name.rfind("tree:", 0) == 0) {
-        // Two of a kind near to; 8 is a street tree, 9 a bush.
+        // Two of a kind near to; 8 is a street tree, 9 a bush, 10 a rock, 11 flowers.
         const int k = std::atoi(name.c_str() + 5); addGround(mb, 6.0f, 6.0f);
-        for (int v = 0; v < 2; ++v) { mb.pushMatrix(); mb.translate(2.1f + float(v) * 1.8f, 0.0f, 3.0f); if (k == 9) nature::buildBush(mb, 77 + v); else if (k == 8) nature::buildStreetTree(mb, 41 + v, v > 0, {}); else nature::buildTree(mb, TreeKind(k), 1000 + k * 97 + v * 13, 0.35f); mb.popMatrix(); }
+        for (int v = 0; v < 2; ++v) { mb.pushMatrix(); mb.translate(2.1f + float(v) * 1.8f, 0.0f, 3.0f); if (k == 10) nature::buildRock(mb, 70 + v); else if (k == 11) nature::buildFlowerPatch(mb, 73 + v); else if (k == 9) nature::buildBush(mb, 77 + v); else if (k == 8) nature::buildStreetTree(mb, 41 + v, v > 0, {}); else nature::buildTree(mb, TreeKind(k), 1000 + k * 97 + v * 13, 0.35f); mb.popMatrix(); }
         widthOut = 6.0f; depthOut = 6.0f; return true;
     }
     if (name == "trees") {
