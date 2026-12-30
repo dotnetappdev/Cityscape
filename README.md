@@ -138,6 +138,13 @@ of your wages goes to paying it back.
 fly, looking out of the window. Or say you're the pilot and fly it yourself. At
 the station, buy a ticket and catch the next train from the platform.
 
+**Ten-pin bowling.** Hire shoes at the desk, walk to lane 3 and press E. A and D
+step across, the mouse (or Shift with A and D) aims, hold Space and let go to
+bowl, and A and D curl the ball while it rolls. Ten frames, scored properly.
+
+**At the pictures.** Four short films to choose from at the cinema or the
+multiplex: buy a ticket, find a seat and watch. The drive-in is on the edge of town.
+
 **Cinema, gym, church and factory.** Watch a film, use the treadmill or weights,
 light a candle or get married, and work a shift on the line.
 
