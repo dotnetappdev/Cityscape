@@ -23,11 +23,12 @@ namespace nature {
 
 // `season01` drives canopy colour: fresh green in spring, deep green in
 // summer, orange in autumn, bare towards winter.
-void buildTree(MeshBuilder& mb, TreeKind kind, int32_t seed, float season01 = 0.35f);
+// `fine` is for close to; otherwise the same tree to look at, of a quarter the pieces.
+void buildTree(MeshBuilder& mb, TreeKind kind, int32_t seed, float season01 = 0.35f, bool fine = true);
 
 // A young plane or lime for a pavement: a clear trunk to walk under, in a square of
 // earth, its crown leaning `away` from the wall behind. Full size already.
-void buildStreetTree(MeshBuilder& mb, int32_t seed, bool narrow, const Vec3& away, float season01 = 0.35f);
+void buildStreetTree(MeshBuilder& mb, int32_t seed, bool narrow, const Vec3& away, float season01 = 0.35f, bool fine = true);
 
 // Canopy colour for the time of year.
 // A clipped hedge, `size` long and thick with its foot at `foot`: soft-edged, and not quite straight.

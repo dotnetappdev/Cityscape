@@ -265,6 +265,12 @@ void MeshBuilder::addCardTriangle(const Vec3 (&p)[3], const Vec3 (&n)[3], const 
     }
 }
 
+void MeshBuilder::append(const MeshBuilder& made) {
+    const uint32_t base = uint32_t(vertices_.size()); vertices_.reserve(vertices_.size() + made.vertices_.size()); indices_.reserve(indices_.size() + made.indices_.size());
+    for (Vertex v : made.vertices_) { v.position = transformPoint(v.position); v.normal = current_.transformDirection(v.normal).normalised(); vertices_.push_back(v); }
+    for (uint32_t i : made.indices_) indices_.push_back(base + i);
+}
+
 void MeshBuilder::addGrid(const std::vector<Vec3>& p, const std::vector<Vec3>& n, const std::vector<Color>& c, int columns) {
     const uint32_t base = uint32_t(vertices_.size()), w = uint32_t(columns);
     for (size_t i = 0; i < p.size(); ++i)

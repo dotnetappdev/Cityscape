@@ -38,8 +38,8 @@ void main() {
     // Leaves throw a ragged shadow, not a square one.
     int material = int(vSurface.w * 255.0 + 0.5);
     vec2 p = vSurface.yz * 2.0 - 1.0;
-    if (material == 14 && (length(p) > 0.9 || fract(p.x * 2.3 + p.y * 1.1) < 0.3)) discard;
-    if (material == 15 && abs(p.y) > (1.0 - p.x) * 0.5) discard;
+    if (material == 14 && (length(p) > 0.88 || fract(sin(dot(floor(p * 6.0), vec2(127.1, 311.7))) * 43758.5) < 0.30)) discard;
+    if (material == 15 && (abs(p.y) > (1.0 - p.x) * 0.5 || fract(vSurface.y * 9.0 - abs(p.y) * 1.4) < 0.25)) discard;
     if (material == 31) {
         int cut = int(vSurface.x * 255.0 + 0.5) / 16;
         if (cut == 3 || cut == 7) { if (abs(fract(vSurface.y * 14.0) - 0.5) > (vSurface.z > 0.72 && cut == 3 ? 0.30 : 0.14)) discard; }
@@ -834,45 +834,47 @@ void main() {
     vec3 albedo = person >= 21 ? worn : surfaceTexture(material, toLinear(vColor.rgb), vWorldPos, n, roughness);
     if (person == 21) material = 18; else if (person == 22) material = 19; else if (person >= 23) material = 20;
     if (material == 14 || material == 15) {
-        // A spray of leaves, or a bough of needles, cut out of a flat card.
-        // The card's own coordinates ride in the metal and specular bytes.
-        vec2 p = vSurface.yz * 2.0 - 1.0;
-        metalness = 0.0;
-        specular = 0.12;
-        float blur = max(fwidth(p.x), fwidth(p.y));
-        float shade = 1.0;
+        // Leaves on their twigs, or a bough of needles, cut out of a flat card.
+        // The card's own coordinates ride in the metal and specular bytes, and what
+        // it is cut to in the roughness one: how many leaves from the middle to the edge.
+        vec2 p = vSurface.yz * 2.0 - 1.0; float tell = floor(vSurface.x * 255.0 + 0.5); metalness = 0.0; specular = 0.12;
+        float blur = max(fwidth(p.x), fwidth(p.y)), shade = 1.0;
         if (material == 14) {
-            if (blur > 0.16) {
-                if (length(p) > 0.86) discard;
-            } else {
-                vec2 g = p * 3.3, cell = floor(g);
-                float best = 0.0;
-                for (int y = -1; y <= 1; ++y)
-                    for (int x = -1; x <= 1; ++x) {
-                        vec2 c = cell + vec2(x, y);
-                        vec2 h = fract(sin(vec2(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)))) * 43758.5);
-                        vec2 centre = c + 0.2 + 0.6 * h;
-                        if (length(centre) > 3.0) continue;
-                        // Leaves point away from the twig, more or less.
-                        vec2 dir = normalize(centre + (h.yx - 0.5) * 1.6 + 0.001);
-                        vec2 d = g - centre;
-                        float along = dot(d, dir), across = dot(d, vec2(-dir.y, dir.x));
-                        float w = 0.36 * (1.0 - along * along * 1.7) * (1.0 - along * 0.35);
-                        float inside = w - abs(across);
-                        if (abs(along) < 0.72 && inside > 0.0) {
-                            float order = 0.2 + h.x;
-                            if (order > best) { best = order; shade = 0.78 + 0.38 * h.y + 0.16 * along - (abs(across) < 0.03 ? 0.12 : 0.0); }
-                        }
-                    }
-                if (best == 0.0) discard;
+            // Those right in front of you thin out, so as not to fill the view.
+            if (distance(uCameraPos, vWorldPos) < 0.25 + 0.75 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
+            // A card seen from its edge would be nothing but spikes.
+            if (abs(dot(normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos))), v)) < 0.20) discard;
+            // No leaf is drawn smaller than can be seen: far off there are fewer, and larger.
+            float many = clamp(tell, 3.0, 64.0), most = 0.42 / max(blur, 0.0001); if (many > most) many = max(2.5, min(many, exp2(floor(log2(max(most, 1.0)) * 2.0) * 0.5)));
+            vec3 own = floor(vColor.rgb * 255.0 + 0.5); vec2 seed = vec2(own.r * 3.0 + own.b, own.g * 5.0 + own.r); vec2 g = p * many, cell = floor(g); float best = -1.0; vec2 turned = vec2(0.0);
+            for (int y = -1; y <= 1; ++y) for (int x = -1; x <= 1; ++x) {
+                vec2 c = cell + vec2(x, y), h = fract(sin(vec2(dot(c + seed, vec2(127.1, 311.7)), dot(c + seed, vec2(269.5, 183.3)))) * 43758.5), centre = c + 0.12 + 0.76 * h, q = centre / many;
+                // They grow in tufts along the twigs, with sky between.
+                float tuft = vnoise(q * 3.1 + seed * 0.37); if (length(q) > 0.50 + 0.52 * tuft || tuft + 0.25 * h.y < 0.20) continue;
+                vec2 dir = normalize(q * 0.9 + (h.yx - 0.5) * 1.7 + 0.001), d = g - centre; float along = dot(d, dir), across = abs(dot(d, vec2(-dir.y, dir.x))), w = 0.40 * (1.0 - along * along * 1.55) * (1.0 - along * 0.35);
+                if (abs(along) < 0.80 && across < w && h.x > best) { best = h.x; turned = dir * (h.y - 0.35) * 1.3; shade = (0.74 + 0.46 * h.y) * (0.82 + 0.26 * length(q)) * (0.95 + 0.12 * along) * (across < 0.035 ? 1.10 : 1.0); }
             }
+            if (best < 0.0) discard;
+            n = normalize(n + (vec3(turned.x, 0.35 * turned.y, turned.y) + vec3(turned.y, 0.0, -turned.x) * 0.4) * 0.55);
+            albedo = mix(albedo, albedo * vec3(1.30, 1.14, 0.62), 0.35 * best * best);
         } else {
-            float u = vSurface.y, across = abs(p.y);
-            float edge = (1.0 - u) * (0.35 + 0.65 * smoothstep(0.0, 0.16, u));
-            if (blur < 0.16) edge *= 0.66 + 0.34 * abs(fract(u * 15.0 - across * 3.2) * 2.0 - 1.0);
-            if (across > edge) discard;
-            shade = 0.72 + 0.5 * u + (across < 0.05 ? -0.15 : 0.0);
+            float u = vSurface.y, a = p.y, w = abs(a);
+            if (tell > 1.5 && tell < 2.5) {
+                // A palm leaf: long narrow leaflets off a rib.
+                float reach = 1.0 - pow(abs(u * 2.0 - 0.9), 3.0) * 0.6, c = abs(fract(u * 24.0 - w * 1.6) - 0.5), room = blur < 0.09 ? 0.40 * (1.0 - 0.85 * w / max(reach, 0.1)) : 0.36; if (w > reach || (w > 0.05 && c > room)) discard; shade = 0.72 + 0.35 * w + 0.35 * (0.5 - c);
+            } else if (tell > 0.5 && tell < 1.5) {
+                // Willow: strings of small leaves hanging side by side.
+                float lanes = a * 4.5 + 0.35 * sin(u * 5.0 + a * 3.0), id = floor(lanes), h = fract(sin(id * 91.7 + floor(vColor.g * 255.0 + 0.5)) * 4375.85), d = fract(lanes) - 0.5; if (u > 0.55 + 0.45 * h) discard;
+                float k = u * 30.0 + h * 7.0, side = fract(floor(k) * 0.5) > 0.25 ? 1.0 : -1.0, f = fract(k); bool on = blur > 0.05 ? abs(d) < 0.30 : abs(d) < 0.03 || abs(d - side * f * 0.34) < 0.105 * (1.0 - f * f); if (!on) discard; shade = 0.80 + 0.35 * h + 0.10 * f;
+            } else {
+                // A bough: side twigs swept forward, each a brush of needles.
+                float edge = (1.0 - u) * (0.35 + 0.65 * smoothstep(0.0, 0.16, u)); if (w > edge) discard; float twigs = u * 11.0 - w * 4.2, c = abs(fract(twigs) - 0.5), out_ = w / max(edge, 0.02), brush = 0.43 * (1.0 - 0.55 * out_);
+                if (blur < 0.10) { float needle = abs(fract(w * 46.0 + c * 9.0) - 0.5) * 2.0; brush *= blur < 0.03 ? 0.62 + 0.52 * needle : 0.86; if (w > 0.035 && c > brush) discard; }
+                shade = (0.62 + 0.42 * u + 0.22 * out_) * (1.12 - 0.55 * c) * (w < 0.03 ? 0.7 : 1.0);
+            }
         }
+        // Leaves let light through, and glow against the sun.
+        albedo = mix(vec3(dot(albedo, vec3(0.30, 0.59, 0.11))), albedo, 0.80); shade *= 1.0 + 0.9 * max(0.0, dot(-v, l)) * max(0.0, 0.55 - dot(n, l) * 0.5) + 0.40 * max(0.0, -dot(n, l));
         albedo *= shade;
         roughness = 0.9;
     }
@@ -918,6 +920,13 @@ void main() {
         }
         // Light comes through a leaf from behind, and little of it gets down between the plants.
         float through = max(0.0, -dot(n, l)) * max(0.0, dot(-v, l)); if (cut != 6) albedo = mix(vec3(dot(albedo, vec3(0.30, 0.59, 0.11))), albedo, 0.80) * vec3(0.80, 0.76, 0.86); albedo *= shade * (1.0 + 0.5 * through);
+    }
+    if (material == 34) {
+        // Bark: long plates with dark cracks between, or a birch's pale skin with its marks.
+        bool pale = vSurface.x > 0.97; vec3 round_ = normalize(vec3(n.x, 0.0, n.z) + 0.0001); float across = dot(vWorldPos, vec3(-round_.z, 0.0, round_.x)) * 120.0 + atan(round_.z, round_.x) * 3.0, up = vWorldPos.y * 120.0, close = 1.0 - smoothstep(0.5, 2.0, max(fwidth(across), fwidth(up)));
+        if (pale) { float mark = smoothstep(0.66, 0.76, vnoise(vec2(across * 0.35, up * 1.9))); albedo *= mix(1.0, 0.22, mark * close) * (0.90 + 0.18 * fbm(vec2(across, up) * 0.4)); }
+        else { float crack = abs(vnoise(vec2(across * 1.1, up * 0.22)) - 0.5) * 2.0, plate = smoothstep(0.05, 0.42, crack); albedo = mix(vec3(dot(albedo, vec3(0.30, 0.59, 0.11))), albedo, 0.42) * mix(1.0, 0.42 + 0.75 * plate, close) * (0.80 + 0.40 * fbm(vec2(across * 0.6, up * 0.3))); n = normalize(n + vec3(-round_.z, 0.0, round_.x) * (vnoise(vec2(across * 1.1 + 0.4, up * 0.22)) - vnoise(vec2(across * 1.1 - 0.4, up * 0.22))) * 1.2 * close); }
+        roughness = 0.92; specular = 0.08; metalness = 0.0;
     }
     if (material == 33) {
         // Ploughed earth: ridges along x, clods, and damper down in the furrows.

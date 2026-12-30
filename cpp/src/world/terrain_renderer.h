@@ -8,10 +8,13 @@
 // ---------------------------------------------------------------------------
 #pragma once
 
+#include <array>
 #include <functional>
+#include <memory>
 #include <cmath>
 
 #include "math/noise.h"
+#include "mesh/nature.h"
 #include "render/mesh.h"
 #include "world/grid.h"
 #include "world/terrain.h"
@@ -36,7 +39,7 @@ public:
     // The streets, for the trees along their pavements.
     // None where `keepOpen` says vehicles come and go.
     void setStreets(const RoadNetwork* roads, std::function<bool(Coord)> keepOpen) { roads_ = roads; keepOpen_ = std::move(keepOpen); }
-    void setSeason(float season01)  { season_ = saturate(season01); }
+    void setSeason(float season01)  { season_ = saturate(season01); stock_.clear(); }
     void setHeightScale(float s)    { heightScale_ = s; }
 
     // Flags the chunk containing a tile for rebuilding on the next refresh.
@@ -46,7 +49,9 @@ public:
 
     // Ground draws opaque, water draws blended afterwards.
     void drawGround() const;
-    void drawScenery() const;
+    void drawScenery();
+    // Where it is being looked at from: trees near there have all their leaves.
+    void look(const Vec3& eye) { eye_ = eye; }
     void drawWater() const;
 
     bool hasWater() const { return hasWater_; }
@@ -71,7 +76,17 @@ public:
 private:
 
 private:
+    // One tree out of the stock, and where it stands. Woods are kept in small lots, each
+    // baked into one mesh of light trees and drawn tree by tree when somebody is near.
+    struct Stood { Mat4 at; uint16_t look; };
+    struct Lot { Mesh mesh; std::vector<Stood> trees; Vec3 lo, hi; };
+    struct Stock { MeshBuilder light; Mesh far, near; bool made = false, full = false; };
+    static constexpr int kLot = 8, kLots = kChunkSize / kLot, kLooks = 8, kStreets = int(TreeKind::Count);     // the last two kinds are street trees, wide and narrow
+    Stock& stock(size_t look, bool full);
+    void plant(int x, int z, size_t kind, uint32_t pick, const Mat4& at);
+
     struct Chunk {
+        std::array<Lot, size_t(kLots * kLots)> woods;
         Mesh ground;
         Mesh scenery;
         Mesh water;
@@ -81,7 +96,7 @@ private:
     void buildChunk(const WorldGrid& grid, int cx, int cz, Chunk& chunk);
     void scatterScenery(const WorldGrid& grid, int x, int z, const Tile& tile);
 
-    std::vector<Chunk> chunks_;
+    std::vector<Chunk> chunks_; Chunk* planting_ = nullptr; std::vector<std::unique_ptr<Stock>> stock_; Vec3 eye_{0, 1e9f, 0};
     int  chunksX_ = 0;
     int  chunksZ_ = 0;
     bool hasWater_ = false;

@@ -1,4 +1,5 @@
 #include "world/terrain_renderer.h"
+#include "render/shader.h"
 #include "mesh/nature.h"
 #include "buildings/road_network.h"
 
@@ -176,7 +177,7 @@ Color TerrainRenderer::groundColour(const WorldGrid& grid, int x, int z) const {
 void TerrainRenderer::buildChunk(const WorldGrid& grid, int cx, int cz, Chunk& chunk) {
     groundBuilder_.clear();
     groundBuilder_.setSurface(surfaces::Ground);
-    sceneryBuilder_.clear();
+    sceneryBuilder_.clear(); planting_ = &chunk; for (Lot& lot : chunk.woods) lot.trees.clear();
     waterBuilder_.clear();
 
     const int x0 = cx * kChunkSize;
@@ -285,6 +286,11 @@ void TerrainRenderer::buildChunk(const WorldGrid& grid, int cx, int cz, Chunk& c
 
     groundBuilder_.toMesh(chunk.ground);
     sceneryBuilder_.toMesh(chunk.scenery);
+    for (Lot& lot : chunk.woods) {
+        sceneryBuilder_.clear(); lot.lo = Vec3{1e9f}; lot.hi = Vec3{-1e9f};
+        for (const Stood& s : lot.trees) { sceneryBuilder_.pushMatrix(); sceneryBuilder_.apply(s.at); sceneryBuilder_.append(stock(s.look, false).light); sceneryBuilder_.popMatrix(); const Vec3 p{s.at.m[12], s.at.m[13], s.at.m[14]}; lot.lo = minv(lot.lo, p); lot.hi = maxv(lot.hi, p); }
+        sceneryBuilder_.toMesh(lot.mesh);
+    }
     waterBuilder_.toMesh(chunk.water);
 }
 
@@ -295,7 +301,7 @@ void TerrainRenderer::scatterScenery(const WorldGrid& grid, int x, int z, const 
         const Vec3 out{at.x - (float(x) + 0.5f), 0, at.z - (float(z) + 0.5f)}; const bool alongX = std::fabs(out.z) > 0.45f; const float e = (alongX ? out.z : out.x) > 0 ? 1.0f : -1.0f;
         const Coord by{x + (alongX ? 0 : int(e)), z + (alongX ? int(e) : 0)}; const bool built = grid.inBounds(by) && grid.at(by).isOccupied(); if (built && keepOpen_ && keepOpen_(by)) continue;
         Rng own(int32_t(uint32_t(x) * 83492791u ^ uint32_t(z) * 73856093u ^ uint32_t(side) * 977u)); if (built && own.chance(0.35f)) continue;
-        sceneryBuilder_.pushMatrix(); sceneryBuilder_.translate(at.x, at.y, at.z); nature::buildStreetTree(sceneryBuilder_, own.nextUInt() & 0x7FFFFFFF, built, alongX ? Vec3{0, 0, -e} : Vec3{-e, 0, 0}, season_); sceneryBuilder_.popMatrix();
+        plant(x, z, size_t(kStreets + (built ? 1 : 0)), own.nextUInt(), Mat4::translation(at) * Mat4::rotationY(alongX ? (e > 0 ? 0.0f : kPi) : (e > 0 ? kPi * 0.5f : -kPi * 0.5f)));
     }
     if (tile.isWater() || tile.isOccupied() || tile.hasRoad()) return;
     // Zoned land is managed land: a tree standing in the middle of a sown
@@ -324,14 +330,9 @@ void TerrainRenderer::scatterScenery(const WorldGrid& grid, int x, int z, const 
         const TreeKind kind =
             nature::kindForTile(tile.terrain, tile.height, heightScale_, rng);
 
-        sceneryBuilder_.pushMatrix();
-        sceneryBuilder_.translate(ox, grid.sampleHeight(ox, oz), oz);
-        sceneryBuilder_.rotateY(rng.range(0.0f, 360.0f));
         // Slight scale variation so a stand of one species still has a varied
         // skyline rather than looking stamped.
-        sceneryBuilder_.scale(rng.range(0.82f, 1.18f));
-        nature::buildTree(sceneryBuilder_, kind, rng.nextUInt() & 0x7FFFFFFF, season_);
-        sceneryBuilder_.popMatrix();
+        const Mat4 at = Mat4::translation({ox, grid.sampleHeight(ox, oz), oz}) * Mat4::rotationY(rng.range(0.0f, kTwoPi)), sized = Mat4::scaling(Vec3{rng.range(0.82f, 1.18f)}); plant(x, z, size_t(kind), rng.nextUInt(), at * sized);
     }
 
     // Loose dressing: boulders on bare rock, wildflowers across the meadows.
@@ -357,8 +358,34 @@ void TerrainRenderer::drawGround() const {
     for (const Chunk& c : chunks_) c.ground.drawIfSeen();
 }
 
-void TerrainRenderer::drawScenery() const {
-    for (const Chunk& c : chunks_) c.scenery.drawIfSeen();
+TerrainRenderer::Stock& TerrainRenderer::stock(size_t look, bool full) {
+    if (stock_.size() <= look) stock_.resize(look + 1);
+    if (!stock_[look]) stock_[look] = std::make_unique<Stock>();
+    Stock& s = *stock_[look]; const size_t kind = look / size_t(kLooks); const int32_t seed = int32_t(1000 + look * 97);
+    const auto make = [&](MeshBuilder& mb, bool fine) { if (int(kind) >= kStreets) nature::buildStreetTree(mb, seed, int(kind) > kStreets, {0, 0, -1}, season_, fine); else nature::buildTree(mb, TreeKind(kind), seed, season_, fine); };
+    if (!s.made) { s.made = true; make(s.light, false); s.light.toMesh(s.far); }
+    if (full && !s.full) { s.full = true; MeshBuilder mb; make(mb, true); mb.toMesh(s.near); }
+    return s;
+}
+
+void TerrainRenderer::plant(int x, int z, size_t kind, uint32_t pick, const Mat4& at) {
+    planting_->woods[size_t((z % kChunkSize) / kLot * kLots + (x % kChunkSize) / kLot)].trees.push_back({at, uint16_t(kind * size_t(kLooks) + (pick >> 8) % uint32_t(kLooks))});
+}
+
+void TerrainRenderer::drawScenery() {
+    constexpr float kNear = 7.0f; const Shader* shader = Shader::bound(); bool moved = false;
+    for (Chunk& c : chunks_) {
+        c.scenery.drawIfSeen();
+        for (Lot& lot : c.woods) {
+            if (lot.trees.empty()) continue; const Vec3 nearest{clampf(eye_.x, lot.lo.x, lot.hi.x), clampf(eye_.y, lot.lo.y, lot.hi.y + 2.0f), clampf(eye_.z, lot.lo.z, lot.hi.z)};
+            if (!shader || (eye_ - nearest).length() > kNear) { if (moved) shader->set("uModel", Mat4::identity()), moved = false; lot.mesh.drawIfSeen(); continue; }
+            for (const Stood& s : lot.trees) {
+                const Vec3 p{s.at.m[12], s.at.m[13], s.at.m[14]}; if (!Mesh::sees(p - Vec3{1.6f, 0.2f, 1.6f}, p + Vec3{1.6f, 4.4f, 1.6f})) continue; const bool full = (eye_ - p - Vec3{0, clampf(eye_.y - p.y, 0.0f, 2.0f), 0}).length() < kNear;
+                Stock& tree = stock(s.look, full); shader->set("uModel", s.at); moved = true; (full ? tree.near : tree.far).draw();
+            }
+        }
+    }
+    if (moved) shader->set("uModel", Mat4::identity());
 }
 
 void TerrainRenderer::drawWater() const {

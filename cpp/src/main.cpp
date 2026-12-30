@@ -450,7 +450,7 @@ int main(int argc, char** argv) {
         groundShader.bind();
         applyLighting(groundShader, showcaseLight, showcaseCamera);
         groundShader.set("uWindowsLit", Vec2{0.4f, 0.66f}); groundShader.set("uRoomRays", 4);
-        if (showcaseName == "trees" || showcaseName == "crops" || showcaseName == "growth" || showcaseName.rfind("crop:", 0) == 0) gl::Disable(gl::CULL_FACE);
+        if (showcaseName == "trees" || showcaseName.rfind("tree:", 0) == 0 || showcaseName == "crops" || showcaseName == "growth" || showcaseName.rfind("crop:", 0) == 0) gl::Disable(gl::CULL_FACE);
         mesh.draw();
         platform->present();
 
@@ -1491,7 +1491,7 @@ int main(int argc, char** argv) {
 
         // Everything solid, in one place, so the shadow pass and the lit pass
         // cannot disagree about what casts and what does not.
-        sim.farms().look(camera.eye());
+        sim.farms().look(camera.eye()); terrainView.look(camera.eye());
         auto drawSolidWorld = [&](const Mat4& seenBy) {
             Mesh::look(seenBy);
             if (indoors) { room.drawRoom(false); return; }

@@ -312,6 +312,12 @@ bool build(const std::string& name, MeshBuilder& mb, float& widthOut, float& dep
         widthOut = x + 1.0f; depthOut = 4.0f;
         return true;
     }
+    if (name.rfind("tree:", 0) == 0) {
+        // Two of a kind near to; 8 is a street tree, 9 a bush.
+        const int k = std::atoi(name.c_str() + 5); addGround(mb, 6.0f, 6.0f);
+        for (int v = 0; v < 2; ++v) { mb.pushMatrix(); mb.translate(2.1f + float(v) * 1.8f, 0.0f, 3.0f); if (k == 9) nature::buildBush(mb, 77 + v); else if (k == 8) nature::buildStreetTree(mb, 41 + v, v > 0, {}); else nature::buildTree(mb, TreeKind(k), 1000 + k * 97 + v * 13, 0.35f); mb.popMatrix(); }
+        widthOut = 6.0f; depthOut = 6.0f; return true;
+    }
     if (name == "trees") {
         constexpr int   kKinds  = int(TreeKind::Count);
         constexpr float spacing = 4.0f;

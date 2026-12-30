@@ -35,7 +35,7 @@ struct Surface {
 namespace surfaces {
 // Must match the material switch in kVertexColorLitFS.
 enum Material : uint8_t { Plain = 0, MasonryTex, BrickTex, TileTex, GlassTex,
-                          AsphaltTex, GroundTex, PlasterTex, FeltTex, LampTex, LeafTex, PaveTex, RoadPaintTex, OldConcreteTex, LeafCardTex, NeedleCardTex, PlantTex = 31, HedgeTex = 32, TilthTex = 33 };
+                          AsphaltTex, GroundTex, PlasterTex, FeltTex, LampTex, LeafTex, PaveTex, RoadPaintTex, OldConcreteTex, LeafCardTex, NeedleCardTex, PlantTex = 31, HedgeTex = 32, TilthTex = 33, BarkTex = 34 };
 // The materials a city is actually made of.
 inline constexpr Surface Matt     {245,   0,  28, Plain};   // render, plaster, soil
 inline constexpr Surface Stone    {225,   0,  38, MasonryTex};   // masonry, concrete
@@ -169,6 +169,8 @@ public:
     void scale(float s) { scale(Vec3{s, s, s}); }
     const Mat4& matrix() const { return current_; }
     void apply(const Mat4& m) { current_ = current_ * m; }
+    // Another builder's work, set down here. Far quicker than making it again.
+    void append(const MeshBuilder& made);
 
     // --- primitives ---
     // Winding is counter-clockwise when seen from the front.
