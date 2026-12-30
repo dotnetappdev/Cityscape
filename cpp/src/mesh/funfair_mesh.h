@@ -18,7 +18,7 @@ struct Track {
     Point at(float distance) const;
     float distanceAt(float seconds) const;     // from the start of a lap
 };
-const Track& track();
+const Track& track(int which = 0);             // 0 steel with a loop, 1 the big wooden one
 
 struct Layout {
     bool coaster = false, tower = false, slide = false, dodgems = false;
@@ -26,9 +26,10 @@ struct Layout {
     float wheelRadius = 1.8f;
 };
 Layout layout(bool big);
+inline constexpr float kFront = 1.5f;          // how much further forward the rides stand in the coaster park
 inline float hub(const Layout& l) { return l.wheelRadius + 0.62f; }
 
-void park(MeshBuilder& mb, const Vec3& foot, bool big, Rng& rng);
+void park(MeshBuilder& mb, const Vec3& foot, bool big, Rng& rng, bool wooden = false);
 
 // Moving parts. Riders sit on seats given in each part's own frame.
 void coasterCar(MeshBuilder& mb, bool front);

@@ -41,7 +41,7 @@ void lampPost(MeshBuilder& mb, const Vec3& at) { mb.addCylinder(at, 0.018f, 0.01
 void bench(MeshBuilder& mb, const Vec3& at, float turn) { mb.pushMatrix(); mb.translate(at); mb.rotateY(turn); mb.addBox({0, 0.085f, 0}, {0.3f, 0.012f, 0.08f}, palette::hex("8A6236")); mb.addBox({0, 0.14f, -0.04f}, {0.3f, 0.05f, 0.01f}, palette::hex("8A6236")); for (float e : {-0.12f, 0.12f}) mb.addGroundedBox({e, 0, 0}, {0.012f, 0.08f, 0.07f}, kDark); mb.popMatrix(); }
 void rail(MeshBuilder& mb, const Vec3& a, const Vec3& b) { const Vec3 d = b - a; const int n = std::max(1, int(d.length() / 0.3f)); for (int i = 0; i <= n; ++i) mb.addGroundedBox(a + d * (float(i) / float(n)), {0.012f, 0.17f, 0.012f}, kSteel); rod(mb, a + Vec3{0, 0.165f, 0}, b + Vec3{0, 0.165f, 0}, 0.007f, kSteel, 5); rod(mb, a + Vec3{0, 0.09f, 0}, b + Vec3{0, 0.09f, 0}, 0.005f, kSteel, 5); }
 
-Track make() {
+Track make(bool wooden) {
     // Station, turn, lift hill along the back, the big drop, a loop, two hills
     // and home.
     std::vector<Vec3> c{{-1.4f, 0.42f, -0.35f}, {0.0f, 0.42f, -0.35f}, {1.4f, 0.42f, -0.35f}, {3.0f, 0.46f, -0.42f}, {4.5f, 0.55f, -0.95f}, {5.15f, 0.65f, -2.1f}, {5.0f, 0.75f, -3.3f}, {4.0f, 1.0f, -4.15f}, {2.6f, 2.0f, -4.35f}, {1.2f, 3.2f, -4.35f}, {0.0f, 4.2f, -4.35f},
@@ -49,6 +49,8 @@ Track make() {
     const float r = 0.88f, cx = -0.75f, cy = 0.45f + r;
     for (int i = 1; i <= 8; ++i) { const float a = -kPi * 0.5f + float(i) / 9.0f * kTwoPi; c.push_back({cx + std::cos(a) * r * 0.95f, cy + std::sin(a) * r, -2.08f - 0.42f * float(i) / 9.0f}); }
     for (const Vec3& p : {Vec3{0.2f, 0.45f, -2.55f}, Vec3{1.2f, 0.85f, -2.75f}, Vec3{2.2f, 1.5f, -2.85f}, Vec3{3.1f, 1.1f, -2.65f}, Vec3{3.7f, 0.75f, -2.0f}, Vec3{3.2f, 0.9f, -1.35f}, Vec3{2.1f, 1.15f, -1.2f}, Vec3{0.9f, 0.7f, -1.15f}, Vec3{-0.4f, 0.85f, -1.1f}, Vec3{-1.8f, 0.6f, -1.05f}, Vec3{-3.1f, 0.5f, -1.05f}, Vec3{-3.75f, 0.45f, -0.75f}, Vec3{-3.3f, 0.42f, -0.4f}, Vec3{-2.4f, 0.42f, -0.35f}}) c.push_back(p);
+    // The wooden one has no loop: it goes up half as high again and comes back over hill after hill.
+    if (wooden) c = {{-1.4f, 0.42f, -0.35f}, {0.0f, 0.42f, -0.35f}, {1.4f, 0.42f, -0.35f}, {3.0f, 0.46f, -0.42f}, {4.8f, 0.55f, -0.9f}, {5.9f, 0.7f, -2.0f}, {6.2f, 0.9f, -3.5f}, {5.7f, 1.3f, -5.2f}, {4.5f, 2.2f, -6.6f}, {3.0f, 3.5f, -7.15f}, {1.6f, 4.8f, -7.25f}, {0.4f, 5.9f, -7.25f}, {-0.5f, 6.4f, -7.25f}, {-1.4f, 6.1f, -7.25f}, {-2.5f, 4.0f, -7.15f}, {-3.6f, 1.5f, -6.95f}, {-4.8f, 0.6f, -6.45f}, {-5.9f, 1.5f, -5.5f}, {-6.15f, 2.8f, -4.4f}, {-5.4f, 3.5f, -3.4f}, {-4.2f, 2.5f, -3.0f}, {-3.0f, 0.8f, -3.2f}, {-1.8f, 0.7f, -3.7f}, {-0.6f, 2.0f, -4.2f}, {0.6f, 2.9f, -4.5f}, {1.8f, 2.0f, -4.7f}, {3.0f, 0.7f, -4.7f}, {4.2f, 1.1f, -4.2f}, {4.6f, 1.6f, -3.2f}, {3.8f, 1.3f, -2.4f}, {2.4f, 0.6f, -2.2f}, {1.0f, 1.2f, -2.2f}, {-0.4f, 0.6f, -2.1f}, {-1.8f, 1.0f, -2.0f}, {-3.2f, 0.6f, -1.9f}, {-4.5f, 0.8f, -1.5f}, {-4.4f, 0.6f, -0.7f}, {-3.4f, 0.42f, -0.40f}, {-2.4f, 0.42f, -0.35f}};
     const int n = int(c.size());
     std::vector<Vec3> fine;
     for (int i = 0; i < n; ++i) {
@@ -90,7 +92,7 @@ Track make() {
 }
 } // namespace
 
-const Track& track() { static const Track t = make(); return t; }
+const Track& track(int which) { static const Track steel = make(false), timber = make(true); return which ? timber : steel; }
 Track::Point Track::at(float d) const {
     d = std::fmod(std::fmod(d, length) + length, length); const float f = d / step; const int i = int(f) % int(points.size()), j = (i + 1) % int(points.size()); const float t = f - std::floor(f);
     Point p; p.at = lerp(points[size_t(i)].at, points[size_t(j)].at, t); p.along = lerp(points[size_t(i)].along, points[size_t(j)].along, t).normalised(); p.up = lerp(points[size_t(i)].up, points[size_t(j)].up, t).normalised(); p.speed = lerpf(points[size_t(i)].speed, points[size_t(j)].speed, t);
@@ -111,9 +113,11 @@ Layout layout(bool big) {
 }
 Vec3 slideAt(float t) { const float a = 0.6f + t * kTwoPi * 2.6f, r = 0.36f + 0.3f * t; return {std::cos(a) * r, lerpf(1.55f, 0.07f, t), std::sin(a) * r}; }
 
-void park(MeshBuilder& mb, const Vec3& f, bool big, Rng& rng) {
+void park(MeshBuilder& mb, const Vec3& plot, bool big, Rng& rng, bool wooden) {
+    // The rides and the gate stand towards the front, and the wooden coaster has the rest.
+    const Vec3 f = wooden ? Vec3{plot.x, plot.y, 10.0f} : plot; const float back = plot.z * 0.5f + (wooden ? kFront : 0.0f); if (wooden) { mb.pushMatrix(); mb.translate({0, 0, kFront}); } struct Undo { MeshBuilder& b; bool on; ~Undo() { if (on) b.popMatrix(); } } undo{mb, wooden}; const Color rib = wooden ? palette::hex("A5713A") : kRed, leg = wooden ? palette::hex("B98A54") : kWhite;
     const Layout l = layout(big);
-    mb.pushSurface(surfaces::Ground); mb.addFlatQuad({0, 0.02f, 0}, f.x, f.z, palette::hex("6F8A4A")); mb.popSurface();
+    mb.pushSurface(surfaces::Ground); mb.addFlatQuad({0, 0.02f, wooden ? -kFront : 0.0f}, f.x, plot.z, palette::hex("6F8A4A")); mb.popSurface();
     const Color paving = palette::hex("C9B797");
     mb.pushSurface(surfaces::Paving);
     if (big) { mb.addFlatQuad({0, 0.026f, 2.45f}, f.x - 0.5f, 4.7f, paving); mb.addFlatQuad({0, 0.026f, 0.1f}, 3.4f, 0.5f, paving); } else mb.addFlatQuad({0, 0.026f, 0.1f}, f.x - 0.3f, f.z - 0.4f, paving);
@@ -121,13 +125,18 @@ void park(MeshBuilder& mb, const Vec3& f, bool big, Rng& rng) {
     mb.pushSurface(surfaces::Paint);
 
     if (l.coaster) {
-        const Track& t = track(); const int m = int(t.points.size());
+        const Track& t = track(wooden); const int m = int(t.points.size());
         std::vector<Vec3> left, right, spine, side, up;
         for (int i = 0; i <= m; i += 2) { const auto& p = t.points[size_t(i % m)]; const Vec3 s = cross(p.up, p.along).normalised(); left.push_back(p.at - s * 0.06f); right.push_back(p.at + s * 0.06f); spine.push_back(p.at - p.up * 0.085f); side.push_back(s); up.push_back(p.up); }
-        pipe(mb, left, side, up, 0.012f, kWhite); pipe(mb, right, side, up, 0.012f, kWhite); pipe(mb, spine, side, up, 0.026f, kRed);
-        for (int i = 0; i < m; i += 5) { const auto& p = t.points[size_t(i)]; const Vec3 s = cross(p.up, p.along).normalised(); const Vec3 mid = p.at - p.up * 0.07f; rod(mb, p.at - s * 0.06f, mid, 0.007f, kRed, 4); rod(mb, p.at + s * 0.06f, mid, 0.007f, kRed, 4); }
+        pipe(mb, left, side, up, 0.012f, kWhite); pipe(mb, right, side, up, 0.012f, kWhite); pipe(mb, spine, side, up, wooden ? 0.034f : 0.026f, rib);
+        for (int i = 0; i < m; i += 5) { const auto& p = t.points[size_t(i)]; const Vec3 s = cross(p.up, p.along).normalised(); const Vec3 mid = p.at - p.up * 0.07f; rod(mb, p.at - s * 0.06f, mid, wooden ? 0.012f : 0.007f, rib, 4); rod(mb, p.at + s * 0.06f, mid, wooden ? 0.012f : 0.007f, rib, 4); }
         // Legs, wherever nothing else runs underneath.
-        for (int i = 6; i < m; i += 22) {
+        if (wooden) for (int i = 4; i < m; i += 8) {
+            // Timber trestles: two posts to a frame, a rail every so often, and braces across.
+            const auto& p = t.points[size_t(i)]; const float high = p.at.y - 0.12f; if (high < 0.25f || (p.at.z > -0.9f && std::fabs(p.at.x) < 2.4f)) continue; const Vec3 s = cross(Vec3{0, 1, 0}, p.along).normalised(); bool clear = true; for (int k = 0; k < m && clear; ++k) { const Vec3& o = t.points[size_t(k)].at; const float dx = o.x - p.at.x, dz = o.z - p.at.z; clear = !(dx * dx + dz * dz < 0.09f && o.y < p.at.y - 0.25f); } if (!clear) continue;
+            const float spread = 0.09f + high * 0.05f; const auto foot = [&](float e, float y) { return Vec3{p.at.x, y, p.at.z} + s * (e * lerpf(spread, 0.09f, y / std::max(0.1f, high))); }; for (float e : {-1.0f, 1.0f}) rod(mb, foot(e, 0.02f), foot(e, high), 0.018f, leg, 5); int n = 0; for (float y = 0.45f; y < high; y += 0.55f, ++n) { rod(mb, foot(-1, y), foot(1, y), 0.011f, leg, 4); rod(mb, foot(n % 2 ? -1.0f : 1.0f, y - 0.5f < 0.02f ? 0.02f : y - 0.5f), foot(n % 2 ? 1.0f : -1.0f, y), 0.009f, leg, 4); }
+            const auto& q = t.points[size_t((i + 8) % m)]; if (q.at.y > 0.7f) for (float y = 0.45f; y < std::min(high, q.at.y - 0.12f); y += 1.1f) rod(mb, {p.at.x, y, p.at.z}, {q.at.x, y, q.at.z}, 0.010f, leg, 4);
+        } else for (int i = 6; i < m; i += 22) {
             const auto& p = t.points[size_t(i)]; if (p.up.y < 0.45f || p.at.y < 0.35f) continue;
             const Vec3 head = p.at - p.up * 0.1f; bool clear = true;
             for (int k = 0; k < m && clear; ++k) { const Vec3& o = t.points[size_t(k)].at; const float dx = o.x - head.x, dz = o.z - head.z; clear = !(dx * dx + dz * dz < 0.05f && o.y < head.y - 0.12f); }
@@ -136,7 +145,7 @@ void park(MeshBuilder& mb, const Vec3& f, bool big, Rng& rng) {
             if (head.y > 1.6f) for (float e : {-1.0f, 1.0f}) { const Vec3 s = cross(Vec3{0, 1, 0}, p.along).normalised(); rod(mb, Vec3{head.x, 0.02f, head.z} + s * (e * head.y * 0.17f), Vec3{head.x, head.y * 0.78f, head.z}, 0.028f, kWhite, 7); }
         }
         // The loop hangs from two tall masts.
-        for (float e : {-1.0f, 1.0f}) { rod(mb, {-0.75f + e * 1.2f, 0.02f, -2.3f}, {-0.75f + e * 0.95f, 1.35f, -2.28f}, 0.04f, kWhite, 9); }
+        if (!wooden) for (float e : {-1.0f, 1.0f}) { rod(mb, {-0.75f + e * 1.2f, 0.02f, -2.3f}, {-0.75f + e * 0.95f, 1.35f, -2.28f}, 0.04f, kWhite, 9); }
         // Station: platform, steps, posts and a bright roof.
         mb.addGroundedBox({0, 0.02f, -0.08f}, {3.3f, 0.36f, 0.32f}, palette::hex("8D8A84")); mb.addGroundedBox({0, 0.02f, -0.66f}, {3.3f, 0.36f, 0.3f}, palette::hex("8D8A84"));
         for (int i = 0; i < 4; ++i) mb.addGroundedBox({1.2f, 0.02f, 0.13f + 0.07f * float(i)}, {0.5f, 0.3f - 0.075f * float(i), 0.08f}, palette::hex("A5A29B"));
@@ -183,9 +192,9 @@ void park(MeshBuilder& mb, const Vec3& f, bool big, Rng& rng) {
     if (big) { for (int i = 0; i < 3; ++i) stall(mb, {-2.0f - 0.0f * float(i), 0.03f, 2.35f + 0.78f * float(i)}, 90.0f, paints[i], rng); for (int i = 0; i < 2; ++i) stall(mb, {1.65f + 0.0f * float(i), 0.03f, 2.75f + 0.8f * float(i)}, -90.0f, paints[3 + i], rng); for (float x : {-1.35f, 1.2f}) for (float z : {0.62f, 2.9f, 4.1f}) lampPost(mb, {x, 0.02f, z}); bench(mb, {-0.9f, 0.03f, 3.35f}, 90); bench(mb, {0.95f, 0.03f, 3.35f}, -90); bench(mb, {4.5f, 0.03f, 1.35f}, 0); }
     else { stall(mb, {-2.3f, 0.03f, 1.0f}, 90, kRed, rng); stall(mb, {-1.2f, 0.03f, 1.75f}, 180, kBlue, rng); for (float x : {-0.6f, 0.5f}) lampPost(mb, {x, 0.02f, 0.6f}); }
     mb.popSurface();
-    if (big) for (const Vec3& p : {Vec3{-5.4f, 0.02f, 0.4f}, Vec3{5.45f, 0.02f, 0.4f}, Vec3{5.5f, 0.02f, 1.6f}, Vec3{-5.45f, 0.02f, 4.6f}, Vec3{5.5f, 0.02f, 4.6f}, Vec3{-2.9f, 0.02f, -3.1f}, Vec3{1.5f, 0.02f, -3.7f}, Vec3{4.45f, 0.02f, -2.6f}}) { mb.addCylinder(p, 0.035f, 0.025f, 0.45f, 7, palette::hex("6B4F38"), false); nature::foliage(mb, p + Vec3{0, 0.68f, 0}, {0.32f, 0.36f, 0.32f}, palette::hex("4E8A3E"), rng, 26, true); }
+    if (big && !wooden) for (const Vec3& p : {Vec3{-5.4f, 0.02f, 0.4f}, Vec3{5.45f, 0.02f, 0.4f}, Vec3{5.5f, 0.02f, 1.6f}, Vec3{-5.45f, 0.02f, 4.6f}, Vec3{5.5f, 0.02f, 4.6f}, Vec3{-2.9f, 0.02f, -3.1f}, Vec3{1.5f, 0.02f, -3.7f}, Vec3{4.45f, 0.02f, -2.6f}}) { mb.addCylinder(p, 0.035f, 0.025f, 0.45f, 7, palette::hex("6B4F38"), false); nature::foliage(mb, p + Vec3{0, 0.68f, 0}, {0.32f, 0.36f, 0.32f}, palette::hex("4E8A3E"), rng, 26, true); }
     const float x = f.x * 0.5f - 0.05f, z = f.z * 0.5f - 0.05f;
-    rail(mb, {-x, 0.02f, -z}, {x, 0.02f, -z}); rail(mb, {-x, 0.02f, -z}, {-x, 0.02f, z}); rail(mb, {x, 0.02f, -z}, {x, 0.02f, z}); rail(mb, {-x, 0.02f, z}, {-gx - 0.12f, 0.02f, z}); rail(mb, {gx + 0.12f, 0.02f, z}, {x, 0.02f, z});
+    const float zb = back - 0.05f; rail(mb, {-x, 0.02f, -zb}, {x, 0.02f, -zb}); rail(mb, {-x, 0.02f, -zb}, {-x, 0.02f, z}); rail(mb, {x, 0.02f, -zb}, {x, 0.02f, z}); rail(mb, {-x, 0.02f, z}, {-gx - 0.12f, 0.02f, z}); rail(mb, {gx + 0.12f, 0.02f, z}, {x, 0.02f, z});
 }
 
 void coasterCar(MeshBuilder& mb, bool front) {

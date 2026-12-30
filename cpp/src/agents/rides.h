@@ -30,7 +30,7 @@ public:
     const Noise& noise() const { return noise_; }
 
 private:
-    struct Park { int32_t id; Mat4 frame; Vec3 centre; float angle; bool big; float busy; };
+    struct Park { int32_t id; Mat4 frame; Vec3 centre; float angle; bool wooden = false, big; float busy; };
     ActorBatch batch_;
     int car_[2] = {}, frame_[2] = {}, gondola_[4] = {}, top_ = 0, horse_[4] = {}, ring_ = 0, swingTop_ = 0, chair_ = 0, dodgem_[4] = {};
     int sit_[8] = {}, cheer_[8] = {}, stand_[8] = {}, walk_ = 0;

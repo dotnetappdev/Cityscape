@@ -13,7 +13,7 @@ struct SaveAccess;
 // hours and then changes, and which spells are likely depends on the time of
 // year. Snow only falls when it is cold enough for it, which is what ties the
 // look of the city to its calendar.
-enum class WeatherKind : uint8_t { Clear = 0, Cloudy, Rain, Storm, Snow, Fog, Count };
+enum class WeatherKind : uint8_t { Clear = 0, Cloudy, Rain, Storm, Snow, Fog, Ice, Wind, Count };
 
 enum class SeasonName : uint8_t { Spring = 0, Summer, Autumn, Winter };
 
@@ -25,6 +25,8 @@ struct WeatherState {
     float cloud = 0.0f;
     // Lying snow, 0 to 1. Builds while it snows and melts when it warms up.
     float snowCover = 0.0f;
+    // Frost on the ground and ice on the roads and ponds, 0 to 1.
+    float ice = 0.0f;
     // Degrees C, near enough for deciding rain against snow.
     float temperature = 14.0f;
     Vec3  wind{0.6f, 0.0f, 0.25f};
@@ -37,7 +39,10 @@ public:
 
     // `season01` runs 0 at the start of spring to 1 at the end of winter.
     // `days` is how much time has passed since the last call.
-    void tick(float season01, float days);
+    // `seconds` is real time, for changes somebody is waiting to see.
+    void tick(float season01, float days, float seconds = 0.0f);
+    // Keeps to one kind, or none for -1, and leaves out those not in `allowed`.
+    void rule(int hold, uint8_t allowed, bool changed);
 
     const WeatherState& state() const { return state_; }
     SeasonName season() const;
@@ -55,6 +60,8 @@ public:
 
 private:
     void chooseSpell(float season01);
+    void begin(WeatherKind kind);
+    int hold_ = -1; uint8_t allowed_ = 0xFF; float hurry_ = 0.0f;
 
     WeatherState state_;
     Rng          rng_;

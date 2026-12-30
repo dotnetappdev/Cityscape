@@ -764,7 +764,7 @@ void Traffic::update(const RoadNetwork& roads, float dt) {
         // Ease off for a corner, starting well before it, and only as much as it needs.
         const int k = std::clamp(int(std::floor(c.s + 0.75f)), 1, int(c.path.size()) - 2);
         const bool bend = c.path.size() > 2 && dirOf(c.path[size_t(k - 1)], c.path[size_t(k)]).x != dirOf(c.path[size_t(k)], c.path[size_t(k + 1)]).x;
-        float want = c.duty == Duty::Returning ? 1.9f : c.top * (roads.isWide(c.path[size_t(k)]) ? 1.15f : 1.0f); static_cast<void>(bend); static_cast<void>(lane);
+        float want = c.duty == Duty::Returning ? 1.9f : c.top * (roads.isWide(c.path[size_t(k)]) ? 1.15f : 1.0f) * (1.0f - 0.38f * slippery); static_cast<void>(bend); static_cast<void>(lane);
         if (m.stop) want = 0.0f; else if (m.ease) want = std::min(want, 0.9f);
         if (siren && m.aside < -0.05f) want = std::min(want, 2.0f);                       // between two lines of cars
         const bool heavy = c.length > 0.72f || c.tows != VehicleKind::Count; const float grip = (heavy ? 0.42f : 0.70f) * (siren ? 1.8f : 1.0f), ease = 1.1f;

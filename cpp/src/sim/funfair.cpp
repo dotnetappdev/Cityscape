@@ -7,7 +7,7 @@ namespace cityscape {
 
 int Funfair::holds(const BuildingInstance& b) {
     if (!b.def || !b.isComplete()) return 0;
-    return b.def->id == "amusement_park" ? 260 : b.def->id == "funfair" ? 80 : 0;
+    return b.def->id == "thrill_park" ? 340 : b.def->id == "amusement_park" ? 260 : b.def->id == "funfair" ? 80 : 0;
 }
 
 void Funfair::tally(int population, float happiness, float hour, float days, const BuildingRegistry& buildings) {

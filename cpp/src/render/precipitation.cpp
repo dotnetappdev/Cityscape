@@ -94,6 +94,12 @@ void Precipitation::update(const Camera& camera, const WeatherState& weather, fl
         if (dz >  radius_) d.position.z -= radius_ * 2.0f;
         if (dz < -radius_) d.position.z += radius_ * 2.0f;
 
+        if (snowing) {
+            // A flake is round, near enough, and no two are the same size.
+            const float r = halfWidth * (0.45f + 0.35f * d.fall); const Vec3 up = cross(toCamera, right).normalised(); Vec3 ring[6]; for (int i = 0; i < 6; ++i) { const float t = float(i) * kTwoPi / 6.0f; ring[i] = d.position + right * (std::cos(t) * r) + up * (std::sin(t) * r); }
+            for (int i = 1; i < 5; ++i) { builder_.addTriangle(ring[0], ring[i], ring[i + 1], colour); builder_.addTriangle(ring[0], ring[i + 1], ring[i], colour); }
+            continue;
+        }
         const Vec3 a = d.position + right * halfWidth + Vec3{0.0f,  halfLength, 0.0f};
         const Vec3 b = d.position - right * halfWidth + Vec3{0.0f,  halfLength, 0.0f};
         const Vec3 c = d.position - right * halfWidth + Vec3{0.0f, -halfLength, 0.0f};

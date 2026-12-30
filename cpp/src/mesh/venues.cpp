@@ -584,6 +584,7 @@ bool build(MeshBuilder& mb, const std::string& id, const Vec3& foot, Rng& rng) {
     else if (id == "race_track")        circuit(mb, foot, rng);
     else if (id == "ice_rink")          iceRink(mb, foot, rng);
     else if (id == "amusement_park")    funfair::park(mb, foot, true, rng);
+    else if (id == "thrill_park")       funfair::park(mb, foot, true, rng, true);
     else if (id == "funfair")           funfair::park(mb, foot, false, rng);
     else if (id == "golf_course")       golf(mb, foot, rng);
     else if (id == "driving_range")     range(mb, foot, rng);
@@ -593,7 +594,7 @@ bool build(MeshBuilder& mb, const std::string& id, const Vec3& foot, Rng& rng) {
 
 std::vector<Seat> seats(const std::string& id, const Vec3& foot) {
     std::vector<Seat> out; MeshBuilder mb; Rng rng(1);
-    if (id == "golf_course" || id == "driving_range" || id == "amusement_park" || id == "funfair") return out;
+    if (id == "golf_course" || id == "driving_range" || id == "amusement_park" || id == "thrill_park" || id == "funfair") return out;
     counting = &out; build(mb, id, foot, rng); counting = nullptr;
     return out;
 }

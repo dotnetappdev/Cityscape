@@ -76,7 +76,7 @@ public:
 private:
     Graphics graphics_;
 public:
-    enum class Window { None, Budget, Settings, Graphics, Building, People, Person, Menu, Bands, Travel, Districts, Lines, Disasters, Junction, Ages, Family, Time, Return };
+    enum class Window { None, Budget, Settings, Graphics, Building, People, Person, Menu, Bands, Travel, Districts, Lines, Disasters, Junction, Ages, Family, Time, Return, Weather };
     // What happened while nobody was looking.
     struct Absence { bool passing = false; float done = 0.0f; int months = 0, births = 0, deaths = 0, weddings = 0, people = 0; int64_t money = 0; std::vector<std::string> news; };
     Absence absence;
@@ -154,6 +154,7 @@ private:
     void drawDistricts(Frame& f);
     void drawLines(Frame& f);
     void drawDisasters(Frame& f);
+    void drawWeather(Frame& f);
     void drawAges(Frame& f);
     void drawTime(Frame& f);
     void drawReturn(Frame& f);

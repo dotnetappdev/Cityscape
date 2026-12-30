@@ -18,7 +18,7 @@ namespace cityscape {
 
 class Indoors {
 public:
-    enum class Kind : uint8_t { Grocer = 0, Clothes, Books, Cafe, Hospital, School, Bank, Airport, Station, Church, Factory, Cinema, Gym, Home, Flats, Office, Count };
+    enum class Kind : uint8_t { Grocer = 0, Clothes, Books, Cafe, Hospital, School, Bank, Airport, Station, Church, Factory, Cinema, Gym, Arcade, Home, Flats, Office, Count };
     static constexpr int kShops = 4;
     enum class Exit : uint8_t { None = 0, Door, Work, Ambulance, Helicopter, Light, Airliner };
 
@@ -88,7 +88,7 @@ private:
     std::string standing(const Life& me) const;
     // Homes, flats and offices: more than one storey, and things to do in them.
     enum What { Leave = 1, Toilet, Basin, Shower, BedDo, Wardrobe, Telly, Fridge, Cooker, Phone, Lift, StairsUp, StairsDown, FlatDoor, Reception, Desk, Coffee, Claim,
-                Wee, Poo, Hands, Teeth, Shave, Night, Nap, Cuddle, Wear0, Wear1, Wear2, Wear3, Wear4, Wear5, Football, News, Film, Cartoon, Play, Off, Cook, Snack, Ask0, Ask1, Ask2, Chat, Flirt, Hug, Kiss, Dance, Together, Bye, Work_, Car_, Heli_, Class_, Teller = 60, OpenAcc, PayIn, TakeOut50, TakeOutAll, Borrow, Repay, Atm, CheckIn, Board, TrainDoor, Candle, Wed, FilmTicket, Popcorn, GymPass, Run, Weights, FlyLight, FlyAir, Kiosk, Bags, Enrol = 90, Lunch, Dinner, More, Answer0 = 100, Place0 = 110, Go0 = 200 };
+                Wee, Poo, Hands, Teeth, Shave, Night, Nap, Cuddle, Wear0, Wear1, Wear2, Wear3, Wear4, Wear5, Football, News, Film, Cartoon, Play, Off, Cook, Snack, Ask0, Ask1, Ask2, Chat, Flirt, Hug, Kiss, Dance, Together, Bye, Work_, Car_, Heli_, Class_, Teller = 60, OpenAcc, PayIn, TakeOut50, TakeOutAll, Borrow, Repay, Atm, CheckIn, Board, TrainDoor, Candle, Wed, FilmTicket, Popcorn, GymPass, Run, Weights, FlyLight, FlyAir, Kiosk, Bags, Cab0, Cab1, Cab2, Claw, Change, Enrol = 90, Lunch, Dinner, More, Answer0 = 100, Place0 = 110, Go0 = 200 };
     struct Thing { Vec3 at; int what; float reach; Vec3 stand; float face; int storey; };
     struct Storey { std::vector<Block> blocks; std::vector<uint8_t> open; };
     void  house(uint32_t seed);
@@ -119,6 +119,9 @@ private:
     bool  romance(const Life& me) const;                    // a man and a woman, both grown up, and neither with anybody else
     void  potter(Someone& s, float dt);
     void  tellyGame(const Player::Controls& c, Life& me, float dt);
+    void  arcadeGame(const Player::Controls& c, Life& me, float dt);        // the three machines you can play
+    void  drawGame();
+    void  playOn(int machine, Life& me);
     void  placeThings();
     int   thing(uint64_t key, const std::function<void(MeshBuilder&)>& build);
     float under(const Vec3& p) const;                        // how high the floor is
@@ -148,7 +151,8 @@ private:
     std::vector<Thing> things_; Storey storey_[2]; Mesh upper_; std::vector<std::pair<std::string, int>> ask_; std::string asking_;
     Vec3 telly_{}; float tellyFace_ = 0, begunFor_ = 0, streetDrop_ = 0, black_ = 0, comesIn_ = 0, chatty_ = 0; Vec3 actAt_{}, actBack_{}; float actFace_ = 0; int actPose_ = 0, sofa_ = -1; std::vector<Vec3> beds_; Vec3 curtain_{}; Color cover_;
     float liftOpen_ = 1, liftFor_ = -1, liftWhole_ = 1; float startZ_ = 1.0f; int liftTo_ = 0, liftPage_ = 0; bool liftHalf_ = false; int homeFlat_ = -1;
-    struct { bool on = false; float ballX = 0, ballY = 0.2f, vx = 0.5f, vy = 0.7f, bat = 0; int score = 0, lives = 3, level = 1; std::array<uint8_t, 40> brick{}; } game_;
+    struct { bool on = false; float ballX = 0, ballY = 0.2f, vx = 0.5f, vy = 0.7f, bat = 0; int score = 0, lives = 3, level = 1; std::array<uint8_t, 40> brick{}; int kind = 0; float ex = 0, ey = 0, dir = 1, shotX = 0, shotY = -9, foeX = 0, foeY = -9, t = 0; std::array<Vec2, 6> cars{}; } game_;
+    std::array<Vec3, 3> screens_{}; std::array<int, 3> best_{};
     std::vector<Someone> friends_;
     std::vector<Line> lines__; Spot in_{}; std::string where_; int ticket_ = -1, trip_ = -1, pass_ = 0; float away_ = 0, wholeTrip_ = 1, trainAt_ = 0; bool checked_ = false, aboard_ = false, refill_ = false; Vec3 gate_{}, scan_{}; std::vector<Spot> kit_;
     int desks_ = 0, asked_ = -1, right_ = 0, step_ = 0, first__ = 0; bool class_ = true, joined_ = false, high_ = false, taught_ = false; float period_ = 60, wait_ = 0; Vec3 hatch_{}, cook_{}, board_{}; std::vector<Spot> teach_;

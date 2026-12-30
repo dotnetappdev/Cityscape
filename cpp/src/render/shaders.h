@@ -62,6 +62,7 @@ layout(location = 3) in vec4 aSurface;   // roughness, metalness, specular, spar
 
 uniform mat4 uViewProjection;
 )GLSL" CITYSCAPE_BEND_GLSL R"GLSL(uniform mat4 uModel;
+uniform vec4 uSway;            // which way the wind blows, the time, and how hard
 
 out vec3 vNormal;
 out vec4 vColor;
@@ -83,6 +84,8 @@ void main() {
     vec4 b = floor(aColor * 255.0 + 0.5);
     vTex = vec2(b.x + b.y * 256.0, b.z + b.w * 256.0) / 65535.0;
     int whose = int(aSurface.w * 255.0 + 0.5); if (whose >= 21 && whose < 31) vColor = vec4(1.0);
+    // Leaves and crops in the wind: all lean with it, and each flutters in its own time.
+    if ((whose == 14 || whose == 15 || whose == 31) && uSway.w > 0.0) { float a = uSway.z * (1.6 + uSway.w * 0.5) + world.x * 1.1 + world.z * 0.8, b = uSway.z * 6.5 + world.x * 9.0 + world.y * 13.0; world.xz += uSway.xy * (0.007 + 0.010 * sin(a) + 0.004 * sin(b)) * uSway.w; world.y += sin(b * 1.3) * 0.0018 * uSway.w; }
     gl_Position = uViewProjection * bend(world);
 }
 )GLSL";
@@ -375,6 +378,7 @@ uniform vec3  uCameraPos;
 // Multiplied over the final colour. Used to draw the placement ghost tinted
 // and translucent through the same pipeline as everything else.
 uniform vec4  uTint;
+uniform vec4  uSkies;            // lying snow, ice, wet, all 0 to 1
 
 uniform mat4      uLightViewProjection;
 uniform sampler2DArray uPeople;
@@ -864,6 +868,15 @@ void main() {
     // linear: decoding them as well darkened the whole scene twice over.
     int  material = pane ? 4 : int(vSurface.w * 255.0 + 0.5);
     vec3 albedo = person >= 21 ? worn : surfaceTexture(material, toLinear(vColor.rgb), vWorldPos, n, roughness);
+    float puddle = 0.0, glaze = 0.0;
+    if (uSkies.x + uSkies.y + uSkies.z > 0.001 && person < 21 && material != 4 && material != 37 && material != 9) {
+        // What the weather leaves on things: wet roads with puddles, black ice and frost, and snow on whatever faces up.
+        float flat2 = smoothstep(0.55, 0.85, n.y), grain = vnoise(vWorldPos.xz * 9.0) * 0.6 + vnoise(vWorldPos.xz * 31.0) * 0.4, broad = vnoise(vWorldPos.xz * 1.7) * 0.65 + vnoise(vWorldPos.xz * 5.3) * 0.35; bool road = material == 5 || material == 11 || material == 12 || material == 13;
+        albedo *= 1.0 - uSkies.z * (road ? 0.42 : material == 6 ? 0.18 : 0.22) * flat2; if (road) { puddle = uSkies.z * flat2 * smoothstep(0.52, 0.66, broad); roughness = mix(roughness, 0.42, uSkies.z * 0.6); }
+        if (road) { glaze = uSkies.y * flat2 * smoothstep(0.40, 0.62, broad); albedo = mix(albedo, vec3(0.42, 0.50, 0.56), glaze * 0.45); roughness = mix(roughness, 0.10, glaze); }
+        float rime = uSkies.y * flat2 * (road ? 0.10 : material == 14 || material == 15 ? 0.22 : 0.34) * smoothstep(0.35, 0.85, grain + 0.2 * broad); albedo = mix(albedo, vec3(0.74, 0.80, 0.86), rime);
+        float drift = road ? 0.55 + 0.35 * smoothstep(0.3, 0.7, broad) : 1.0, lying = smoothstep(1.0 - uSkies.x * 1.25, 1.25 - uSkies.x * 1.25, grain) * flat2 * drift; if (uSkies.x > 0.02) { albedo = mix(albedo, vec3(0.82, 0.86, 0.92), lying * min(1.0, uSkies.x * 2.0)); roughness = mix(roughness, 0.92, lying); metalness *= 1.0 - lying; }
+    }
     if (person == 21) material = 18; else if (person == 22) material = 19; else if (person >= 23) material = 20;
     if (material == 14 || material == 15) {
         // Leaves on their twigs, or a bough of needles, cut out of a flat card.
@@ -1142,6 +1155,7 @@ void main() {
         seen *= dark2 && which != 2 ? 0.16 : which == 4 ? 1.0 : 0.80; if (dark2) f += 0.05;
         lit = seen * (1.0 - f) + mirror * f + direct;
     }
+    if (puddle + glaze > 0.01) { vec3 d = reflect(-v, normalize(mix(n, vec3(0.0, 1.0, 0.0), 0.8))); lit = mix(lit, skyAt(normalize(vec3(d.x, max(d.y, 0.03), d.z))), (0.05 + 0.85 * pow(1.0 - ndv, 4.0)) * max(puddle, glaze * 0.8) * (0.4 + 0.6 * open)); }
     vec3 mirrorAdd = vec3(0.0);
 
     if (material == 4) {
@@ -1350,6 +1364,7 @@ uniform float     uHasScene;
 uniform float     uFar;             // the far plane
 uniform float     uNearPlane;
 uniform vec2      uWind;
+uniform float     uFrozen;
 
 float alongView(float depth) {
     float z = depth * 2.0 - 1.0;
@@ -1480,6 +1495,12 @@ void main() {
     foam += sea * smoothstep(1.0, 2.0, breeze) * smoothstep(0.045, 0.10, w.z) * lace;
     lit = mix(lit, vec3(0.80, 0.83, 0.84) * (uSunColor * light * 0.6 + uSkyColor), clamp(foam, 0.0, 0.85));
 
+    if (uFrozen > 0.0) {
+        // Lakes and slow rivers ice over from the edges in. The sea never does.
+        float still = (1.0 - sea) * smoothstep(1.15 - uFrozen * 1.3, 1.35 - uFrozen * 1.3, 0.35 + 0.65 * smoothstep(1.0, 0.0, chart) + 0.2 * fbm(p * 0.6)); vec2 g = p * 0.9 + 0.35 * vec2(fbm(p * 0.8), fbm(p * 0.8 + 9.0)); float crack = min(abs(fract(g.x + 0.3 * sin(g.y * 1.7)) - 0.5), abs(fract(g.y * 0.8 + 0.3 * sin(g.x * 1.3)) - 0.5));
+        vec3 sheet = mix(vec3(0.44, 0.56, 0.62), vec3(0.78, 0.84, 0.88), smoothstep(0.35, 0.7, fbm(p * 1.6))); sheet = mix(vec3(0.90, 0.94, 0.96), sheet, smoothstep(0.0, 0.018 + footprint * 0.5, crack)); float plain = 0.04 + 0.6 * pow(1.0 - max(viewDir.y, 0.0), 5.0);
+        lit = mix(lit, mix(sheet * (uSunColor * max(uSunDirection.y, 0.0) * 0.55 + uSkyColor * 0.75), skyAt(normalize(vec3(-viewDir.x, max(viewDir.y, 0.02), -viewDir.z))), plain), still);
+    }
     float fog  = 1.0 - exp(-dist * uFogDensity);
     lit = mix(lit, airAt(vec3(-viewDir.x, 0.02, -viewDir.z)), clamp(fog, 0.0, 1.0));
     lit = finish(lit * uExposure);

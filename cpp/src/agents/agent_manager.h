@@ -35,6 +35,7 @@ public:
     // Keeps the traffic in step with the streets and the number of people.
     void follow(const WorldGrid& grid, const RoadNetwork& roads, const TrafficPlan& plan);
     const Traffic& traffic() const { return traffic_; }
+    void setSlippery(float v) { traffic_.slippery = v; }
     bool takeVehicle(uint32_t id, VehicleKind& kind, int& variant) {
         if (!(id & kParked)) return traffic_.take(id, kind, variant);
         const auto it = bays_.find(id & ~kParked); if (it == bays_.end() || !it->second.full) return false;

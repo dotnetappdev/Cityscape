@@ -14,7 +14,7 @@ Mat4 basis(const Vec3& at, const Vec3& right, const Vec3& up, const Vec3& ahead)
     return m;
 }
 // Where the front of the train is, in seconds of its cycle.
-float train(float clock) { const funfair::Track& t = funfair::track(); const float c = std::fmod(clock, t.lap + funfair::Track::kStop); return t.distanceAt(std::max(0.0f, c - funfair::Track::kStop)); }
+float train(float clock, bool wooden) { const funfair::Track& t = funfair::track(wooden); const float c = std::fmod(clock, t.lap + funfair::Track::kStop); return t.distanceAt(std::max(0.0f, c - funfair::Track::kStop)); }
 constexpr float kPlatform = 1.15f;         // where the first car stops
 float dropAt(float clock) {
     const float c = std::fmod(clock, 21.0f); const float top = funfair::kDropHeight - 0.45f;
@@ -46,7 +46,7 @@ void Rides::update(const BuildingRegistry& buildings, const Funfair& fair, float
     float nearest = 1.0e9f;
     for (const BuildingInstance& b : buildings.buildings()) {
         if (!Funfair::holds(b)) continue;
-        Park k; k.id = b.id; k.centre = b.worldCentre; k.angle = float(b.rotation) * 90.0f * kDeg2Rad; k.frame = Mat4::translation(b.worldCentre) * Mat4::rotationY(k.angle); k.big = b.def->id == "amusement_park";
+        Park k; k.id = b.id; k.centre = b.worldCentre; k.angle = float(b.rotation) * 90.0f * kDeg2Rad; k.frame = Mat4::translation(b.worldCentre) * Mat4::rotationY(k.angle); k.wooden = b.def->id == "thrill_park"; k.big = k.wooden || b.def->id == "amusement_park"; if (k.wooden) k.frame = k.frame * Mat4::translation({0, 0, funfair::kFront});
         k.busy = !going_ || !b.hasPower ? 0.0f : saturate(0.35f + 0.9f * float(fair.visitors) / float(std::max(1, fair.room)));
         parks_.push_back(k);
         const float far = (k.centre - eye).length();
@@ -58,7 +58,7 @@ void Rides::update(const BuildingRegistry& buildings, const Funfair& fair, float
         const float c = clock_;
 
         if (l.coaster) {
-            const funfair::Track& t = funfair::track(); const float s = train(c) + kPlatform;
+            const funfair::Track& t = funfair::track(k.wooden); const float s = train(c, k.wooden) + kPlatform;
             for (int i = 0; i < kCars; ++i) {
                 const auto p = t.at(s - float(i) * kGap); const Vec3 side = cross(p.up, p.along).normalised();
                 const Mat4 m = basis(p.at, side, p.up, p.along); put(car_[i ? 1 : 0], m);
@@ -125,7 +125,7 @@ void Rides::effects(Particles& p, float night) const {
         p.sprite(at(l.carousel + Vec3{0, 0.7f, 0}), 3.0f, Color{1.0f, 0.75f, 0.4f, 0.4f * night}, 1.0f, -1.0f);
         if (l.tower) for (int i = 0; i < 18; ++i) { Color c = hues[(i / 2 + int(clock_ * 6)) % 4]; c.a = 0.85f * night; p.sprite(at(l.drop + Vec3{0, 0.4f + 0.23f * float(i), 0}), 0.42f, c, 1.0f, -1.0f); }
         if (l.coaster) {
-            const funfair::Track& t = funfair::track();
+            const funfair::Track& t = funfair::track(k.wooden);
             for (size_t i = 0; i < t.points.size(); i += 10) { Color c = hues[(i / 40 + size_t(clock_ * 3.0f)) % 4]; c.a = 0.85f * night; p.sprite(at(t.points[i].at - t.points[i].up * 0.1f), 0.17f, c, 1.0f, -1.0f); }
             p.sprite(at({0, 1.1f, 0.2f}), 2.6f, Color{1.0f, 0.6f, 0.3f, 0.35f * night}, 1.0f, -1.0f);
         }
@@ -138,7 +138,7 @@ bool Rides::seat(int32_t building, int kind, Vec3& eye, Vec3& forward, Vec3& up)
         if (k.id != building) continue;
         const funfair::Layout l = funfair::layout(k.big);
         if (kind == Coaster && l.coaster) {
-            const auto p = funfair::track().at(train(clock_) + kPlatform + 0.03f);
+            const auto p = funfair::track(k.wooden).at(train(clock_, k.wooden) + kPlatform + 0.03f);
             eye = k.frame.transformPoint(p.at + p.up * 0.235f); forward = k.frame.transformDirection((p.along - p.up * 0.12f).normalised()); up = k.frame.transformDirection(p.up); return true;
         }
         if (kind == Wheel) {

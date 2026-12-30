@@ -72,7 +72,12 @@ on your own graphics card.
 | ![Lorries, vans and buses](docs/images/lorries-vans-buses.jpg)<br>Lorries, vans and buses | ![Petrol, tuned and electric](docs/images/electric-and-petrol.jpg)<br>Petrol, tuned and electric cars |
 | ![Charging points](docs/images/charging-points.jpg)<br>Charging points at a dealership | ![Choosing an electric car](docs/images/buy-electric.jpg)<br>Choosing an electric car |
 | ![A factory](docs/images/factory.jpg)<br>A factory | ![A warehouse](docs/images/warehouse.jpg)<br>A warehouse |
-| ![Tennis](docs/images/tennis.jpg)<br>Tennis | |
+| ![Tennis](docs/images/tennis.jpg)<br>Tennis | ![Streets that curve](docs/images/curving-streets.jpg)<br>Streets that curve |
+| ![Cars you can see into](docs/images/see-through-cars.jpg)<br>Cars you can see into | ![Office glass](docs/images/office-glass.jpg)<br>Office glass, with the street reflected in it |
+| ![Rain](docs/images/rain.jpg)<br>Rain | ![Snow](docs/images/snow.jpg)<br>Snow |
+| ![A frozen lake](docs/images/frozen-lake.jpg)<br>A frozen lake | ![Weather and time of day](docs/images/weather-window.jpg)<br>Weather and time of day: press `T` |
+| ![The arcade](docs/images/arcade.jpg)<br>The amusement arcade | ![Star Raid](docs/images/arcade-game.jpg)<br>One of its three machines you can play |
+| ![The coaster park](docs/images/coaster-park.jpg)<br>The coaster park | |
 | ![The golf course](docs/images/golf-course.jpg)<br>The golf course | ![The driving range](docs/images/driving-range.jpg)<br>The driving range |
 | ![Woods above the sea](docs/images/woods.jpg)<br>Woods above the sea | ![Street trees](docs/images/street-trees.jpg)<br>Street trees |
 | ![Farms and orchards](docs/images/farms.jpg)<br>Farms and orchards | ![Rain](docs/images/rain.jpg)<br>Rain |

@@ -45,7 +45,19 @@ struct Budget {
     int outUtilities = 0, outOther = 0, outLoans = 0, outPolicies = 0;
 };
 
+// What the mayor has asked of the weather, and how it is.
+struct Skies {
+    int8_t  hold = -1;                  // a WeatherKind to keep to, or -1 to let it change by itself
+    uint8_t allowed = 0xFF;             // one bit for each WeatherKind; off means it never comes
+    bool    stopped = false;            // the clock stays at the hour it is
+    bool    changed = false;            // asked for just now
+    // Read back from the weather itself.
+    int   now = 0; float ice = 0, wind = 0, temperature = 14, snow = 0;
+    bool allows(int k) const { return (allowed >> k) & 1u; }
+};
+
 struct CityState {
+    Skies skies;
     std::string name = "New Haven";
     uint8_t region = 0;                 // which country it is in: region::Place
 

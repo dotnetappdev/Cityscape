@@ -277,7 +277,8 @@ void Player::motor(World& w, const Controls& c, float dt) {
     const bool heavy = vehiclemesh::length(r.kind) > 0.72f; const Trouble service = serviceOf(r.kind); const float top = (r.kind == VehicleKind::Sports || r.kind == VehicleKind::Motorbike ? 4.8f : service == Trouble::Crime ? 4.6f : service != Trouble::Count ? 3.5f : heavy ? 2.9f : kTops[0]) * (onRoad ? 1.0f : 0.5f);
     const int32_t built = vehiclemesh::seedOf(r.kind, r.variant); const bool plug = vehiclemesh::electric(r.kind, built), quick = vehiclemesh::sporty(r.kind, built);
     const float want = c.ahead > 0 ? top * (quick && r.kind != VehicleKind::Sports ? 1.12f : 1.0f) * c.ahead : c.ahead < 0 ? (r.speed > 0.2f ? 0.0f : -1.0f) : 0.0f;
-    r.speed = glide(r.speed, want, c.ahead < 0 && r.speed > 0 ? 4.5f : c.ahead == 0 ? 1.1f : plug ? 1.7f : quick ? 1.35f : 1.0f, dt); if (c.up || c.held) r.speed = glide(r.speed, 0, 5, dt);
+    const float hold = 1.0f - 0.72f * std::max(w.city.skies.ice, w.city.skies.snow * 0.55f);      // how well the tyres grip
+    r.speed = glide(r.speed, want, c.ahead < 0 && r.speed > 0 ? 4.5f * hold : c.ahead == 0 ? 1.1f : plug ? 1.7f : quick ? 1.35f : 1.0f, dt); if (c.up || c.held) r.speed = glide(r.speed, 0, 5 * hold, dt);
     if (service != Trouble::Count && c.siren) { r.siren = !r.siren; cues_.push_back(Cue::Door); if (r.siren) say("Siren on. Keep to the middle and they will move over.", 3); }
     r.still = std::fabs(r.speed) < 0.08f ? r.still + dt : 0.0f;
     // With the siren going and your hands off the wheel, it holds the middle of a straight road.
@@ -286,7 +287,7 @@ void Player::motor(World& w, const Controls& c, float dt) {
         if (mask == (x ? 0x3 : 0xC) && std::fabs(wrap(r.yaw - axis)) < 16.0f) { const Vec3 a = facing(axis); const float off = dot(r.at - Vec3{float(on.x) + 0.5f, r.at.y, float(on.z) + 0.5f}, rightOf(a)); r.yaw += wrap(axis + clampf(off * 95.0f, -9.0f, 9.0f) - r.yaw) * std::min(1.0f, dt * 2.6f); }
     }
     // The front wheels swing round and the car follows them, less sharply the faster it goes.
-    const float base = vehiclemesh::length(r.kind) * 0.62f, most = std::min(36.0f, std::atan(3.4f * base / std::max(0.2f, r.speed * r.speed)) * kRad2Deg); r.steer = glide(r.steer, c.side * most, std::fabs(c.side) > 0.05f ? 4.5f : 7.0f, dt);
+    const float base = vehiclemesh::length(r.kind) * 0.62f, most = std::min(36.0f, std::atan(3.4f * base / std::max(0.2f, r.speed * r.speed)) * kRad2Deg); r.steer = glide(r.steer, c.side * most, (std::fabs(c.side) > 0.05f ? 4.5f : 7.0f) * hold, dt);
     const float swing = r.speed * std::tan(r.steer * kDeg2Rad) / base; r.yaw -= swing * kRad2Deg * dt;
     r.roll = glide(r.roll, -swing * r.speed * (r.kind == VehicleKind::Motorbike ? -7.0f : heavy ? 1.5f : 1.1f), 5, dt); r.nose = glide(r.nose, clampf((want - r.speed) * 0.7f, -3.5f, 2.2f) * clampf(std::fabs(r.speed) + std::fabs(want), 0, 1), 4, dt);
     r.rolled += r.speed * dt;

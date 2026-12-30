@@ -1149,6 +1149,7 @@ void buildPlaceables() {
             {"golf_course",       "Golf course",              14,10, 2600, 20, 16, 2, 30.0f, 1.20f,  4.0f,  0.0f, "4C8C3A", "Nine greens, bunkers, a lake to lose balls in, and a clubhouse."},
             {"driving_range",     "Driving range",             4, 8,  900, 12, 10, 1, 20.0f, 1.00f,  5.0f,  0.0f, "3E7F4A", "Two decks of bays, targets to aim at and tall nets. Hit a bucket of balls yourself."},
             {"amusement_park",    "Amusement park",           12,10, 6800, 64, 60, 3, 44.0f, 2.20f, 30.0f, 14.0f, "D0342C", "A rollercoaster, a big wheel, dodgems and more. Set the ticket price, or have a go yourself."},
+            {"thrill_park",       "Coaster park",             14,13, 9800, 92, 80, 4, 52.0f, 2.40f, 34.0f, 16.0f, "8A5A2C", "A huge wooden rollercoaster, twice the drop of the other one, with all the usual rides in front."},
             {"funfair",           "Funfair",                   6, 5, 1300, 18, 14, 1, 24.0f, 1.10f,  8.0f,  7.0f, "E27AA0", "A small big wheel, a carousel and a chair swing. Good for a town just starting out."},
             {"ice_rink",          "Ice hockey rink",           7, 5, 1900, 30, 24, 2, 26.0f, 1.30f, 16.0f,  8.0f, "2B5FA8", "Hockey in the evening, skating for everyone in the day."},
             {"race_track",        "Racing circuit",           10, 7, 4400, 75, 45, 6, 38.0f, 1.70f, 18.0f, 20.0f, "C8232B", "Cars race here day and night. Loud: keep it away from bedrooms."},
@@ -1406,7 +1407,7 @@ void buildPlaceables() {
         d.iconColor = palette::hex("3E6E8E"); d.description = "New cars, one make to each showroom. Walk in and buy yourself one."; add(std::move(d));
     }
     // The high street. Cities put these up among the shops by themselves, too.
-    struct Front { const char *id, *name, *about; int cost, jobs; const char* colour; }; for (const Front& f : {Front{"bank", "Bank", "Accounts, loans and cash machines. Money in the bank earns a little every day.", 620, 14, "2F6E9E"}, {"cinema", "Cinema", "Two screens and a great deal of popcorn. A night out for the whole street.", 780, 12, "B23A48"}, {"gym", "Gym", "Treadmills, weights and mats. Keeps people well.", 460, 8, "E2622A"}}) {
+    struct Front { const char *id, *name, *about; int cost, jobs; const char* colour; }; for (const Front& f : {Front{"bank", "Bank", "Accounts, loans and cash machines. Money in the bank earns a little every day.", 620, 14, "2F6E9E"}, {"cinema", "Cinema", "Two screens and a great deal of popcorn. A night out for the whole street.", 780, 12, "B23A48"}, {"gym", "Gym", "Treadmills, weights and mats. Keeps people well.", 460, 8, "E2622A"}, {"arcade", "Amusement arcade", "Rows of games machines and grabbers full of teddies. Walk in and have a go.", 520, 9, "7A3FB0"}}) {
         BuildingDef d; d.id = f.id; d.displayName = f.name; d.category = std::string(f.id) == "bank" ? BuildCategory::Services : BuildCategory::Leisure; d.archetype = BuildingArchetype::Shop; d.sizeX = 3; d.sizeZ = 2; d.floors = 2; d.cost = f.cost; d.upkeepPerDay = f.cost / 60; d.jobs = f.jobs; d.powerDemand = 3.0f; d.waterDemand = 1.5f; d.sewageOutput = 1.5f; d.landValueBonus = 4.0f; d.requiredLevel = 1; d.xpReward = 50; d.iconColor = palette::hex(f.colour); d.description = f.about; add(std::move(d));
     }
     {

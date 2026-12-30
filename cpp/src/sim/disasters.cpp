@@ -113,7 +113,7 @@ void Disasters::update(double clock, float seconds, int population, WorldGrid& g
         if (next < 0.0) next = clock + (often == 2 ? rng_.range(70.0f, 170.0f) : rng_.range(260.0f, 560.0f));
         if (clock < next) return;
         next = -1.0;
-        for (int tries = 0; tries < 24 && !active(); ++tries) if (const Calamity k = Calamity(rng_.range(0, kCalamities)); allows(k)) begin(k, grid, buildings);
+        for (int tries = 0; tries < 24 && !active(); ++tries) if (const Calamity k = Calamity(rng_.range(0, kCalamities)); allows(k) && (k != Calamity::Tornado || allowed == 1u || rng_.chance(0.15f))) begin(k, grid, buildings);      // tornadoes are rare
         return;
     }
     const float was = t; t += seconds;

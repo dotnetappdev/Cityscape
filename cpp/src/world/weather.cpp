@@ -28,6 +28,8 @@ float WeatherSystem::warmth() const {
 }
 
 void WeatherSystem::force(WeatherKind kind, float precipitation, float lyingSnow) {
+    if (kind == WeatherKind::Ice || kind == WeatherKind::Wind) { begin(kind); state_.ice = kind == WeatherKind::Ice ? 1.0f : 0.0f; state_.cloud = targetCloud_; state_.precipitation = 0.0f; spellDaysLeft_ = 1.0f; return; }
+    if (kind != WeatherKind::Snow) state_.ice = 0.0f;
     if (lyingSnow >= 0.0f) state_.snowCover = clampf(lyingSnow, 0.0f, 1.0f);
     state_.kind = kind;
     targetPrecip_ = precipitation;
@@ -35,6 +37,18 @@ void WeatherSystem::force(WeatherKind kind, float precipitation, float lyingSnow
     targetCloud_ = precipitation > 0.0f ? 0.9f : 0.15f;
     state_.cloud = targetCloud_;
     spellDaysLeft_ = 1.0f;
+}
+
+void WeatherSystem::begin(WeatherKind kind) {
+    state_.kind = kind; targetPrecip_ = kind == WeatherKind::Rain ? rng_.range(0.45f, 0.8f) : kind == WeatherKind::Storm ? 1.0f : kind == WeatherKind::Snow ? rng_.range(0.6f, 0.95f) : 0.0f;
+    static const float cloud[] = {0.08f, 0.7f, 0.85f, 1.0f, 0.9f, 0.65f, 0.12f, 0.45f}; targetCloud_ = cloud[int(kind)];
+    const float turn = rng_.range(0.0f, kTwoPi), blow = kind == WeatherKind::Wind ? rng_.range(2.8f, 3.6f) : kind == WeatherKind::Storm ? rng_.range(1.8f, 2.4f) : kind == WeatherKind::Fog || kind == WeatherKind::Ice ? 0.2f : rng_.range(0.3f, 1.3f); state_.wind = {std::cos(turn) * blow, 0.0f, std::sin(turn) * blow};
+}
+
+void WeatherSystem::rule(int hold, uint8_t allowed, bool changed) {
+    allowed_ = allowed; if (hold == hold_ && !changed) return;
+    hold_ = hold; hurry_ = 9.0f;
+    if (hold >= 0) begin(WeatherKind(hold)); else spellDaysLeft_ = 0.0f;
 }
 
 void WeatherSystem::chooseSpell(float season01) {
@@ -51,6 +65,10 @@ void WeatherSystem::chooseSpell(float season01) {
         targetPrecip_ = 0.0f;
         targetCloud_  = state_.kind == WeatherKind::Cloudy ? rng_.range(0.45f, 0.8f)
                                                            : rng_.range(0.0f, 0.22f);
+    } else if (t < 4.0f && rng_.nextFloat() < 0.30f) {
+        begin(WeatherKind::Ice);
+    } else if (rng_.nextFloat() < 0.16f) {
+        begin(WeatherKind::Wind);
     } else if (t < 1.5f) {
         state_.kind   = WeatherKind::Snow;
         targetPrecip_ = rng_.range(0.3f, 1.0f);
@@ -71,20 +89,25 @@ void WeatherSystem::chooseSpell(float season01) {
 
     // A spell lasts hours, not minutes.
     spellDaysLeft_ = rng_.range(0.25f, 1.6f);
-    state_.wind = {rng_.range(-1.4f, 1.4f), 0.0f, rng_.range(-1.4f, 1.4f)};
+    if (state_.kind != WeatherKind::Ice && state_.kind != WeatherKind::Wind) state_.wind = {rng_.range(-1.4f, 1.4f), 0.0f, rng_.range(-1.4f, 1.4f)};
+    // Whatever has been switched off comes out as a dry day instead.
+    if (!((allowed_ >> int(state_.kind)) & 1u)) begin(rng_.nextFloat() < 0.5f ? WeatherKind::Cloudy : WeatherKind::Clear);
 }
 
-void WeatherSystem::tick(float season01, float days) {
-    if (days <= 0.0f) return;
+void WeatherSystem::tick(float season01, float days, float seconds) {
+    const bool hurry = hurry_ > 0.0f && seconds > 0.0f;
+    if (days <= 0.0f && !hurry) return;
 
     state_.temperature = seasonTemperature(season01) + std::sin(season01 * 97.0f) * 1.5f;
+    if (state_.kind == WeatherKind::Snow || state_.kind == WeatherKind::Ice) state_.temperature = std::min(state_.temperature, state_.kind == WeatherKind::Ice ? -5.0f : -1.0f);
 
-    spellDaysLeft_ -= days;
-    if (spellDaysLeft_ <= 0.0f) chooseSpell(season01);
+    if (hold_ < 0) { spellDaysLeft_ -= days; if (spellDaysLeft_ <= 0.0f || !((allowed_ >> int(state_.kind)) & 1u)) chooseSpell(season01); }
 
     // Ease towards the spell's target so weather arrives and clears rather
     // than switching on between one frame and the next.
-    const float rate = clampf(days * 6.0f, 0.0f, 1.0f);
+    // Unless somebody has just asked for it, and is watching.
+    const float quick = hurry ? seconds : 0.0f; hurry_ = std::max(0.0f, hurry_ - seconds);
+    const float rate = clampf(days * 6.0f + quick * 0.9f, 0.0f, 1.0f);
     state_.precipitation += (targetPrecip_ - state_.precipitation) * rate;
     state_.cloud         += (targetCloud_  - state_.cloud)         * rate;
 
@@ -97,7 +120,11 @@ void WeatherSystem::tick(float season01, float days) {
                            (state_.kind == WeatherKind::Rain ? state_.precipitation * 0.3f : 0.0f);
         state_.snowCover -= melt * days;
     }
+    if (quick > 0.0f) state_.snowCover += state_.kind == WeatherKind::Snow ? quick * 0.11f : state_.temperature > 1.0f ? -quick * 0.22f : 0.0f;
     state_.snowCover = clampf(state_.snowCover, 0.0f, 1.0f);
+    // Ice forms on a still, freezing day, slowly in snow, and goes when it thaws or is rained on.
+    const float freeze = state_.kind == WeatherKind::Ice ? 1.0f : state_.temperature < 0.0f ? 0.25f : -std::min(1.5f, 0.2f + state_.temperature * 0.12f);
+    state_.ice = clampf(state_.ice + freeze * (days * 1.6f + quick * 0.16f), 0.0f, state_.kind == WeatherKind::Ice ? 1.0f : state_.temperature < 0.0f ? std::max(0.45f, state_.ice) : 1.0f);
 }
 
 float WeatherSystem::sunFactor() const {

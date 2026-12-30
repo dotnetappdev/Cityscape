@@ -133,8 +133,8 @@ bool ZoneSystem::tryGrowAt(WorldGrid& grid, BuildingRegistry& buildings,
     if (!chosen) return false;
     // A high street has a bank for every few shops, and now and then a cinema or a gym.
     if (chosen->archetype == BuildingArchetype::Shop && age >= 2 && age <= 3 && rng_.chance(0.5f)) {
-        int shops = 0, have[4] = {}; static const char* front[] = {"bank", "gym", "cinema", "car_dealer"}; static const int each[] = {8, 14, 18, 22}; for (const BuildingInstance& b : buildings.buildings()) if (b.def && b.isShop()) { ++shops; for (int i = 0; i < 4; ++i) have[i] += b.def->id == front[i]; }
-        for (int i = 0; i < 4; ++i) if (shops / each[i] > have[i]) if (const BuildingDef* d = buildingdb::get(front[i])) { chosen = d; break; }
+        int shops = 0, have[5] = {}; static const char* front[] = {"bank", "gym", "cinema", "car_dealer", "arcade"}; static const int each[] = {8, 14, 18, 22, 16}; for (const BuildingInstance& b : buildings.buildings()) if (b.def && b.isShop()) { ++shops; for (int i = 0; i < 5; ++i) have[i] += b.def->id == front[i]; }
+        for (int i = 0; i < 5; ++i) if (shops / each[i] > have[i]) if (const BuildingDef* d = buildingdb::get(front[i])) { chosen = d; break; }
     }
 
     // A building faces its street. Finding the road first and turning the

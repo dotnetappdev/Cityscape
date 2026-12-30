@@ -38,6 +38,8 @@ struct TrafficPlan {
 
 class Traffic {
 public:
+    float slippery = 0.0f;               // 0 dry, 1 sheet ice: everybody slows down
+
     static constexpr int kVariants = 16;       // the last eight are electric
 
     void initialise(const WorldGrid& grid, int32_t seed);

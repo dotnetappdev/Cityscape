@@ -597,7 +597,7 @@ void Hud::drawBuilding(Frame& f) {
         cy += 150;
     }
     if (Funfair::holds(*b) > 0) {
-        Funfair& v = f.city.fair; const bool big = kind == "amusement_park";
+        Funfair& v = f.city.fair; const bool wooden = kind == "thrill_park", big = wooden || kind == "amusement_park";
         f.text(x + 16, cy, 15, t.accent, !Funfair::open(f.city.hour) ? "Closed until 10 in the morning" : number(v.visitors) + " people here, room for " + number(v.room));
         f.text(x + 16, cy + 22, 13, t.dim, "Making " + money(v.perHour) + " an hour. " + number(v.total) + " visits so far.");
         f.text(x + 16, cy + 50, 14, t.ink, "Ticket price");
@@ -606,7 +606,7 @@ void Hud::drawBuilding(Frame& f) {
         if (f.button(x + w - 54, cy + 34, 38, 32, "+", false, v.price < Funfair::kDearest, 17)) ++v.price;
         // Somebody different every few minutes.
         const uint32_t who = uint32_t(b->id) * 97u + uint32_t(f.city.elapsedDays * 3.0) * 13u;
-        static const char* rides[] = {"the big wheel", "the carousel", "the chair swing", "The Comet", "the sky drop", "the dodgems", "the helter-skelter"};
+        const char* rides[] = {"the big wheel", "the carousel", "the chair swing", wooden ? "The Timberjack" : "The Comet", "the sky drop", "the dodgems", "the helter-skelter"};
         f.text(x + 16, cy + 84, 13, t.ink, v.visitors > 0 ? opinions::personName(who) + " is on " + rides[who % (big ? 7u : 3u)] : "The rides are quiet");
         if (f.button(x + 16, cy + 100, w - 32, 32, big ? "Ride the rollercoaster" : "Ride the big wheel", false, Funfair::open(f.city.hour), 14)) { f.out.ride = big ? 0 : 1; f.out.rideAt = b->id; }
         if (big && f.button(x + 16, cy + 136, w - 32, 32, "Ride the big wheel", false, Funfair::open(f.city.hour), 14)) { f.out.ride = 1; f.out.rideAt = b->id; }
@@ -728,7 +728,7 @@ void Hud::drawGraphics(Frame& f) {
 
 void Hud::drawMenu(Frame& f) {
     const Theme& t = f.t;
-    const float w = std::min(360.0f, f.W() - 16), h = 62 + 11 * 42 + 10, x = (f.W() - w) * 0.5f, y = std::max(6.0f, (f.barTop - h) * 0.5f);
+    const float w = std::min(360.0f, f.W() - 16), h = 62 + 12 * 42 + 10, x = (f.W() - w) * 0.5f, y = std::max(6.0f, (f.barTop - h) * 0.5f);
     f.surface(x, y, w, h, 14);
     f.text(x + 22, y + 31, 21, t.ink, f.city.name);
     f.close(x + w - 46, y + 15);
@@ -741,6 +741,7 @@ void Hud::drawMenu(Frame& f) {
     if (row("Take a photo  (P)")) { f.out.photo = true; window_ = Window::None; }
     if (row("Let time pass")) window_ = Window::Time;
     if (row("Ages and other worlds  (G)")) window_ = Window::Ages;
+    if (row("Weather and time of day  (T)")) window_ = Window::Weather;
     if (row("Natural disasters  (X)")) window_ = Window::Disasters;
     if (row("Settings"))         window_ = Window::Settings;
     if (row("Main menu"))        f.out.mainMenu = true;
@@ -1259,6 +1260,37 @@ void Hud::drawAges(Frame& f) {
     }
 }
 
+// The hour, what is coming down now, and what may.
+void Hud::drawWeather(Frame& f) {
+    const Theme& t = f.t; Skies& s = f.city.skies;
+    const float w = std::min(f.W() - 16, 600.0f), h = 484, x = (f.W() - w) * 0.5f, y = std::max(8.0f, (f.barTop - h) * 0.5f);
+    f.surface(x, y, w, h, 14); f.text(x + 22, y + 30, 21, t.ink, "Weather and time of day"); f.close(x + w - 46, y + 14);
+    char clock[16]; std::snprintf(clock, sizeof clock, "%02d:%02d", int(f.city.hour), int(std::fmod(f.city.hour, 1.0f) * 60.0f));
+    f.text(x + 22, y + 66, 15, t.accent, "Time of day"); f.text(x + 130, y + 66, 17, t.ink, clock);
+    if (f.button(x + w - 202, y + 50, 180, 32, s.stopped ? "Clock stopped" : "Stop the clock", s.stopped, true, 13)) s.stopped = !s.stopped;
+    static const struct { const char* name; float hour; } hours[] = {{"Dawn", 6.2f}, {"Morning", 9}, {"Midday", 12.5f}, {"Afternoon", 16}, {"Dusk", 19.6f}, {"Night", 23}};
+    const float cell = (w - 44 - 5 * 6) / 6;
+    for (int i = 0; i < 6; ++i) if (f.button(x + 22 + float(i) * (cell + 6), y + 92, cell, 34, hours[i].name, std::fabs(f.city.hour - hours[i].hour) < 0.75f, true, 13)) f.city.clockOffset += std::fmod(double(hours[i].hour) - std::fmod(f.city.elapsedDays + f.city.clockOffset, 24.0) + 24.0, 24.0);
+    if (f.button(x + 22, y + 132, 120, 30, "An hour back", false, true, 12)) f.city.clockOffset -= f.city.elapsedDays + f.city.clockOffset > 1.0 ? 1.0 : 0.0;
+    if (f.button(x + 148, y + 132, 120, 30, "An hour on", false, true, 12)) f.city.clockOffset += 1.0;
+    { Disasters& d = f.city.disasters; const bool may = d.allows(Calamity::Tornado) && d.often > 0; if (f.button(x + w - 202, y + 132, 180, 30, may ? "Tornadoes: rare" : "Tornadoes: off", may, true, 13)) { d.allow(Calamity::Tornado, !may); if (!may && d.often == 0) d.often = 1; d.next = -1.0; } }
+    f.line(x + 22, y + 176, x + w - 22, y + 176, 1, t.edge);
+    static const char* names[] = {"Clear", "Cloud", "Rain", "Storm", "Snow", "Fog", "Ice", "Strong wind"}; static const char* about[] = {"", "", "Wet roads and puddles", "Heavy rain and gusts", "Settles on roofs and roads", "Hard to see far", "Frost, icy roads, frozen lakes", "Trees and waves sway"};
+    char now[96]; std::snprintf(now, sizeof now, "%s, %d C, wind %d mph", names[std::clamp(s.now, 0, 7)], int(std::lround(s.temperature)), int(std::lround(s.wind * 13.0f)));
+    f.text(x + 22, y + 196, 15, t.accent, "Weather now"); f.text(x + 130, y + 196, 14, t.ink, now);
+    if (f.button(x + w - 202, y + 182, 180, 30, "Let it change", s.hold < 0, true, 13)) { s.hold = -1; s.changed = true; }
+    f.text(x + 22, y + 230, 13, t.dim, "Pick one to have it now and keep it. The switches say what may come on its own.");
+    const float bw = (w - 52) * 0.5f; static const char* hue[] = {"F2B53A", "9AA6B2", "3C82C4", "56509A", "A9C4DC", "8F9A9E", "6FB7D6", "5E9C86"};
+    for (int i = 0; i < 8; ++i) {
+        const float bx = x + 22 + float(i % 2) * (bw + 8), by = y + 246 + float(i / 2) * 56; bool hot = false; const bool on = s.hold == i, may = s.allows(i), fixed = i < 2;
+        if (f.control(bx, by, bw - (fixed ? 0 : 74), 50, 8, true, hot)) { s.hold = int8_t(i); s.changed = true; }
+        f.box(bx, by, bw, 50, 8, on ? t.accent : hot ? t.edge : t.raised); f.box(bx + 10, by + 12, 26, 26, 13, palette::hex(hue[i]));
+        f.text(bx + 46, by + (fixed ? 25 : 16), 14.5f, on ? t.onAccent : t.ink, names[i]); if (!fixed) f.text(bx + 46, by + 34, 11, on ? t.onAccent : t.dim, may ? about[i] : "Switched off");
+        if (!fixed && f.button(bx + bw - 66, by + 9, 58, 32, may ? "On" : "Off", may, true, 13)) { s.allowed = uint8_t(may ? s.allowed & ~(1u << i) : s.allowed | (1u << i)); }
+    }
+    f.text(x + 22, y + h - 6 - 4, 12, t.dim, "");
+}
+
 void Hud::drawDisasters(Frame& f) {
     const Theme& t = f.t;
     Disasters& d = f.city.disasters;
@@ -1423,6 +1455,7 @@ HudActions Hud::draw(UiRenderer& ui, CityState& city, const CitySimulation& sim,
     else if (window_ == Window::Districts) drawDistricts(f);
     else if (window_ == Window::Lines)    drawLines(f);
     else if (window_ == Window::Disasters) drawDisasters(f);
+    else if (window_ == Window::Weather)  drawWeather(f);
     else if (window_ == Window::Ages) drawAges(f);
     else if (window_ == Window::Junction) drawJunction(f);
     else if (window_ == Window::Time) drawTime(f);

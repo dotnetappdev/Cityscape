@@ -45,6 +45,7 @@ void CitySimulation::update(WorldGrid& grid, RoadNetwork& roads, BuildingRegistr
 
     const float days = realSeconds / kSecondsPerDay * speed;
     city.elapsedDays += double(days);
+    if (city.skies.stopped) city.clockOffset -= double(days);           // work goes on, but the sun stays where it is
     accumulatedDays_ += double(days);
     sinceSlowTick_   += days;
 

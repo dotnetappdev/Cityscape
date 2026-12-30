@@ -67,7 +67,7 @@ std::string Families::jobTitle(const BuildingDef& d, uint32_t pick, int& wage) {
     const auto has = [&](const char* s) { return id.find(s) != std::string::npos; };
     if (has("space"))    return one({{"Rocket engineer", 1450}, {"Flight controller", 1300}, {"Welder", 820}, {"Astronomer", 1100}});
     if (has("airport") || has("control_tower") || has("hangar") || has("runway")) return one({{"Pilot", 1600}, {"Baggage handler", 520}, {"Cabin crew", 640}, {"Aircraft engineer", 1050}, {"Air traffic controller", 1400}});
-    if (has("amusement") || id == "funfair") return one({{"Ride operator", 460}, {"Ticket seller", 430}, {"Mechanic", 690}});
+    if (id == "arcade") return one({{"Change desk", 410}, {"Games mechanic", 620}}); if (has("amusement") || id == "funfair" || id == "thrill_park") return one({{"Ride operator", 460}, {"Ticket seller", 430}, {"Mechanic", 690}});
     if (id == "stadium" || has("ball") || has("ice_rink") || has("sports")) return one({{"Groundskeeper", 510}, {"Coach", 880}, {"Physio", 790}, {"Steward", 430}});
     if (has("train") || has("bus") || has("ferry")) return one({{"Driver", 720}, {"Conductor", 560}, {"Mechanic", 690}});
     if (has("concert") || has("bandstand")) return one({{"Sound engineer", 760}, {"Promoter", 820}, {"Lighting technician", 700}});

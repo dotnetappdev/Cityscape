@@ -135,9 +135,11 @@ void applySkyOcclusion(const Shader& shader, const ShadowMap& top) {
 }
 
 inline float flat2(const Vec3& v) { return std::hypot(v.x, v.z); }
+Vec4 gSkies{}, gSway{};      // lying snow, ice and wet; and the wind
 float gRoadAge = 4.0f, gSpace = 0.0f, gLampFloor = 0.0f; Vec4 gLamps{};
 void applyLighting(const Shader& shader, const Lighting& light, const Camera& camera) {
     if (humans::ready()) { shader.set("uPeople", 7); shader.set("uDyes", 8); shader.set("uSharp", 9); const float* b = humans::headBox(); shader.set("uHeadBox", Vec4{b[0], b[1], b[2], b[3]}); shader.set("uClothLight", 13); shader.set("uClothFolds", 14); shader.set("uStrands", 15); shader.set("uFine", humans::fine() ? 1.0f : 0.0f); humans::bind(7); int colours, folds; humans::castLayers(colours, folds); shader.set("uCast", Vec4{float(colours), float(folds), 0, 0}); int many; const float* keys = humans::castKeys(many); shader.set("uDress", keys, many); }
+    shader.set("uSkies", bend::on ? gSkies : Vec4{}); shader.set("uSway", bend::on ? gSway : Vec4{}); shader.set("uFrozen", gSkies.y);
     shader.set("uSpill", gSpill); shader.set("uLamps", gLamps); shader.set("uLampFloor", gLampFloor);
     shader.set("uSunDirection", light.sunDirection.normalised());
     shader.set("uSunColor",     Vec3{light.sunColor.r, light.sunColor.g, light.sunColor.b});
@@ -382,6 +384,8 @@ int main(int argc, char** argv) {
         if      (forcedWeather == "rain")  weather.force(WeatherKind::Rain,   0.75f);
         else if (forcedWeather == "storm") weather.force(WeatherKind::Storm,  1.0f);
         else if (forcedWeather == "snow")  weather.force(WeatherKind::Snow,   0.85f, 0.85f);
+        else if (forcedWeather == "ice")   weather.force(WeatherKind::Ice,    0.0f);
+        else if (forcedWeather == "wind")  weather.force(WeatherKind::Wind,   0.0f);
         else if (forcedWeather == "fog")   weather.force(WeatherKind::Fog,    0.0f);
         else if (forcedWeather == "cloud") weather.force(WeatherKind::Cloudy, 0.0f);
         else                               weather.force(WeatherKind::Clear,  0.0f);
@@ -1396,9 +1400,11 @@ int main(int argc, char** argv) {
         // The simulation turns real seconds into days at its own rate; the
         // weather follows the same clock so a spell lasts in game-hours.
         if (!weatherPinned)
-            weather.tick(city.season01,
-                         float(std::min(dt, 0.1f)) * gameSpeed / CitySimulation::kSecondsPerDay * 0.25f);
+            weather.rule(city.skies.hold, city.skies.allowed, city.skies.changed), city.skies.changed = false, weather.tick(city.season01,
+                         float(std::min(dt, 0.1f)) * gameSpeed / CitySimulation::kSecondsPerDay * 0.25f, inMenu ? 0.0f : float(std::min(dt, 0.1f)));
         const WeatherState& sky = weather.state();
+        { Skies& s = city.skies; s.now = int(sky.kind); s.ice = sky.ice; s.wind = sky.wind.length(); s.temperature = sky.temperature; s.snow = sky.snowCover; agents.setSlippery(std::max(sky.ice, sky.snowCover * 0.6f)); }
+        gSkies = {sky.snowCover, sky.ice, sky.kind == WeatherKind::Snow ? 0.0f : clampf(sky.precipitation * 1.6f, 0.0f, 1.0f), 0.0f}; { const float blow = sky.wind.length(); gSway = {sky.wind.x / std::max(0.01f, blow), sky.wind.z / std::max(0.01f, blow), float(std::fmod(current, 6283.185)), std::min(blow, 4.0f)}; }
         lap("land"); if (!inMenu || cityBehind) Stamps::look(camera.viewProjection());
         graves.update(registry, city.families, city.elapsedDays + city.clockOffset, city.hour, city.ages.age, camera.eye());
         farms.update(*grid, registry, city.hour, city.month, camera.eye(), std::min(0.1f, dt) * std::min(gameSpeed, 3.0f)); lap("graves and farms");
@@ -1759,6 +1765,7 @@ if (const Vec3 size = room.size(); indoors) shadows.fit({0, gLampFloor, size.z *
         // --- build tools ---
         if (!inMenu && !photo.on && !player.on() && !away.on()) {
             if (input.pressed(Key::F) && !input.ctrl()) stepIn(camera.focus(), 0);
+            if (input.pressed(Key::T) && !input.ctrl()) hud.openWindow(hud.window() == Hud::Window::Weather ? Hud::Window::None : Hud::Window::Weather);
             if (input.pressed(Key::X) && !input.ctrl()) hud.openWindow(hud.window() == Hud::Window::Disasters ? Hud::Window::None : Hud::Window::Disasters);
             if (input.pressed(Key::G) && !input.ctrl()) hud.openWindow(hud.window() == Hud::Window::Ages ? Hud::Window::None : Hud::Window::Ages);
             if (input.pressed(Key::N) && !input.ctrl()) hud.openWindow(hud.window() == Hud::Window::Districts ? Hud::Window::None : Hud::Window::Districts);
@@ -1954,6 +1961,7 @@ if (const Vec3 size = room.size(); indoors) shadows.fit({0, gLampFloor, size.z *
                 if (forcedUi == "match") for (const BuildingInstance& b : registry.buildings()) if (Matches::seats(b) > 200) { hud.inspect(b.id); break; }
                 if (forcedUi == "time") hud.openWindow(Hud::Window::Time);
                 if (forcedUi == "ages") hud.openWindow(Hud::Window::Ages);
+                if (forcedUi == "weather") hud.openWindow(Hud::Window::Weather);
                 if (forcedUi == "disasters") hud.openWindow(Hud::Window::Disasters);
                 if (forcedUi == "junction") { Coord best = Coord::invalid(); float near = 1e9f; for (int z = 0; z < grid->depth(); ++z) for (int x = 0; x < grid->width(); ++x) if (roads.isSignalised({x, z})) { const float d = std::hypot(float(x) - camera.focus().x, float(z) - camera.focus().z); if (d < near) { near = d; best = {x, z}; } } if (best.valid()) { hud.junction().at = best; hud.openWindow(Hud::Window::Junction); } }
                 if (forcedUi == "districts") hud.openWindow(Hud::Window::Districts);
