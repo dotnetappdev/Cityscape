@@ -1,6 +1,10 @@
 #include "render/mesh.h"
+#include "math/bend.h"
 #include "platform/gl.h"
 
+#include <unordered_map>
+#include <cstring>
+#include <array>
 #include <cmath>
 #include <utility>
 
@@ -155,15 +159,21 @@ void Mesh::draw() const {
 }
 
 Mesh::Tally Mesh::tally;
-static Mat4 gLook = Mat4::identity();
-void Mesh::look(const Mat4& m) { gLook = m; }
+static Mat4 gLook = Mat4::identity(); static bool gLookBent = false;
+void Mesh::look(const Mat4& m, bool bent) { gLook = m; gLookBent = bent && bend::on; }
 
 void Mesh::drawIfSeen() const {
     if (!vao_ || indexCount_ == 0) return;
     if (sees(boundsMin_, boundsMax_)) draw();
 }
 
-bool Mesh::sees(const Vec3& lo, const Vec3& hi) {
+bool Mesh::sees(const Vec3& low, const Vec3& high) {
+    Vec3 lo = low, hi = high;
+    if (gLookBent) {
+        // Where the box ends up, with room for its sides having bowed.
+        Vec3 least{1e9f, 0, 1e9f}, most{-1e9f, 0, -1e9f}; for (int k = 0; k < 5; ++k) { const Vec3 s = k == 4 ? bend::shift((low.x + high.x) * 0.5f, (low.z + high.z) * 0.5f) : bend::shift(k & 1 ? high.x : low.x, k & 2 ? high.z : low.z); least.x = std::min(least.x, s.x); least.z = std::min(least.z, s.z); most.x = std::max(most.x, s.x); most.z = std::max(most.z, s.z); }
+        const float room = std::max(high.x - low.x, high.z - low.z) * 0.06f; lo.x += least.x - room; lo.z += least.z - room; hi.x += most.x + room; hi.z += most.z + room;
+    }
     // Outside if all eight corners are past the same edge. The near and far ends
     // do not count: a shadow can fall from beyond them.
     int past[4] = {};
@@ -176,6 +186,30 @@ bool Mesh::sees(const Vec3& lo, const Vec3& hi) {
 }
 
 // --- MeshBuilder ----------------------------------------------------------
+
+void MeshBuilder::split(float most) {
+    // The longest side first, and always by its own length alone, so that two
+    // triangles sharing a side both cut it in the same place and no crack opens.
+    std::unordered_map<uint64_t, uint32_t> cut; std::vector<uint32_t> todo; todo.swap(indices_); std::vector<uint32_t> kept; kept.reserve(todo.size());
+    const auto across = [&](uint32_t a, uint32_t b) { const Vec3 d = vertices_[a].position - vertices_[b].position; return d.x * d.x + d.z * d.z; };
+    const auto middle = [&](uint32_t a, uint32_t b) {
+        const auto [it, fresh] = cut.try_emplace((uint64_t(std::min(a, b)) << 32) | std::max(a, b), uint32_t(vertices_.size())); if (!fresh) return it->second;
+        Vertex v = vertices_[a]; const Vertex w = vertices_[b]; v.position = (v.position + w.position) * 0.5f; v.normal = (v.normal + w.normal).normalised();
+        uint8_t p[4], q[4]; std::memcpy(p, &v.color, 4); std::memcpy(q, &w.color, 4); for (int i = 0; i < 4; ++i) p[i] = uint8_t((int(p[i]) + int(q[i]) + 1) / 2); std::memcpy(&v.color, p, 4);
+        static_assert(sizeof(v.surface) == 4); std::memcpy(p, &v.surface, 4); std::memcpy(q, &w.surface, 4); for (int i = 0; i < 3; ++i) p[i] = uint8_t((int(p[i]) + int(q[i]) + 1) / 2); std::memcpy(&v.surface, p, 4);
+        vertices_.push_back(v); return it->second;
+    };
+    std::vector<std::array<uint32_t, 3>> stack; const float far = most * most;
+    for (size_t i = 0; i + 2 < todo.size(); i += 3) {
+        stack.push_back({todo[i], todo[i + 1], todo[i + 2]});
+        while (!stack.empty()) {
+            const auto t = stack.back(); stack.pop_back(); const float ab = across(t[0], t[1]), bc = across(t[1], t[2]), ca = across(t[2], t[0]), top = std::max({ab, bc, ca});
+            if (top <= far) { kept.insert(kept.end(), t.begin(), t.end()); continue; }
+            const int k = top == ab ? 0 : top == bc ? 1 : 2; const uint32_t a = t[size_t(k)], b = t[size_t((k + 1) % 3)], c = t[size_t((k + 2) % 3)], m = middle(a, b); stack.push_back({a, m, c}); stack.push_back({m, b, c});
+        }
+    }
+    indices_ = std::move(kept);
+}
 
 namespace {
 struct Turned { Vec3 x, y, z; Vec3 operator()(const Vec3& v) const { return x * v.x + y * v.y + z * v.z; } };

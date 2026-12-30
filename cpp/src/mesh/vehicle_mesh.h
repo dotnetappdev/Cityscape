@@ -27,6 +27,7 @@ void build(MeshBuilder& mb, VehicleKind kind, int32_t seed, int detail = 1);
 
 // The makes of car there are, and a seed that gives one of a make: `which` for another colour.
 int makes();
+inline bool gCrewed = false;                          // whether to build it with somebody in it
 int32_t seedOf(VehicleKind kind, int variant);        // the ones in the streets
 bool electric(VehicleKind kind, int32_t seed);
 bool sporty(VehicleKind kind, int32_t seed);

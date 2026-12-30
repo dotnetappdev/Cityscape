@@ -4,6 +4,7 @@
 // ---------------------------------------------------------------------------
 //  Cityscape entry point.
 // ---------------------------------------------------------------------------
+#include "math/bend.h"
 #include "world/region.h"
 #include "platform/platform.h"
 #include "platform/gl.h"
@@ -144,7 +145,7 @@ void applyLighting(const Shader& shader, const Lighting& light, const Camera& ca
     shader.set("uGroundColor",  Vec3{light.groundColor.r, light.groundColor.g, light.groundColor.b});
     shader.set("uFogDensity",   light.fogDensity);
     shader.set("uCameraPos",    camera.eye());
-    shader.set("uViewProjection", camera.viewProjection());
+    shader.set("uViewProjection", camera.viewProjection()); shader.set("uBend", bend::on ? 1.0f : 0.0f);
     shader.set("uModel",          Mat4::identity());
     shader.set("uTint",           Vec4{1.0f, 1.0f, 1.0f, 1.0f});
     // Lighting is done in linear light now, so there has to be an exposure
@@ -1087,6 +1088,7 @@ int main(int argc, char** argv) {
     }
     bool mouseHeld = false; double playFrom = -1.0;
     while (platform->pumpEvents(device)) {
+        bend::on = !(!inMenu && (room.on() || away.on()));
         const auto began = std::chrono::steady_clock::now(); auto lapped = began;
         const auto lap = [&](const char* what) {
             if (!pace) return;
@@ -1440,7 +1442,7 @@ int main(int argc, char** argv) {
         lit.exposure    = lerpf(1.25f, light.exposure, now.day) + 0.45f * now.glow * now.day;
         if (flash > 0.01f) { lit.skyColor = lit.skyColor + palette::hex("C8D6FF") * (1.3f * flash); lit.exposure *= 1.0f + 0.7f * flash; }
         lit.fogDensity  = light.fogDensity * 0.22f + weather.fogBoost() * 0.5f;
-        const bool indoors = room.on() && !inMenu, offWorld = away.on() && !inMenu, elsewhere = offWorld || indoors; const float sunny = elsewhere ? 1.0f : weather.sunFactor(); gSpace = 0.0f;
+        const bool indoors = room.on() && !inMenu, offWorld = away.on() && !inMenu, elsewhere = offWorld || indoors; bend::on = !elsewhere; const float sunny = elsewhere ? 1.0f : weather.sunFactor(); gSpace = 0.0f;
         const Lighting outdoors = lit;
         if (indoors) {
             // Lamps in the ceiling stand in for the sun, and white walls throw a good deal of it about.
@@ -1494,8 +1496,8 @@ int main(int argc, char** argv) {
         // Everything solid, in one place, so the shadow pass and the lit pass
         // cannot disagree about what casts and what does not.
         sim.farms().look(camera.eye()); terrainView.look(camera.eye());
-        auto drawSolidWorld = [&](const Mat4& seenBy) {
-            Mesh::look(seenBy);
+        auto drawSolidWorld = [&](const Mat4& seenBy, bool bent = false) {
+            Mesh::look(seenBy, bent);
             if (indoors) { room.drawRoom(false); return; }
             if (elsewhere) { away.drawSolid(); return; }
             if (layers & 0x01) terrainView.drawGround();
@@ -1583,11 +1585,11 @@ if (const Vec3 size = room.size(); indoors) shadows.fit({0, gLampFloor, size.z *
             if (CityLayers::isMap(layer)) cityLayers.applyMap(groundShader, 1.0f, hud.settings().colourSafe, *grid);
             if (CityLayers::underground(layer)) groundShader.set("uGhost", 0.86f);
             if (indoors) {
-                Mesh::look(camera.viewProjection()); LightMap::applyNone(groundShader); groundShader.set("uPowered", 0.0f); room.drawRoom(true);
+                Mesh::look(camera.viewProjection(), true); LightMap::applyNone(groundShader); groundShader.set("uPowered", 0.0f); room.drawRoom(true);
                 // Through the window it is whatever time and weather it is.
                 gLamps.w = 0; applyLighting(groundShader, outdoors, camera); applyShadows(groundShader, shadows, 0.0f); gridLight.apply(groundShader, now.homes, now.work, float(current)); LightMap::applyNone(groundShader); groundShader.set("uPowered", 1.0f); room.drawStreet(); groundShader.set("uPowered", 0.0f);
             } else
-            drawSolidWorld(camera.viewProjection());
+            drawSolidWorld(camera.viewProjection(), true);
             if (grassy && turfToo) {
                 turf.shader.bind(); applyLighting(turf.shader, lit, camera); applyShadows(turf.shader, shadows, 1.0f * sunny); applySkyOcclusion(turf.shader, topDown); gridLight.apply(turf.shader, now.homes, now.work, float(current));
                 const Vec3 eye = camera.eye(), to = camera.focus() - eye; const float reach = clampf(above * 1.6f + 5.0f, 5.0f, 22.0f); const Vec3 flat = Vec3{to.x, 0, to.z}.normalised();
@@ -1609,7 +1611,7 @@ if (const Vec3 size = room.size(); indoors) shadows.fit({0, gLampFloor, size.z *
             gl::BlendFunc(gl::ONE, gl::ONE);
             gl::DepthMask(gl::FALSE_);
             beamShader.bind();
-            beamShader.set("uViewProjection", camera.viewProjection());
+            beamShader.set("uViewProjection", camera.viewProjection()); beamShader.set("uBend", bend::on ? 1.0f : 0.0f);
             beamShader.set("uModel", Mat4::identity());
             beamShader.set("uStrength", 0.45f * (1.0f - now.day / 0.6f));
             agents.drawBeams();
@@ -1824,7 +1826,7 @@ if (const Vec3 size = room.size(); indoors) shadows.fit({0, gLampFloor, size.z *
                 for (int i = 0; i < agents.personCount() && camera.distance() < 60.0f; ++i) {
                     const AgentManager::Person p = agents.person(i);
                     if (!p.valid) continue;
-                    const Vec4 c = vp * Vec4{p.at + Vec3{0.0f, 0.17f, 0.0f}, 1.0f};
+                    const Vec4 c = vp * Vec4{bend::to(p.at) + Vec3{0.0f, 0.17f, 0.0f}, 1.0f};
                     if (c.w <= 0.1f) continue;
                     const float dx = (c.x / c.w * 0.5f + 0.5f) * float(w) - float(input.mouseX);
                     const float dy = (0.5f - c.y / c.w * 0.5f) * float(h) - float(input.mouseY);
@@ -1834,7 +1836,7 @@ if (const Vec3 size = room.size(); indoors) shadows.fit({0, gLampFloor, size.z *
                 if (who >= 0) meet(who);
                 // Then anything on wheels: ride along with it.
                 if (who < 0 && camera.distance() < 60.0f) {
-                    const auto near = [&](const Vec3& at) { const Vec4 c = vp * Vec4{at + Vec3{0, 0.15f, 0}, 1.0f}; return c.w <= 0.1f ? 1e9f : std::hypot((c.x / c.w * 0.5f + 0.5f) * float(w) - float(input.mouseX), (0.5f - c.y / c.w * 0.5f) * float(h) - float(input.mouseY)); };
+                    const auto near = [&](const Vec3& at) { const Vec4 c = vp * Vec4{bend::to(at) + Vec3{0, 0.15f, 0}, 1.0f}; return c.w <= 0.1f ? 1e9f : std::hypot((c.x / c.w * 0.5f + 0.5f) * float(w) - float(input.mouseX), (0.5f - c.y / c.w * 0.5f) * float(h) - float(input.mouseY)); };
                     float best = 20.0f * float(h) / 900.0f; Follow pick;
                     for (const auto& v : agents.traffic().sightings()) if (const float d = near(v.at); d < best) { best = d; pick.kind = Follow::Vehicle; pick.id = v.id; pick.heading = v.heading; }
                     for (const auto& v : street.riders()) if (const float d = near(v.at); d < best) { best = d; pick.kind = Follow::Bike; pick.id = v.id; pick.heading = v.heading; }
@@ -1989,7 +1991,7 @@ if (const Vec3 size = room.size(); indoors) shadows.fit({0, gLampFloor, size.z *
                 const Mat4 vp = camera.viewProjection();
                 auto pin = [&](const BuildingInstance& b, Hud::PinKind kind) {
                     const float top = float(std::max(1, b.def->floors)) * 1.05f + 1.0f;
-                    const Vec4 c = vp * Vec4{b.worldCentre + Vec3{0.0f, top, 0.0f}, 1.0f};
+                    const Vec4 c = vp * Vec4{bend::to(b.worldCentre) + Vec3{0.0f, top, 0.0f}, 1.0f};
                     if (c.w <= 0.1f || pins.size() >= 90) return;
                     pins.push_back({(c.x / c.w * 0.5f + 0.5f) * float(w), (0.5f - c.y / c.w * 0.5f) * float(h), kind});
                 };

@@ -36,7 +36,7 @@ struct Surface {
 namespace surfaces {
 // Must match the material switch in kVertexColorLitFS.
 enum Material : uint8_t { Plain = 0, MasonryTex, BrickTex, TileTex, GlassTex,
-                          AsphaltTex, GroundTex, PlasterTex, FeltTex, LampTex, LeafTex, PaveTex, RoadPaintTex, OldConcreteTex, LeafCardTex, NeedleCardTex, PlantTex = 31, HedgeTex = 32, TilthTex = 33, BarkTex = 34, RockTex = 35, MownTex = 36 };
+                          AsphaltTex, GroundTex, PlasterTex, FeltTex, LampTex, LeafTex, PaveTex, RoadPaintTex, OldConcreteTex, LeafCardTex, NeedleCardTex, PlantTex = 31, HedgeTex = 32, TilthTex = 33, BarkTex = 34, RockTex = 35, MownTex = 36, CabinTex = 37 };
 // The materials a city is actually made of.
 inline constexpr Surface Matt     {245,   0,  28, Plain};   // render, plaster, soil
 inline constexpr Surface Stone    {225,   0,  38, MasonryTex};   // masonry, concrete
@@ -117,7 +117,7 @@ public:
 
     // For the blocks of a city, which stay put: draws nothing if the whole block
     // is outside what is being drawn, as last given to `look`.
-    static void look(const Mat4& viewProjection);
+    static void look(const Mat4& viewProjection, bool bent = false);      // bent: the camera's, not a lamp's
     void drawIfSeen() const;
     static bool sees(const Vec3& lo, const Vec3& hi);   // whether any of this box is
     struct Tally { long long calls = 0, triangles = 0; };
@@ -176,6 +176,8 @@ public:
     // --- primitives ---
     // Winding is counter-clockwise when seen from the front.
     void addTriangle(const Vec3& a, const Vec3& b, const Vec3& c, const Color& color);
+    // Cuts up anything longer than `most` across the ground, so that it can follow a curve.
+    void split(float most);
     void addQuad(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d, const Color& color);
 
     // Everything added from here on is made of this. The builder keeps it as
@@ -247,6 +249,7 @@ public:
     void addPanel(const Vec3& centre, float width, float height, const Color& color);
 
     const std::vector<Vertex>&   vertices() const { return vertices_; }
+    std::vector<Vertex>&         changing() { return vertices_; }
     const std::vector<uint32_t>& indices()  const { return indices_; }
 
     // Lays the flat paving added since `firstIndex` over ground that rises

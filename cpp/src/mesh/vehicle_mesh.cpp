@@ -660,6 +660,26 @@ void hoverCar(MeshBuilder& mb, Rng& rng) {
 }
 } // namespace
 
+// Windows are told where in the cabin they are, so that the shader can look inside:
+// along or across in the first byte, up in the second, which window and what sort of vehicle in the third.
+static void cabin(MeshBuilder& mb, size_t first, VehicleKind kind, int32_t seed) {
+    using K = VehicleKind; if (kind == K::Tractor || kind == K::Harvester || kind == K::Motorbike) return;
+    const bool bus = kind == K::Bus || kind == K::SchoolBus, cab = kind == K::Van || kind == K::BoxTruck || kind == K::Truck || kind == K::Tipper || kind == K::Tanker || kind == K::Refuse || kind == K::TractorUnit || kind == K::FireEngine || kind == K::Ambulance;
+    const uint32_t pane = kPane.packed() & 0xFFFFFFu; const Mat4 back = mb.matrix().inverted(); std::vector<Vertex>& all = mb.changing();
+    const auto flank = [](const Vec3& n) { return std::fabs(n.x) > 0.28f && std::fabs(n.x) > std::fabs(n.z) * 1.4f; };
+    struct Seen { size_t i; Vec3 p, n; }; std::vector<Seen> glass; float y0 = 1e9f, y1 = -1e9f, z0 = 1e9f, z1 = -1e9f, wide = 0.1f;
+    for (size_t i = first; i < all.size(); ++i) if (all[i].surface.material == surfaces::GlassTex && (all[i].color & 0xFFFFFFu) == pane) {
+        const Vec3 p = back.transformPoint(all[i].position), o = back.transformPoint(all[i].position + all[i].normal * 0.01f), n = (o - p).normalised(); glass.push_back({i, p, n});
+        if (flank(n)) { y0 = std::min(y0, p.y); y1 = std::max(y1, p.y); z0 = std::min(z0, p.z); z1 = std::max(z1, p.z); wide = std::max(wide, std::fabs(p.x)); }
+    }
+    if (glass.empty() || y1 <= y0 || z1 <= z0) return; const bool two = bus && y1 > 3.0f, tinted = !cab && !bus && uint32_t(seed) * 2654435761u >> 30 == 0; const auto byte = [](float v) { return uint8_t(clampf(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
+    for (const Seen& g : glass) {
+        const int which = flank(g.n) ? (g.n.x > 0 ? 1 : 0) : g.n.y > 0.965f ? 4 : false ? (g.n.x > 0 ? 1 : 0) : g.n.z > 0 ? 2 : 3; Surface& s = all[g.i].surface; const float t = clampf((g.p.z - z0) / (z1 - z0), 0.0f, 1.0f);
+        const float along = which >= 2 ? g.p.x / (wide * 1.2f) : bus ? g.p.z / 6.0f : (cab ? lerpf(-0.36f, 0.62f, t) : lerpf(-1.18f, 0.62f, t)) / 1.4f; const float up = two ? (g.p.y > 2.6f ? (g.p.y - 2.78f) / 0.88f : (g.p.y - 1.32f) / 0.86f) : (g.p.y - y0) / (y1 - y0);
+        s.roughness = byte(along * 0.5f + 0.5f); s.metalness = byte(up); s.specular = uint8_t(which * 32 + (bus ? 16 : 0) + (gCrewed ? 8 : 0) + (tinted ? 4 : 0) + (region::uk() ? 2 : 0) + (cab ? 1 : 0)); s.material = surfaces::CabinTex;
+    }
+}
+
 void build(MeshBuilder& mb, VehicleKind kind, int32_t seed, int detail) {
     gDetail = detail; gWheels.clear(); gSpokes = 5; gMake = makeOf(kind, seed); gElectric = electric(kind, seed); gSport = sporty(kind, seed); struct Plain { MeshBuilder& m; int was; ~Plain() { m.setRooms(was); } } plain{mb, mb.rooms()}; mb.setRooms(0);      // no offices behind a windscreen
     Rng rng(seed);
@@ -676,7 +696,7 @@ void build(MeshBuilder& mb, VehicleKind kind, int32_t seed, int detail) {
     if (kind == VehicleKind::HorseCart) horseCart(mb, rng, seed);
     else if (kind == VehicleKind::VintageCar) vintageCar(mb, rng);
     else if (kind == VehicleKind::HoverCar) hoverCar(mb, rng);
-    else { mb.pushMatrix(); mb.scale(kRawMetre); modern(mb, rng, kind, seed); mb.popMatrix(); }
+    else { mb.pushMatrix(); mb.scale(kRawMetre); const size_t first = mb.vertices().size(); modern(mb, rng, kind, seed); cabin(mb, first, kind, seed); mb.popMatrix(); }
     mb.popSurface();
     mb.popMatrix();
 }

@@ -1,3 +1,4 @@
+#include "math/bend.h"
 #include "world/region.h"
 #include "math/scale.h"
 #include "agents/agent_manager.h"
@@ -46,12 +47,12 @@ void AgentManager::initialise(const WorldGrid& grid, const RoadNetwork& roads, i
     pathfinder_.initialise(grid.width(), grid.depth());
     traffic_.initialise(grid, seed ^ 0x7CA2);
     agents_.clear();
-    templates_.clear(); middle_.clear(); lite_.clear(); bays_.clear();
+    templates_.clear(); middle_.clear(); lite_.clear(); still_.clear(); bays_.clear();
 
     // Build the mesh library once: a few variants of each vehicle kind, then
     // the pedestrian roles.
     MeshBuilder builder;
-    for (auto* all : {&templates_, &middle_, &lite_}) all->resize(size_t(int(VehicleKind::Count) * Traffic::kVariants));
+    for (auto* all : {&templates_, &middle_, &lite_, &still_}) all->resize(size_t(int(VehicleKind::Count) * Traffic::kVariants));
 
     people_.clear();
     builder.clear(); citizenmesh::pram(builder, citizenmesh::marks().c[citizenmesh::Dye::Extra]); pram_ = {builder.vertices(), builder.indices()};
@@ -518,7 +519,7 @@ void AgentManager::update(const WorldGrid& grid, const RoadNetwork& roads, float
 
     for (auto& [id, b] : bays_) {
         (void)id; const float away = (b.at - viewer_).length(); b.seen = away < 60.0f && inView(b.at, 0.6f); if (!b.full || away > 60.0f * gQuality.reach || !inView(b.at, 0.4f)) continue;
-        appendTransformed(vehicleFor(b.kind, b.variant, away), Mat4::translation(b.at) * Mat4::rotationY(b.heading * kDeg2Rad) * Mat4::rotationX(-b.pitch * kDeg2Rad));
+        appendTransformed(vehicleFor(b.kind, b.variant, away, true), Mat4::translation(b.at) * Mat4::rotationY(b.heading * kDeg2Rad) * Mat4::rotationX(-b.pitch * kDeg2Rad));
     }
     trafficCorners_ = stamps_.corners();
     cars_ = traffic_.sightings();
@@ -764,7 +765,7 @@ Vec3 AgentManager::makeRoom(Vec3 at, float r) const {
 
 bool AgentManager::inView(const Vec3& at, float size) const {
     if (!culls_) return true;
-    const Vec4 c = view_ * Vec4{at, 1.0f};
+    const Vec4 c = view_ * Vec4{bend::to(at), 1.0f};
     // A margin, so that shadows do not vanish with whoever is casting them.
     const float room = c.w * 1.12f + size * 2.4f; return c.w > -size && std::fabs(c.x) < room && std::fabs(c.y) < room;
 }
@@ -772,8 +773,8 @@ bool AgentManager::inView(const Vec3& at, float size) const {
 void AgentManager::make(size_t which, int detail) const {
     const int kind = int(which) / Traffic::kVariants, variant = int(which) % Traffic::kVariants;
     if (detail > 0) {
-        Template& out = (detail == 2 ? templates_ : middle_)[which]; if (!out.vertices.empty()) return;
-        MeshBuilder mb; vehiclemesh::build(mb, VehicleKind(kind), vehiclemesh::seedOf(VehicleKind(kind), variant), detail == 2 ? 1 : 0); out = welded(mb.vertices(), mb.indices(), vehiclemesh::turning()); return;
+        Template& out = (detail == 3 ? still_ : detail == 2 ? templates_ : middle_)[which]; if (!out.vertices.empty()) return; vehiclemesh::gCrewed = detail == 2;
+        MeshBuilder mb; vehiclemesh::build(mb, VehicleKind(kind), vehiclemesh::seedOf(VehicleKind(kind), variant), detail >= 2 ? 1 : 0); vehiclemesh::gCrewed = false; out = welded(mb.vertices(), mb.indices(), vehiclemesh::turning()); return;
     }
     // For the distance: corners drawn together onto a grid, and every face
     // that comes to nothing dropped. Six pixels long, nobody can tell.
@@ -790,9 +791,9 @@ void AgentManager::make(size_t which, int detail) const {
     lite_[which] = std::move(lite);
 }
 
-const AgentManager::Template& AgentManager::vehicleFor(VehicleKind kind, int variant, float away) const {
-    const size_t which = size_t(int(kind) * Traffic::kVariants + variant); const int detail = away < 8.0f * gQuality.reach ? 2 : away < 26.0f * gQuality.reach ? 1 : 0;
-    const Template& t = (detail == 2 ? templates_ : detail ? middle_ : lite_)[which]; if (t.vertices.empty()) make(which, detail); return t;
+const AgentManager::Template& AgentManager::vehicleFor(VehicleKind kind, int variant, float away, bool parked) const {
+    const size_t which = size_t(int(kind) * Traffic::kVariants + variant); const int detail = away < 8.0f * gQuality.reach ? (parked ? 3 : 2) : away < 26.0f * gQuality.reach ? 1 : 0;
+    const Template& t = (detail == 3 ? still_ : detail == 2 ? templates_ : detail ? middle_ : lite_)[which]; if (t.vertices.empty()) make(which, detail); return t;
 }
 
 // Who has parked where. Every bay has its own hours, and is full about two times in five.

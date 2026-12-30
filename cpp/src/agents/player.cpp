@@ -703,10 +703,10 @@ int Player::body(int pose, bool keeper) {
 }
 
 int Player::machine(const Ride& r) {
-    const int64_t key = -1 - (int64_t(r.craft) * 4096 + int64_t(r.kind) * 16 + r.variant);
+    const bool crew = mode_ == Mode::Drive && &r == &ride_; const int64_t key = (crew ? -(int64_t(1) << 40) : 0) - 1 - (int64_t(r.craft) * 4096 + int64_t(r.kind) * 16 + r.variant);
     if (const auto it = models_.find(key); it != models_.end()) return it->second;
     const int made = models_[key] = batch_.add([&](MeshBuilder& mb) { switch (r.craft) {
-        case Craft::Car: vehiclemesh::build(mb, r.kind, 3000 + int(r.kind) * 131 + r.variant * 17); break;
+        case Craft::Car: vehiclemesh::gCrewed = crew; vehiclemesh::build(mb, r.kind, 3000 + int(r.kind) * 131 + r.variant * 17); vehiclemesh::gCrewed = false; break;
         case Craft::Helicopter: aircraftmesh::helicopter(mb, palette::hex("1F6E8C"), palette::hex("F2F2EC")); break;
         case Craft::Light: aircraftmesh::lightAircraft(mb); break;
         case Craft::Airliner: aircraftmesh::airliner(mb, palette::hex("C8372D")); break;

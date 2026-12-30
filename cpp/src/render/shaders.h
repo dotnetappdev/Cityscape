@@ -13,6 +13,10 @@ namespace cityscape::shaders {
 // Common vertex stage: everything in the world is flat-shaded vertex-coloured
 // geometry, so one vertex shader serves the whole scene.
 
+// The lie of the land: the same sums as math/bend.h.
+#define CITYSCAPE_BEND_GLSL "uniform float uBend;\n" \
+    "vec4 bend(vec4 p) { if (uBend > 0.5) p.xz += vec2(3.0 * sin(p.z * 0.050 + 0.6 + p.x * 0.012) + 0.80 * sin(p.z * 0.128 - p.x * 0.040 + 2.1), -3.0 * sin(p.x * 0.046 + 1.9 - p.z * 0.010) + 0.80 * sin(p.x * 0.121 + p.z * 0.043 + 4.0)); return p; }\n"
+
 // Depth-only, for filling the shadow map. Position is all that matters, so
 // the vertex format is shared with the lit pass and the rest is ignored.
 inline constexpr const char* kShadowDepthVS = R"GLSL(
@@ -57,7 +61,7 @@ layout(location = 2) in vec4 aColor;
 layout(location = 3) in vec4 aSurface;   // roughness, metalness, specular, spare
 
 uniform mat4 uViewProjection;
-uniform mat4 uModel;
+)GLSL" CITYSCAPE_BEND_GLSL R"GLSL(uniform mat4 uModel;
 
 out vec3 vNormal;
 out vec4 vColor;
@@ -79,12 +83,34 @@ void main() {
     vec4 b = floor(aColor * 255.0 + 0.5);
     vTex = vec2(b.x + b.y * 256.0, b.z + b.w * 256.0) / 65535.0;
     int whose = int(aSurface.w * 255.0 + 0.5); if (whose >= 21 && whose < 31) vColor = vec4(1.0);
-    gl_Position = uViewProjection * world;
+    gl_Position = uViewProjection * bend(world);
 }
 )GLSL";
 
 // Shared by the world, water and sky shaders, so what a window or a river
 // reflects is the same sky that is behind the hills.
+// What a window has to show for itself besides the sky: the roofs and walls over the road,
+// as blocks of a likely height, and the street below them.
+#define CITYSCAPE_OPPOSITE_GLSL R"GLSL(
+// Skin, with eyes, brows and a mouth on it: `q` is from the middle of the head.
+vec3 faceOf(vec3 q, vec3 skin) {
+    if (q.z < 0.03) return skin; float x = abs(q.x);
+    if (abs(x - 0.030) < 0.014 && abs(q.y - 0.012) < 0.0075) return abs(x - 0.030) < 0.006 ? vec3(0.03, 0.02, 0.015) : vec3(0.55);
+    if (abs(x - 0.031) < 0.018 && abs(q.y - 0.033) < 0.004) return skin * 0.25;
+    if (x < 0.026 && abs(q.y + 0.052) < 0.006) return skin * vec3(0.72, 0.42, 0.42);
+    return x < 0.010 && q.y > -0.03 && q.y < 0.005 ? skin * 1.12 : skin;
+}
+vec3 opposite(vec3 r, vec3 at, vec3 light) {
+    float turn = atan(r.x, r.z) * 7.0 + (at.x + at.z) * 0.35, near = floor(turn), far = floor(turn * 1.7 + 31.0); float rise = r.y / max(length(r.xz), 0.05);
+    float h1 = 0.03 + 0.34 * hash21(vec2(near, 5.1)) * step(0.22, hash21(vec2(near, 1.7))), h2 = 0.10 + 0.22 * hash21(vec2(far, 8.3)); float soft = 0.012 + fwidth(rise) * 1.5;
+    vec3 sky = skyAt(normalize(vec3(r.x, max(r.y, 0.02), r.z)));
+    float tone = hash21(vec2(near, 9.0)); vec3 wall = (tone < 0.4 ? vec3(0.30, 0.17, 0.12) : tone < 0.7 ? vec3(0.42, 0.40, 0.36) : vec3(0.22, 0.25, 0.28)) * light;
+    vec2 g = fract(vec2(turn * 5.0, rise * 26.0)); float panes = smoothstep(0.25, 0.35, g.x) * smoothstep(0.85, 0.75, g.x) * smoothstep(0.3, 0.4, g.y) * smoothstep(0.9, 0.8, g.y) * (1.0 - smoothstep(0.02, 0.09, fwidth(turn) + fwidth(rise) * 5.0));
+    vec3 col = mix(sky, mix(vec3(0.30, 0.32, 0.34) * light, sky, 0.35), smoothstep(h2 + soft, h2 - soft, rise)); col = mix(col, mix(wall, vec3(0.05, 0.06, 0.08) * light, panes * 0.7), smoothstep(h1 + soft, h1 - soft, rise));
+    return mix(col, vec3(0.10, 0.10, 0.10) * light, smoothstep(0.0, -0.05, rise));
+}
+)GLSL"
+
 // The room behind a pane of glass. There is nothing modelled in there: the line
 // of sight is followed into a box the size of the room and tested against the
 // furniture, in metres, so it shifts properly as the camera moves.
@@ -332,7 +358,7 @@ vec3 skyAt(vec3 d) {
 // In two halves: Visual C++ takes no text longer than 65535 bytes in one piece.
 inline const std::string kVertexColorLitFSText = std::string(R"GLSL(
 #version 330 core
-)GLSL" CITYSCAPE_SKY_GLSL CITYSCAPE_ROOM_GLSL R"GLSL(
+)GLSL" CITYSCAPE_SKY_GLSL CITYSCAPE_OPPOSITE_GLSL CITYSCAPE_ROOM_GLSL R"GLSL(
 
 in vec3 vNormal;
 in vec4 vColor;
@@ -688,6 +714,7 @@ void main() {
     bool pane = person == 28; vec2 onPane = vSurface.xy; float paneUp = 0.0, paneWide = 0.0, pixel = 0.0;
     { vec2 du = vec2(dFdx(onPane.x), dFdy(onPane.x)), dv = vec2(dFdx(onPane.y), dFdy(onPane.y)); vec3 px = dFdx(vWorldPos), py = dFdy(vWorldPos);
       float det = du.x * dv.y - du.y * dv.x; paneWide = length(px * dv.y - py * dv.x) / max(abs(det), 1e-12); paneUp = length(py * du.x - px * du.y) / max(abs(det), 1e-12); pixel = length(px) + length(py); }
+    if (int(vSurface.w * 255.0 + 0.5) == 37) { roughness = 0.11; metalness = 0.0; specular = 0.59; }
     if (pane) { person = 0; roughness = 0.11; metalness = 0.0; specular = 0.59; }
     vec3 worn = vec3(0.0), strand = vec3(0.0); float thin = 0.0, shut = 1.0, shine = 0.0; vec3 under = n;
     int hairs = person == 25 ? 1 : person == 26 ? 2 : person == 29 ? 3 : 0; if (hairs > 0) person = 23;      // thin layers over the hair, and loose locks
@@ -1076,6 +1103,45 @@ void main() {
         vec3 d = reflect(-v, n); vec3 env = mix(uGroundColor * 0.35 + vec3(0.012), skyAt(normalize(vec3(d.x, max(d.y, 0.02), d.z))), smoothstep(-0.10, 0.16, d.y));
         lit += mix(env * (0.045 + 0.50 * pow(1.0 - ndv, 5.0)), env * albedo * 0.95, metalness) * (0.35 + 0.65 * open);
     }
+    if (material == 37) {
+        // A car's window. The seats, the wheel and whoever is driving are found by following the line of sight
+        // into a cabin of the usual shape; it comes out through the far window if nothing is in the way.
+        // The surface says where on the glass this is, and which way the car points is told by the glass itself.
+        int code = int(vWhole.z * 255.0 + 0.5), which = code / 32; bool bus = (code & 16) != 0, crew = (code & 8) != 0, dark2 = (code & 4) != 0, rhd = (code & 2) != 0, cab = (code & 1) != 0;
+        vec3 outward = normalize(vec3(n.x, 0.0, n.z) + vec3(1e-5, 0.0, 0.0)), right = which == 0 ? -outward : outward, ahead = cross(right, vec3(0.0, 1.0, 0.0)); if (which >= 2) { ahead = which == 2 ? outward : -outward; right = cross(vec3(0.0, 1.0, 0.0), ahead); }
+        float tilt = pow(1.0 - ndv, 4.0), f = 0.09 + 0.84 * tilt; vec3 fill = ambient * 1.1 + sunCol * 0.30, mirror = opposite(normalize(reflect(-v, n)), vWorldPos, fill); vec3 seen = vec3(0.02);
+        if (which < 4) {
+            float wide = bus ? 1.18 : 0.70, top = bus ? 2.52 : 1.40, base = bus ? 0.95 : 0.40, sill = bus ? 1.34 : 0.94, fore = bus ? 5.4 : 1.05, rear = bus ? -5.4 : cab ? -0.42 : -1.38; float a = vSurface.x * 2.0 - 1.0, up = vSurface.y;
+            vec3 ro = which < 2 ? vec3(which == 0 ? -wide : wide, mix(sill, top - 0.06, up), a * (bus ? 6.0 : 1.4)) : vec3(a * wide * 1.2, mix(sill, top - 0.04, up), which == 2 ? (bus ? fore : mix(0.98, 0.30, up)) : (bus ? rear : mix(-1.36, -0.86, up)));
+            vec3 rd = normalize(vec3(dot(-v, right), -v.y, dot(-v, ahead))); if (which < 2) rd.x = (which == 0 ? 1.0 : -1.0) * max(abs(rd.x), 0.03); vec3 inv = 1.0 / (rd + vec3(1e-5)); vec3 nn; Look k; k.col = vec3(0.1); k.glow = 0.0; tBest = 1e5; nBest = vec3(0.0, 1.0, 0.0);
+            vec3 cloth = vec3(0.075, 0.075, 0.08), hard = vec3(0.045); float side = rhd ? 0.36 : -0.36;
+            #define BLOCK(cx, cy, cz, hx, hy, hz, c) { float t = hitBox(ro, inv, vec3(cx, cy, cz), vec3(hx, hy, hz), nn); put(k, t, nn, c, 0.0); }
+            if (bus) {
+                // Rows of seats either side of a gangway, some of them taken.
+                float z0 = floor(ro.z / 0.85); for (int i = -2; i <= 2; ++i) for (int e = 0; e < 2; ++e) { float row = z0 + float(i), z = (row + 0.5) * 0.85, x = e == 0 ? -0.72 : 0.72; if (abs(z) > 4.3) continue; BLOCK(x, 1.42, z - 0.18, 0.42, 0.40, 0.05, vec3(0.05, 0.10, 0.24)) BLOCK(x, 1.12, z + 0.06, 0.42, 0.06, 0.22, vec3(0.05, 0.10, 0.24))
+                    if (crew && hash21(vec2(row, float(e) + 3.0)) > 0.55) { float t = hitEgg(ro, rd, vec3(x * 1.12, 1.86, z - 0.02), vec3(0.09, 0.13, 0.11), nn); put(k, t, nn, faceOf(ro + rd * t - vec3(x * 1.12, 1.86, z - 0.02), skinOf(hash21(vec2(row, 5.0)))), 0.0); t = hitEgg(ro, rd, vec3(x * 1.12, 1.92, z - 0.05), vec3(0.10, 0.10, 0.11), nn); put(k, t, nn, hairOf(hash21(vec2(row, 7.0))), 0.0); t = hitEgg(ro, rd, vec3(x * 1.12, 1.48, z - 0.02), vec3(0.22, 0.30, 0.15), nn); put(k, t, nn, dye(hash21(vec2(row, 9.0))), 0.0); } }
+                if (abs(ro.z) > 4.0) BLOCK(side * 1.9, 1.55, 4.5, 0.26, 0.45, 0.06, cloth)
+            } else {
+                for (int e = 0; e < 2; ++e) { float x = e == 0 ? -0.36 : 0.36; BLOCK(x, 0.80, -0.24, 0.23, 0.30, 0.055, cloth) BLOCK(x, 0.50, 0.04, 0.23, 0.07, 0.25, cloth) BLOCK(x, 1.19, -0.27, 0.12, 0.085, 0.04, cloth) if (!cab) BLOCK(x, 1.12, -1.06, 0.11, 0.07, 0.035, cloth) }
+                if (!cab) { BLOCK(0.0, 0.78, -1.05, 0.62, 0.28, 0.06, cloth) BLOCK(0.0, 0.50, -0.80, 0.62, 0.08, 0.24, cloth) }
+                BLOCK(0.0, 0.80, 0.86, 0.69, 0.13, 0.20, hard) BLOCK(side, 0.96, 0.74, 0.15, 0.04, 0.05, hard)
+                // The wheel: a hoop, leaning back.
+                { vec3 wn = normalize(vec3(0.0, 0.42, -0.90)), wc = vec3(side, 0.92, 0.50); float t = dot(wc - ro, wn) / dot(rd, wn); vec3 q = ro + rd * t - wc; float d = length(q); if (t > 0.0 && (abs(d - 0.165) < 0.016 || (abs(q.y) < 0.014 && d < 0.165) || d < 0.045)) put(k, t, wn, vec3(0.02), 0.0); }
+                if (crew) {
+                    float who = hash21(floor(vWorldPos.xz * 0.0) + float(int(vWhole.w * 0.0)) + float(code)); float t = hitEgg(ro, rd, vec3(side, 1.155, -0.10), vec3(0.078, 0.115, 0.098), nn); put(k, t, nn, faceOf(ro + rd * t - vec3(side, 1.155, -0.10), vec3(0.50, 0.30, 0.21)), 0.0); t = hitEgg(ro, rd, vec3(side, 1.200, -0.125), vec3(0.088, 0.095, 0.098), nn); put(k, t, nn, hairOf(who), 0.0);
+                    t = hitEgg(ro, rd, vec3(side, 0.80, -0.08), vec3(0.215, 0.285, 0.125), nn); put(k, t, nn, vec3(0.09, 0.14, 0.24), 0.0); for (int e = 0; e < 2; ++e) { float x = e == 0 ? -1.0 : 1.0; t = hitRod(ro, rd, vec3(side + x * 0.19, 0.93, -0.04), vec3(side + x * 0.13, 0.94, 0.46), 0.042, nn); put(k, t, nn, vec3(0.09, 0.14, 0.24), 0.0); }
+                }
+            }
+            // Where it leaves again: the lining, the trim below the glass, or out through the other side.
+            vec3 far3 = (vec3(sign(rd.x) * wide, rd.y > 0.0 ? top : base, rd.z > 0.0 ? fore : rear) - ro) * inv; float gone = min(min(max(far3.x, 0.0), max(far3.y, 0.0)), max(far3.z, 0.0)); vec3 q = ro + rd * gone; vec3 through = opposite(normalize(-v), vWorldPos + vec3(3.0), fill);
+            bool openAir = q.y > sill && q.y < top - 0.05 && !(cab && rd.z < 0.0 && gone == max(far3.z, 0.0)) && (bus ? fract(q.z / 1.55) > 0.05 : abs(q.z + 0.22) > 0.05 || gone != max(far3.x, 0.0));
+            if (tBest < gone) { float facing = 0.45 + 0.35 * max(nBest.y, 0.0) + 0.30 * abs(nBest.x); seen = k.col * (ambient * 2.1 + sunCol * visible * 0.36) * facing; }
+            else if (openAir) seen = through * 0.78; else seen = (q.y > sill ? vec3(0.20, 0.20, 0.19) : hard * 1.4) * (ambient * 1.2 + sunCol * visible * 0.12) * 0.6;
+            if (bus) seen += (tBest < gone ? k.col * 2.2 : vec3(0.35)) * vec3(1.0, 0.92, 0.76) * smoothstep(0.35, 0.7, 1.0 - uDay) * 0.9;
+        }
+        seen *= dark2 && which != 2 ? 0.16 : which == 4 ? 1.0 : 0.80; if (dark2) f += 0.05;
+        lit = seen * (1.0 - f) + mirror * f + direct;
+    }
     vec3 mirrorAdd = vec3(0.0);
 
     if (material == 4) {
@@ -1084,8 +1150,10 @@ void main() {
         vec3 room = albedo * 0.16;
         vec3 wobble = (vec3(hash21(floor(vWorldPos.xz * 7.0) + floor(vWorldPos.y * 3.5)),
                             hash21(floor(vWorldPos.zx * 7.0) + 7.0), 0.5) - 0.5) * 0.10;
-        vec3 mirror = skyAt(normalize(reflect(-v, normalize(n + wobble))));
-        float f = (pane ? 0.075 : 0.16) + (pane ? 0.925 : 0.84) * pow(1.0 - ndv, pane ? 5.0 : 4.0);
+        vec3 bounced = normalize(reflect(-v, normalize(n + wobble * (pane ? 0.35 : 1.0)))), mirror = opposite(bounced, vWorldPos, ambient * 1.1 + sunCol * 0.30);
+        // Dark glass is tinted: it shows more of the street and less of the room.
+        float tinted = pane ? 1.0 - smoothstep(0.03, 0.16, dot(albedo, vec3(0.3, 0.6, 0.1))) : 0.0;
+        float f = (pane ? 0.13 + 0.16 * tinted : 0.16) + (pane ? 0.80 : 0.84) * pow(1.0 - ndv, pane ? 4.0 : 4.0);
         lit = room * (0.5 + 0.5 * open) + mirror * f + direct;
         mirrorAdd = mirror * f * 0.5;
     }
@@ -1161,6 +1229,7 @@ void main() {
         float drawn = kind == 1 || kind > 3 ? max(0.0, hash21(vec2(id, 6.6)) - 0.62) * 1.5 : 0.0, soft = pixel / storey;
         if (kind == 2) { float x = abs(onPane.x - 0.5) * 2.0, edge = 0.66 + 0.30 * hash21(vec2(id, 9.1)); if (!sheet && !jamb && x > edge) seen = (0.5 + 0.35 * dye(fract(pick * 7.3)) ) * (day * 0.9 + lamps * 0.42) * (0.75 + 0.25 * sin(x * 60.0)); }
         else if (!jamb && up > 1.0 - drawn) seen = vec3(0.60, 0.59, 0.55) * (day * 0.9 + lamps * 0.35) * mix(0.88, 0.70 + 0.36 * step(0.25, fract(up * high / 0.07)), 1.0 - smoothstep(0.1, 0.4, pixel / metre / 0.07));
+        seen *= 1.0 - 0.78 * (1.0 - smoothstep(0.03, 0.16, dot(albedo, vec3(0.3, 0.6, 0.1))));
         if (sheet && kind != 3) seen *= mix(1.0, 0.25, smoothstep(0.90, 0.96, up) * near);                             // the floor above
         lit = seen * mix(vec3(1.0), albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.05), 0.42) * 0.92 + mirrorAdd * 2.0 * mix(0.8, 0.6, on * dark) + direct;
     } else if (material == 4) {
@@ -1224,7 +1293,7 @@ layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec4 aColor;
 
 uniform mat4  uViewProjection;
-uniform mat4  uModel;
+)GLSL" CITYSCAPE_BEND_GLSL R"GLSL(uniform mat4  uModel;
 uniform float uTime;
 
 out vec4 vColor;
@@ -1250,7 +1319,7 @@ void main() {
     vWorldPos   = world.xyz;
     vNormal     = n;
     vColor      = aColor;
-    gl_Position = uViewProjection * world;
+    gl_Position = uViewProjection * bend(world);
 }
 )GLSL";
 
@@ -1275,7 +1344,7 @@ uniform vec2      uLightScale;
 out vec4 FragColor;
 
 uniform mat4      uViewProjection;
-uniform sampler2D uScene;           // the solid world, half size
+)GLSL" CITYSCAPE_BEND_GLSL R"GLSL(uniform sampler2D uScene;           // the solid world, half size
 uniform sampler2D uSceneDepth;
 uniform float     uHasScene;
 uniform float     uFar;             // the far plane
@@ -1332,7 +1401,7 @@ void main() {
 
     // What lies under the surface along this line of sight, bent a little by
     // the waves. Anything standing in front of the water is not under it.
-    vec4 clip = uViewProjection * vec4(vWorldPos, 1.0);
+    vec4 clip = uViewProjection * bend(vec4(vWorldPos, 1.0));
     vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
     float here = clip.w;
     float metres = chart * 2.2 / max(viewDir.y, 0.25);
@@ -1364,7 +1433,7 @@ void main() {
         // Walk along the reflected ray until it goes behind something drawn.
         float step = 0.10 + dist * 0.006, t = step * (0.5 + hash21(gl_FragCoord.xy) * 0.5);
         for (int i = 0; i < 30; ++i) {
-            vec4 c = uViewProjection * vec4(vWorldPos + r * t, 1.0);
+            vec4 c = uViewProjection * bend(vec4(vWorldPos + r * t, 1.0));
             vec2 at = c.xy / c.w * 0.5 + 0.5;
             if (c.w < 0.5 || at.x < 0.0 || at.x > 1.0 || at.y < 0.0 || at.y > 1.0) break;
             float seen = alongView(texture(uSceneDepth, at).r);
@@ -1374,7 +1443,7 @@ void main() {
                 float lo = t - step, hi = t;
                 for (int k = 0; k < 4; ++k) {
                     float m = (lo + hi) * 0.5;
-                    vec4 q = uViewProjection * vec4(vWorldPos + r * m, 1.0);
+                    vec4 q = uViewProjection * bend(vec4(vWorldPos + r * m, 1.0));
                     vec2 a = q.xy / q.w * 0.5 + 0.5;
                     if (q.w > alongView(texture(uSceneDepth, a).r)) { hi = m; at = a; } else lo = m;
                 }
@@ -1515,12 +1584,12 @@ layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec4 aColor;
 layout(location = 3) in vec4 aSurface;
 uniform mat4 uViewProjection;
-out vec3 vAt;
+)GLSL" CITYSCAPE_BEND_GLSL R"GLSL(out vec3 vAt;
 out vec4 vColor;
 out float vGlow;
 void main() {
     vAt = aNormal; vColor = aColor; vGlow = aSurface.x;
-    gl_Position = uViewProjection * vec4(aPosition, 1.0);
+    gl_Position = uViewProjection * bend(vec4(aPosition, 1.0));
 }
 )GLSL";
 
@@ -1656,7 +1725,7 @@ inline constexpr const char* kTurfVS = R"GLSL(
 #version 330 core
 uniform sampler2D uHeights, uTiles;
 uniform mat4 uViewProjection;
-uniform vec2 uCentre, uWind, uSize;
+)GLSL" CITYSCAPE_BEND_GLSL R"GLSL(uniform vec2 uCentre, uWind, uSize;
 uniform float uRadius, uTime;
 uniform int uAcross;
 out vec3 vNormal;
@@ -1683,7 +1752,7 @@ void main() {
     vWorldPos = p; vNormal = normalize(vec3(lean.x * 0.35 * u, 1.0, lean.y * 0.35 * u) + vec3(along.y, 0.0, -along.x) * 0.25 * (h4 - 0.5));
     // Dark down among the stems, paler and yellower at the tips.
     vec3 c = tile.rgb * mix(0.86, 1.22, u) * (0.86 + 0.30 * h3); c = mix(c, c * vec3(1.10, 1.04, 0.80), u * 0.5 * h1); vColor = vec4(c, 1.0);
-    gl_Position = uViewProjection * vec4(p, 1.0);
+    gl_Position = uViewProjection * bend(vec4(p, 1.0));
 }
 )GLSL";
 

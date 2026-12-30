@@ -158,7 +158,7 @@ bool build(const std::string& name, MeshBuilder& mb, float& widthOut, float& dep
         while (at < name.size()) {
             const int k = std::atoi(name.c_str() + at); at = name.find(',', at); at = at == std::string::npos ? name.size() : at + 1;
             const float l = vehiclemesh::rawLength(VehicleKind(k)) * 0.408f;
-            for (int v = 0; v < 2; ++v) { x += l * 0.46f + 0.05f; mb.pushMatrix(); mb.translate({x, 0.0f, 0.5f}); mb.rotateY(v ? 145.0f : 35.0f); vehiclemesh::build(mb, VehicleKind(k), vehiclemesh::seedFor(VehicleKind(k), each, 1 + each % 5), name.back() == '-' ? 0 : 1); mb.popMatrix(); x += l * 0.46f + 0.05f; } ++each;
+            for (int v = 0; v < 2; ++v) { x += l * 0.46f + 0.05f; mb.pushMatrix(); mb.translate({x, 0.0f, 0.5f}); mb.rotateY(v ? 145.0f : 35.0f); vehiclemesh::gCrewed = !v; vehiclemesh::build(mb, VehicleKind(k), vehiclemesh::seedFor(VehicleKind(k), each, 1 + each % 5), name.back() == '-' ? 0 : 1); mb.popMatrix(); x += l * 0.46f + 0.05f; } ++each;
             deepest = std::max(deepest, l);
         }
         widthOut = x; depthOut = 1.0f;

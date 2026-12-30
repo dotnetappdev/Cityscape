@@ -1,4 +1,5 @@
 #include "render/stamps.h"
+#include "math/bend.h"
 
 #include <algorithm>
 #include <atomic>
@@ -55,7 +56,7 @@ void Stamps::look(const Mat4& v) { gView = v; gLooking = true; }
 
 bool Stamps::sees(const Vec3& at, float size) {
     if (!gLooking) return true;
-    const Vec4 c = gView * Vec4{at, 1.0f};
+    const Vec4 c = gView * Vec4{bend::to(at), 1.0f};
     // A margin, so that shadows do not vanish with whoever is casting them.
     const float room = c.w * 1.12f + size * 2.4f; return c.w > -size && std::fabs(c.x) < room && std::fabs(c.y) < room;
 }

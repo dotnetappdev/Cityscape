@@ -7,6 +7,7 @@
 // ---------------------------------------------------------------------------
 #pragma once
 
+#include "math/bend.h"
 #include "math/vec.h"
 
 namespace cityscape {
@@ -56,7 +57,7 @@ public:
         const Vec3 fwd{-std::sin(yawRad), 0.0f, -std::cos(yawRad)};
         const Vec3 rgt{ std::cos(yawRad), 0.0f, -std::sin(yawRad)};
         const float scale = distance_ * 0.0016f;
-        focus_ += (rgt * right + fwd * forward) * scale;
+        focus_ = bend::from(bend::to(focus_) + (rgt * right + fwd * forward) * scale);
     }
 
     void clampFocus(float minX, float maxX, float minZ, float maxZ) {
@@ -71,15 +72,18 @@ public:
     void setLens(float degrees) { fovY_ = clampf(degrees, 12.0f, 70.0f); }
     float lens() const { return fovY_; }
 
-    Vec3 eye() const {
-        if (riding_) return rideEye_;
+    // Where the eye is on the grid, and where it is in the world as drawn.
+    Vec3 eye() const { return riding_ ? rideEye_ : bend::from(drawnEye()); }
+    Vec3 drawnEye() const {
+        if (riding_) return bend::to(rideEye_);
+        const Vec3 focus = bend::to(focus_);
         const float yawRad   = yaw_ * kDeg2Rad;
         const float pitchRad = pitch_ * kDeg2Rad;
         const float horizontal = std::cos(pitchRad) * distance_;
         return {
-            focus_.x + std::sin(yawRad) * horizontal,
-            focus_.y + std::sin(pitchRad) * distance_,
-            focus_.z + std::cos(yawRad) * horizontal,
+            focus.x + std::sin(yawRad) * horizontal,
+            focus.y + std::sin(pitchRad) * distance_,
+            focus.z + std::cos(yawRad) * horizontal,
         };
     }
 
@@ -94,11 +98,11 @@ public:
     }
 
     Mat4 view() const {
-        if (riding_) return Mat4::lookAt(rideEye_, rideEye_ + rideForward_, rideUp_);
+        if (riding_) return Mat4::lookAt(drawnEye(), drawnEye() + bend::turn(rideEye_, rideForward_), bend::on ? bend::turn(rideEye_, rideUp_) : rideUp_);
         const float yawRad = yaw_ * kDeg2Rad;
         const float tilt   = (pitch_ - lensShift()) * kDeg2Rad;
         const Vec3 forward{-std::sin(yawRad) * std::cos(tilt), -std::sin(tilt), -std::cos(yawRad) * std::cos(tilt)};
-        return Mat4::lookAt(eye(), eye() + forward, Vec3{0.0f, 1.0f, 0.0f});
+        return Mat4::lookAt(drawnEye(), drawnEye() + forward, Vec3{0.0f, 1.0f, 0.0f});
     }
 
     Mat4 projection() const {

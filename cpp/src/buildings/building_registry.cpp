@@ -360,6 +360,7 @@ void BuildingRegistry::rebuildChunk(const WorldGrid& grid, int chunkIndex) {
         }
     }
 
+    builder_.split(0.7f);
     builder_.toMesh(chunks_[size_t(chunkIndex)]);
 }
 
