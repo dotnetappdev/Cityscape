@@ -51,28 +51,7 @@ void AgentManager::initialise(const WorldGrid& grid, const RoadNetwork& roads, i
     // Build the mesh library once: a few variants of each vehicle kind, then
     // the pedestrian roles.
     MeshBuilder builder;
-    auto addTemplate = [&](auto buildFn) {
-        for (int detail = 1; detail >= 0; --detail) { builder.clear(); buildFn(builder, detail); (detail ? templates_ : middle_).push_back(welded(builder.vertices(), builder.indices(), vehiclemesh::turning())); }
-        // For the distance: corners drawn together onto a grid, and every face
-        // that comes to nothing dropped. Six pixels long, nobody can tell.
-        const Template& full = middle_.back(); Template lite; std::unordered_map<uint64_t, uint32_t> made;
-        const auto snap = [](float v) { return std::round(v / 0.026f) * 0.026f; };
-        for (size_t i = 0; i + 2 < full.indices.size(); i += 3) {
-            Vertex v[3]; for (int k = 0; k < 3; ++k) { v[k] = full.vertices[full.indices[i + size_t(k)]]; v[k].position = {snap(v[k].position.x), snap(v[k].position.y), snap(v[k].position.z)}; }
-            const Vec3 n = cross(v[1].position - v[0].position, v[2].position - v[0].position); if (n.length() < 1e-6f) continue; const Vec3 face = n.normalised();
-            for (Vertex& p : v) {
-                p.normal = face; const uint64_t key = (uint64_t(uint32_t(int(std::lround(p.position.x / 0.026f)) + 200) & 511u) | uint64_t(uint32_t(int(std::lround(p.position.y / 0.026f)) + 200) & 511u) << 9 | uint64_t(uint32_t(int(std::lround(p.position.z / 0.026f)) + 200) & 511u) << 18 | uint64_t(uint32_t(int(face.x * 3.4f + 4.0f)) & 7u) << 27 | uint64_t(uint32_t(int(face.y * 3.4f + 4.0f)) & 7u) << 30 | uint64_t(uint32_t(int(face.z * 3.4f + 4.0f)) & 7u) << 33) ^ uint64_t(p.color) << 28;
-                const auto [it, fresh] = made.try_emplace(key, uint32_t(lite.vertices.size())); if (fresh) lite.vertices.push_back(p); lite.indices.push_back(it->second);
-            }
-        }
-        lite_.push_back(std::move(lite));
-    };
-
-    for (int k = 0; k < int(VehicleKind::Count); ++k)
-        for (int v = 0; v < Traffic::kVariants; ++v)
-            addTemplate([&](MeshBuilder& mb, int detail) {
-                vehiclemesh::build(mb, VehicleKind(k), 3000 + k * 131 + v * 17, detail);
-            });
+    for (auto* all : {&templates_, &middle_, &lite_}) all->resize(size_t(int(VehicleKind::Count) * Traffic::kVariants));
 
     people_.clear();
     builder.clear(); citizenmesh::pram(builder, citizenmesh::marks().c[citizenmesh::Dye::Extra]); pram_ = {builder.vertices(), builder.indices()};
@@ -258,7 +237,7 @@ void AgentManager::addCrews(const RoadNetwork& roads) {
         const VehicleKind kind = r.kind == Trouble::Crime ? VehicleKind::PoliceCar
                                : r.kind == Trouble::Fire  ? VehicleKind::FireEngine : VehicleKind::Ambulance;
         if (!r.driven) {
-            appendTransformed(templates_[size_t(int(kind) * Traffic::kVariants)], Mat4::translation(r.position) * Mat4::rotationY(r.heading * kDeg2Rad));
+            appendTransformed(vehicleFor(kind, 0, 0.0f), Mat4::translation(r.position) * Mat4::rotationY(r.heading * kDeg2Rad));
             addBeam(roads, r.position, r.heading, vehiclemesh::length(kind));
         }
         if (r.state != Responder::State::Working) continue;
@@ -790,8 +769,30 @@ bool AgentManager::inView(const Vec3& at, float size) const {
     const float room = c.w * 1.12f + size * 2.4f; return c.w > -size && std::fabs(c.x) < room && std::fabs(c.y) < room;
 }
 
+void AgentManager::make(size_t which, int detail) const {
+    const int kind = int(which) / Traffic::kVariants, variant = int(which) % Traffic::kVariants;
+    if (detail > 0) {
+        Template& out = (detail == 2 ? templates_ : middle_)[which]; if (!out.vertices.empty()) return;
+        MeshBuilder mb; vehiclemesh::build(mb, VehicleKind(kind), vehiclemesh::seedOf(VehicleKind(kind), variant), detail == 2 ? 1 : 0); out = welded(mb.vertices(), mb.indices(), vehiclemesh::turning()); return;
+    }
+    // For the distance: corners drawn together onto a grid, and every face
+    // that comes to nothing dropped. Six pixels long, nobody can tell.
+    make(which, 1); const Template& full = middle_[which]; Template lite; std::unordered_map<uint64_t, uint32_t> made;
+    const auto snap = [](float v) { return std::round(v / 0.026f) * 0.026f; };
+    for (size_t i = 0; i + 2 < full.indices.size(); i += 3) {
+        Vertex v[3]; for (int k = 0; k < 3; ++k) { v[k] = full.vertices[full.indices[i + size_t(k)]]; v[k].position = {snap(v[k].position.x), snap(v[k].position.y), snap(v[k].position.z)}; }
+        const Vec3 n = cross(v[1].position - v[0].position, v[2].position - v[0].position); if (n.length() < 1e-6f) continue; const Vec3 face = n.normalised();
+        for (Vertex& p : v) {
+            p.normal = face; const uint64_t key = (uint64_t(uint32_t(int(std::lround(p.position.x / 0.026f)) + 200) & 511u) | uint64_t(uint32_t(int(std::lround(p.position.y / 0.026f)) + 200) & 511u) << 9 | uint64_t(uint32_t(int(std::lround(p.position.z / 0.026f)) + 200) & 511u) << 18 | uint64_t(uint32_t(int(face.x * 3.4f + 4.0f)) & 7u) << 27 | uint64_t(uint32_t(int(face.y * 3.4f + 4.0f)) & 7u) << 30 | uint64_t(uint32_t(int(face.z * 3.4f + 4.0f)) & 7u) << 33) ^ uint64_t(p.color) << 28;
+            const auto [it, fresh] = made.try_emplace(key, uint32_t(lite.vertices.size())); if (fresh) lite.vertices.push_back(p); lite.indices.push_back(it->second);
+        }
+    }
+    lite_[which] = std::move(lite);
+}
+
 const AgentManager::Template& AgentManager::vehicleFor(VehicleKind kind, int variant, float away) const {
-    return (away < 8.0f * gQuality.reach ? templates_ : away < 26.0f * gQuality.reach ? middle_ : lite_)[size_t(int(kind) * Traffic::kVariants + variant)];
+    const size_t which = size_t(int(kind) * Traffic::kVariants + variant); const int detail = away < 8.0f * gQuality.reach ? 2 : away < 26.0f * gQuality.reach ? 1 : 0;
+    const Template& t = (detail == 2 ? templates_ : detail ? middle_ : lite_)[which]; if (t.vertices.empty()) make(which, detail); return t;
 }
 
 // Who has parked where. Every bay has its own hours, and is full about two times in five.
@@ -808,7 +809,7 @@ void AgentManager::parkCars(const WorldGrid& grid, const RoadNetwork& roads, con
             const uint32_t turn = uint32_t(clock_ / 75.0f + float(own % 64u) / 64.0f), h = mix(own + turn * 40503u); const float r = float(h % 1000u) * 0.001f, q = float((h >> 10) % 1000u) * 0.001f;
             // Fewer beside empty ground than outside somebody's door.
             const float a = b.heading * kDeg2Rad; const Vec3 kerb = Vec3{-std::cos(a), 0, std::sin(a)} * region::side(), f{std::sin(a), 0, std::cos(a)}; const Coord by{int(std::floor(b.at.x + kerb.x * 0.5f)), int(std::floor(b.at.z + kerb.z * 0.5f))};
-            b.full = r < (grid.inBounds(by) && grid.at(by).isOccupied() ? 0.72f : 0.40f); b.variant = uint8_t((h >> 20) % uint32_t(Traffic::kVariants));
+            b.full = r < (grid.inBounds(by) && grid.at(by).isOccupied() ? 0.72f : 0.40f); b.variant = uint8_t((h >> 20) % uint32_t(Traffic::kVariants / 2) + ((h >> 26) % 10u < 3u ? Traffic::kVariants / 2 : 0));
             b.kind = age == 2 ? VehicleKind::VintageCar : age >= 4 && q > 0.55f ? VehicleKind::HoverCar : q < 0.17f ? VehicleKind::Hatchback : q < 0.29f ? VehicleKind::Car : q < 0.37f ? VehicleKind::Estate : q < 0.48f ? VehicleKind::Suv : q < 0.51f ? VehicleKind::Sports : q < 0.57f ? VehicleKind::Van : q < 0.61f ? VehicleKind::Pickup : q < 0.78f ? VehicleKind::Hatchback : q < 0.90f ? VehicleKind::Car : VehicleKind::Suv;
             const float l = vehiclemesh::length(b.kind) * 0.32f; b.pitch = std::atan2(roads.surfaceYAt(b.at.x + f.x * l, b.at.z + f.z * l) - roads.surfaceYAt(b.at.x - f.x * l, b.at.z - f.z * l), 2.0f * l) * kRad2Deg;
             now[id] = b;

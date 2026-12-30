@@ -193,7 +193,7 @@ int main(int argc, char** argv) {
     float forcedFlight = SpaceProgram::kIdle;
     std::string lookFor; float lookFrom = 0.8f, lookTurn = 35.0f; int lookId = -1;
     std::string filmPath, filmFollow; float filmSeconds = 10.0f, filmSpeed = 1.0f; int filmRate = 24, filmRide = -1; bool filmRateGiven = false; bool forcedPhoto = false;
-    std::string playAs, playNear; std::vector<std::pair<float, std::string>> playScript;
+    std::string playAs, playNear; int playCash = 0; std::vector<std::pair<float, std::string>> playScript;
     int startAge = kAges - 1, startRegion = -1, switchTo = -1, shopKind = -1; bool shopAt = false, shopTest = false; float hurt = 0; float shopX = 0, shopZ = 0, shopYaw = 0; int disastersOnly = -1; bool listBuildings = false; int roomFloor = -1; bool roomMine = false; std::vector<int> roomDo;
     bool disastersOften = false, disasterLook = false, disasterRebuild = false;
     float rideClock = 0.0f, disasterTime = 0.0f; std::string forcedDisaster, siteOf, stand; int standAt[3] = {}; float siteAt = 0.5f;
@@ -257,6 +257,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--disaster-rebuild")) disasterRebuild = true;
         else if (!std::strcmp(a, "--play") && i + 1 < argc) playAs = argv[++i];
         else if (!std::strcmp(a, "--play-near") && i + 1 < argc) playNear = argv[++i];
+        else if (!std::strcmp(a, "--play-cash") && i + 1 < argc) playCash = std::atoi(argv[++i]);
         else if (!std::strcmp(a, "--play-keys") && i + 2 < argc) { const float t = float(std::atof(argv[++i])); playScript.push_back({t, argv[++i]}); }
         else if (!std::strcmp(a, "--disasters-only") && i + 1 < argc) { disastersOften = true; disastersOnly = std::atoi(argv[++i]); }
         else if (!std::strcmp(a, "--age") && i + 1 < argc) startAge = std::clamp(std::atoi(argv[++i]), 0, kAges - 1);
@@ -1350,8 +1351,9 @@ int main(int argc, char** argv) {
         if (playing) {
             if (playFrom < 0.0) playFrom = current;
             if (!playKeys.empty()) {
-                // A script of held keys, for films and tests.
-                std::string now; for (const auto& s : playKeys) if (float(current - playFrom) >= s.first || !shotPath.empty()) now = s.second;
+                // A script of held keys, for films and tests. Several for a still are told apart by the frame, not the second.
+                static int frame = 0; ++frame; if (playCash > 0) { city.life.cash = playCash; playCash = 0; }
+                std::string now; for (const auto& s : playKeys) if (float(current - playFrom) >= s.first || (!shotPath.empty() && (playKeys.size() == 1 || float(frame) >= s.first))) now = s.second;
                 keys = InputState{}; std::stringstream list(now); std::string one;
                 while (std::getline(list, one, ',')) {
                     if (one.rfind("turn=", 0) == 0) { keys.mouseDX = int(std::atof(one.c_str() + 5) * dt / 0.12f); continue; } if (one.rfind("look=", 0) == 0) { keys.mouseDY = int(-std::atof(one.c_str() + 5) * dt / 0.12f); continue; }

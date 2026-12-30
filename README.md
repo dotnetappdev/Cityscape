@@ -69,6 +69,10 @@ on your own graphics card.
 | ![A wheat field](docs/images/fields-wheat.jpg)<br>A wheat field | ![Sunflowers](docs/images/fields-sunflowers.jpg)<br>Sunflowers |
 | ![Rows of lettuce](docs/images/fields-cabbage.jpg)<br>Rows of lettuce | ![A vineyard above the sea](docs/images/fields-vines.jpg)<br>A vineyard above the sea |
 | ![A terrace](docs/images/terraces.jpg)<br>A terrace | ![A car dealership](docs/images/dealership.jpg)<br>A car dealership |
+| ![Lorries, vans and buses](docs/images/lorries-vans-buses.jpg)<br>Lorries, vans and buses | ![Petrol, tuned and electric](docs/images/electric-and-petrol.jpg)<br>Petrol, tuned and electric cars |
+| ![Charging points](docs/images/charging-points.jpg)<br>Charging points at a dealership | ![Choosing an electric car](docs/images/buy-electric.jpg)<br>Choosing an electric car |
+| ![A factory](docs/images/factory.jpg)<br>A factory | ![A warehouse](docs/images/warehouse.jpg)<br>A warehouse |
+| ![Tennis](docs/images/tennis.jpg)<br>Tennis | |
 | ![The golf course](docs/images/golf-course.jpg)<br>The golf course | ![The driving range](docs/images/driving-range.jpg)<br>The driving range |
 | ![Woods above the sea](docs/images/woods.jpg)<br>Woods above the sea | ![Street trees](docs/images/street-trees.jpg)<br>Street trees |
 | ![Farms and orchards](docs/images/farms.jpg)<br>Farms and orchards | ![Rain](docs/images/rain.jpg)<br>Rain |

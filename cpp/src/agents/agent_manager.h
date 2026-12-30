@@ -190,7 +190,9 @@ private:
     Coord randomTile(const RoadNetwork& roads, Rng& rng, bool onFoot) const;
     void  appendTransformed(const Template& tpl, const Mat4& transform);
 
-    std::vector<Template> templates_, middle_, lite_;       // close to, along the street, and far away
+    // Each made the first time that one of it is seen from that near.
+    mutable std::vector<Template> templates_, middle_, lite_; void make(size_t which, int detail) const;
+          // close to, along the street, and far away
     // Cars left at the kerb. They come and go, but only where nobody is looking.
     struct Bay { Vec3 at{}; float heading = 0, pitch = 0; VehicleKind kind = VehicleKind::Car; uint8_t variant = 0; bool full = false, seen = false; };
     std::unordered_map<uint32_t, Bay> bays_;

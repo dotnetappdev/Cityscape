@@ -95,9 +95,11 @@ void fence(MeshBuilder& mb, float w, float d, float height, const Color& c) {
         const float len = std::max(std::fabs(x1 - x0), std::fabs(z1 - z0));
         const int n = std::max(2, int(len / 0.45f));
         for (int i = 0; i <= n; ++i)
-            mb.addGroundedBox({lerpf(x0, x1, float(i) / float(n)), 0.0f, lerpf(z0, z1, float(i) / float(n))}, {0.022f, height, 0.022f}, c);
+            mb.addGroundedBox({lerpf(x0, x1, float(i) / float(n)), 0.0f, lerpf(z0, z1, float(i) / float(n))}, {0.014f, height, 0.014f}, c);
         for (float y : {height, height * 0.5f, 0.06f})
             mb.addBox({(x0 + x1) * 0.5f, y, (z0 + z1) * 0.5f}, {std::fabs(x1 - x0) + 0.02f, 0.014f, std::fabs(z1 - z0) + 0.02f}, c);
+        // The wire between.
+        for (int i = 1, k = int(len / 0.055f); i < k; ++i) mb.addBox({lerpf(x0, x1, float(i) / float(k)), height * 0.5f + 0.03f, lerpf(z0, z1, float(i) / float(k))}, {0.0028f, height - 0.06f, 0.0028f}, c); for (float y = 0.055f; y < height; y += 0.055f) mb.addBox({(x0 + x1) * 0.5f, y, (z0 + z1) * 0.5f}, {std::fabs(x1 - x0) + 0.003f, 0.0028f, std::fabs(z1 - z0) + 0.003f}, c);
     };
     side(-w / 2, -d / 2, w / 2, -d / 2); side(-w / 2, d / 2, w / 2, d / 2);
     side(-w / 2, -d / 2, -w / 2, d / 2); side(w / 2, -d / 2, w / 2, d / 2);
@@ -193,13 +195,12 @@ void sportsField(MeshBuilder& mb, const Vec3& f, Rng& rng) {
 }
 
 void tennis(MeshBuilder& mb, const Vec3& f, Rng& rng) {
-    (void)rng;
     const int courts = std::max(1, int(f.x / 1.45f));
     const float cw = f.x * 0.94f / float(courts), len = f.z * 0.66f, wid = std::min(cw * 0.62f, len * 0.46f);
-    pad(mb, 0, 0, f.x * 0.94f, f.z * 0.92f, palette::hex("3F7A4C"), 0);
+    pad(mb, 0, 0, f.x * 0.94f, f.z * 0.92f, palette::hex("4C6F52"), 0);
     for (int i = 0; i < courts; ++i) {
         const float x = -f.x * 0.47f + cw * (float(i) + 0.5f), t = 0.018f;
-        pad(mb, x, 0, wid, len, palette::hex("2F66A3"), 1);
+        pad(mb, x, 0, wid, len, palette::hex("3C6388"), 1);
         frame(mb, x, 0, wid, len, t, kLine, 2);
         for (float e : {-1.0f, 1.0f}) {
             pad(mb, x + e * wid * 0.375f, 0, t, len, kLine, 2);
@@ -209,13 +210,13 @@ void tennis(MeshBuilder& mb, const Vec3& f, Rng& rng) {
         pad(mb, x, 0, t, len * 0.54f, kLine, 2);
         mb.addBox({x, 0.07f, 0}, {wid * 1.12f, 0.1f, 0.008f}, palette::hex("3B4348"));
         mb.addBox({x, 0.125f, 0}, {wid * 1.12f, 0.018f, 0.014f}, kLine);
-        // The umpire's chair, and somebody playing at each end.
-        mb.addGroundedBox({x + wid * 0.68f, 0, 0}, {0.06f, 0.2f, 0.06f}, palette::hex("D9DCDD"));
+        // The umpire's chair on its legs, and somebody playing at each end.
+        { const Vec3 u{x + wid * 0.66f, 0, 0}; const Color pale = palette::hex("D9DCDD"); for (float a : {-1.0f, 1.0f}) for (float c : {-1.0f, 1.0f}) { mb.pushMatrix(); mb.translate(u + Vec3{a * 0.036f, 0, c * 0.036f}); mb.rotateX(-c * 5.0f); mb.addGroundedBox({}, {0.007f, 0.19f, 0.007f}, pale); mb.popMatrix(); } for (int q = 1; q < 5; ++q) mb.addBox(u + Vec3{-0.036f, 0.036f * float(q), 0}, {0.007f, 0.006f, 0.066f}, pale); mb.addBox(u + Vec3{0, 0.19f, 0}, {0.075f, 0.010f, 0.070f}, palette::hex("2F5A45")); mb.addBox(u + Vec3{0.036f, 0.235f, 0}, {0.008f, 0.085f, 0.070f}, palette::hex("2F5A45")); }
         for (float e : {-1.0f, 1.0f}) {
-            const Vec3 p{x + e * wid * 0.18f, 0, e * len * 0.44f};
-            mb.addGroundedBox(p, {0.05f, 0.13f, 0.04f}, palette::hex("E9E7E1"));
-            mb.addGroundedBox(p + Vec3{0, 0.13f, 0}, {0.065f, 0.11f, 0.045f}, e > 0 ? palette::hex("D6493C") : palette::hex("F1EFE8"));
-            mb.addFacetedSphere(p + Vec3{0, 0.275f, 0}, {0.03f, 0.034f, 0.03f}, 3, 8, palette::hex("C99B77"));
+            citizenmesh::Kit kit; kit.top = e > 0 ? palette::hex("B8463E") : palette::hex("F1EFE8"); kit.legs = palette::hex(e > 0 ? "F1EFE8" : "2A3550"); kit.shorts = true;
+            mb.pushMatrix(); mb.translate({x + e * wid * 0.18f, 0.02f, e * len * 0.44f}); mb.rotateY(e > 0 ? 180.0f : 0.0f); citizenmesh::build(mb, CitizenRole::Resident, rng.range(1, 90000), citizenmesh::kWork, 1, &kit);
+            // The racket, out in front: a grip, a hoop and its strings.
+            const Vec3 hand = citizenmesh::freeHand(); mb.translate(hand); mb.rotateX(48.0f); const Color frameC = palette::hex("23272B"), string = palette::hex("E9EDE2"); mb.addCylinder({0, -0.012f, 0}, 0.0026f, 0.0026f, 0.046f, 6, frameC, true); for (int q = 0; q < 14; ++q) { const float a = float(q) * kTwoPi / 14.0f; mb.pushMatrix(); mb.translate({std::cos(a) * 0.0145f, 0.053f + std::sin(a) * 0.0195f, 0}); mb.rotateZ(std::atan2(std::cos(a) * 0.0195f, -std::sin(a) * 0.0145f) * kRad2Deg); mb.addBox({}, {0.0088f, 0.0024f, 0.0028f}, frameC); mb.popMatrix(); } for (int q = -2; q <= 2; ++q) { mb.addBox({float(q) * 0.0048f, 0.053f, 0}, {0.0006f, 0.034f, 0.0006f}, string); mb.addBox({0, 0.053f + float(q) * 0.0066f, 0}, {0.025f, 0.0006f, 0.0006f}, string); } mb.popMatrix();
         }
     }
     fence(mb, f.x * 0.94f, f.z * 0.92f, 0.42f, palette::hex("2E4A38"));

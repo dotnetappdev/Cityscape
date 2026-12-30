@@ -1,4 +1,5 @@
 #include "mesh/lettering.h"
+#include "math/scale.h"
 #include "mesh/landmarks.h"
 #include "mesh/aircraft_mesh.h"
 #include "mesh/nature.h"
@@ -376,14 +377,28 @@ void hotel(MeshBuilder& mb, const Vec3& foot, int floors, Rng& rng) {
     parked(mb, VehicleKind::Taxi, -foot.x * 0.12f, foot.z * 0.4f, 90.0f, rng.range(0, 9999));
 }
 
+// A charging post with its screen, two leads and a green light. `m` is a metre.
+void charger(MeshBuilder& mb, const Vec3& at, float turn, float m) {
+    const Color body = palette::hex("E9ECEE"), dark = palette::hex("1E2226"), green = palette::hex("25B062"); mb.pushMatrix(); mb.translate(at); mb.rotateY(turn); mb.scale(m); mb.pushSurface(surfaces::Paint);
+    mb.addGroundedBox({}, {0.62f, 0.10f, 0.50f}, palette::hex("9A9C9B")); mb.addChamferedBox({0, 0.10f, 0}, {0.46f, 1.72f, 0.32f}, 0.07f, body); mb.addBox({0, 1.42f, 0.162f}, {0.34f, 0.52f, 0.012f}, dark); mb.addBox({0, 1.52f, 0.170f}, {0.25f, 0.20f, 0.006f}, palette::hex("7FD6E8").withAlpha(0.0f)); mb.addBox({0, 1.78f, 0.03f}, {0.40f, 0.035f, 0.28f}, green.withAlpha(0.0f));
+    for (float e : {-1.0f, 1.0f}) { mb.addBox({e * 0.255f, 1.05f, 0.06f}, {0.07f, 0.20f, 0.10f}, dark); Vec3 last{e * 0.27f, 0.97f, 0.07f}; for (int i = 1; i <= 8; ++i) { const float t = float(i) / 8.0f; const Vec3 p{e * (0.27f + 0.07f * std::sin(t * kPi)), 0.97f - 0.62f * std::sin(t * kPi), 0.07f + 0.10f * t}; const Vec3 d = p - last; mb.pushMatrix(); mb.translate((p + last) * 0.5f); mb.rotateY(std::atan2(d.x, d.z) * kRad2Deg); mb.rotateX(-std::asin(clampf(d.y / std::max(1e-5f, std::sqrt(dot(d, d))), -1.0f, 1.0f)) * kRad2Deg); mb.addBox({}, {0.03f, 0.03f, std::sqrt(dot(d, d)) * 1.1f}, dark); mb.popMatrix(); last = p; } }
+    mb.popSurface(); mb.popMatrix();
+}
+
 void carPark(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
-    tarmac(mb, {0, 0.028f, 0}, foot.x + 0.1f, foot.z + 0.1f);
+    // In small squares, so that it follows a slope as the cars on it do, and clear of the grass.
+    mb.pushMatrix(); mb.translate({0, 0.05f, 0}); struct Back { MeshBuilder& b; ~Back() { b.popMatrix(); } } back{mb};
+    mb.pushSurface(surfaces::Asphalt); const int across = std::max(4, int(foot.x * 4.0f)), along = std::max(4, int(foot.z * 4.0f)); const float tx = (foot.x + 0.1f) / float(across), tz = (foot.z + 0.1f) / float(along); for (int i = 0; i < across; ++i) for (int q = 0; q < along; ++q) mb.addFlatQuad({(float(i) + 0.5f - float(across) * 0.5f) * tx, 0.028f, (float(q) + 0.5f - float(along) * 0.5f) * tz}, tx, tz, palette::hex("4A4D51")); mb.popSurface();
     const int bays = std::max(3, int(foot.x / 0.33f));
+    const float M = 1.0f / (8.6f * scale::gPlot); const int plugs = std::min(4, bays / 2);      // the bays for electric cars
     for (float row : {-0.36f, 0.0f, 0.36f}) {
         const float z = foot.z * row;
         for (int i = 0; i <= bays; ++i) stripe(mb, {-foot.x * 0.46f + foot.x * 0.92f * float(i) / float(bays), 0.034f, z}, 0.022f, foot.z * 0.2f);
         for (int i = 0; i < bays; ++i)
-            if (rng.chance(0.62f)) parked(mb, someCar(rng), -foot.x * 0.46f + foot.x * 0.92f * (float(i) + 0.5f) / float(bays), z, rng.chance(0.5f) ? 0.0f : 180.0f, rng.range(0, 9999));
+        {
+            const float x = -foot.x * 0.46f + foot.x * 0.92f * (float(i) + 0.5f) / float(bays); const bool plug = row == 0.0f && i < plugs; if (plug) { mb.addFlatQuad({x, 0.0325f, z}, foot.x * 0.92f / float(bays) - 0.03f, foot.z * 0.2f, palette::hex("3E8F63")); if (i % 2 == 0) charger(mb, {x + foot.x * 0.46f / float(bays), 0.03f, z - foot.z * 0.115f}, 0.0f, M); }
+            if (!rng.chance(plug ? 0.7f : 0.62f)) continue; const VehicleKind k = someCar(rng); int32_t seed = rng.range(0, 9999); for (int t = 0; plug && t < 16 && !vehiclemesh::electric(k, seed); ++t) seed += 17; parked(mb, k, x, z, rng.chance(0.5f) ? 0.0f : 180.0f, seed);
+        }
     }
     for (float x : {-0.3f, 0.3f}) lampPost(mb, {foot.x * x, 0, foot.z * 0.18f}, 1.0f);
     mb.addGroundedBox({foot.x * 0.42f, 0, foot.z * 0.2f}, {0.1f, 0.3f, 0.08f}, palette::hex("2B6CB0"));
@@ -468,6 +483,19 @@ void fireStation(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
 
 // --- industry and trade -------------------------------------------------------
 
+// Who the sheds and works belong to. Nobody real.
+const char* tradeName(Rng& rng, bool works) { static const char* sheds[] = {"NORTHWAY", "PARCELJET", "COLDCHAIN", "HARLOW FREIGHT", "BLUE ANCHOR"}; static const char* mills[] = {"HOBB AND SONS", "ALDER WORKS", "CRESCENT MILL", "VICTORY FOUNDRY", "ELM STREET WORKS"}; return works ? mills[rng.range(0, 5)] : sheds[rng.range(0, 5)]; }
+// A gutter along an eave that faces +Z or -Z, and the pipes down from it.
+void rainwater(MeshBuilder& mb, float w, float y, float z, int pipes, const Color& c) {
+    const float e = z > 0 ? 1.0f : -1.0f; mb.addBox({0, y, z + e * 0.02f}, {w, 0.025f, 0.035f}, c);
+    for (int i = 0; i < pipes; ++i) { const float x = -w * 0.5f + 0.03f + (w - 0.06f) * float(i) / float(std::max(1, pipes - 1)); mb.addCylinder({x, 0, z + e * 0.022f}, 0.013f, 0.013f, y, 8, c, false); for (float t : {0.3f, 0.7f}) mb.addBox({x, y * t, z + e * 0.014f}, {0.04f, 0.012f, 0.03f}, c); }
+}
+// A ladder in a cage up a wall that faces +Z.
+void ladder(MeshBuilder& mb, const Vec3& at, float h, const Color& c) {
+    for (float e : {-1.0f, 1.0f}) mb.addGroundedBox(at + Vec3{e * 0.028f, 0, 0}, {0.006f, h, 0.006f}, c); for (float y = 0.03f; y < h; y += 0.035f) mb.addBox(at + Vec3{0, y, 0}, {0.056f, 0.005f, 0.005f}, c);
+    for (float y = 0.32f; y < h; y += 0.12f) { Vec3 last{-0.040f, y, 0}; for (int k = 1; k <= 6; ++k) { const float a = kPi - kPi * float(k) / 6.0f; const Vec3 p{std::cos(a) * 0.040f, y, std::sin(a) * 0.075f}; const Vec3 m = (last + p) * 0.5f, d = p - last; mb.pushMatrix(); mb.translate(at + m); mb.rotateY(std::atan2(d.x, d.z) * kRad2Deg); mb.addBox({}, {0.004f, 0.008f, std::sqrt(dot(d, d)) * 1.05f}, c); mb.popMatrix(); last = p; } }
+}
+
 void warehouse(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     const Color clads[] = {palette::hex("8FA3B0"), palette::hex("A8B0A2"), palette::hex("C3BFB2"), palette::hex("6F8494"), palette::hex("9A5B4A")};
     const Color clad = palette::jitter(clads[rng.range(0, 5)], rng, 0.03f), band = palette::jitter(palette::hex(rng.chance(0.5f) ? "2F5F8F" : "B9472F"), rng, 0.05f), roof = palette::shade(clad, 0.1f);
@@ -496,8 +524,15 @@ void warehouse(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
         for (float e : {-0.39f, 0.39f}) stripe(mb, {x + e, 0.035f, foot.z * 0.33f}, 0.025f, foot.z * 0.26f, palette::hex("E3B52C"));
         if (rng.chance(0.6f)) parked(mb, rng.chance(0.5f) ? VehicleKind::BoxTruck : VehicleKind::Van, x, front + 0.5f, 0.0f, rng.range(0, 9999));
     }
-    // The office on the corner.
-    parts::block(mb, {w * 0.5f - office * 0.5f, 0, front - 0.02f}, {office, kStorey, 0.46f}, 1, palette::hex("E2DED2"), 2.0f, true);
+    // Numbers over the doors, the name on the wall, and the water off the roof.
+    for (int i = 0; i < docks; ++i) { const std::string n = std::to_string(i + 1); letters(mb, {-w * 0.5f + run * (float(i) + 0.5f) / float(docks), 1.00f, front + 0.022f}, 0.075f, n.c_str(), palette::hex("23272B")); }
+    const char* name = tradeName(rng, false); const float nameH = std::min(0.17f, run * 0.5f / float(std::strlen(name)) * 1.2f); mb.addBox({-w * 0.5f + run * 0.5f, h - 0.09f, front + 0.022f}, {nameH * float(std::strlen(name)) * 0.92f, 0.22f, 0.02f}, band); letters(mb, {-w * 0.5f + run * 0.5f, h - 0.09f, front + 0.036f}, std::min(nameH, 0.15f), name, kWhite);
+    for (float e : {-1.0f, 1.0f}) { mb.pushMatrix(); mb.translate({0, 0, z}); rainwater(mb, w + 0.06f, h - 0.005f, e * (d * 0.5f + 0.015f), 5, palette::hex("70767B")); mb.popMatrix(); }
+    mb.pushMatrix(); mb.translate({w * 0.5f, 0, z}); mb.rotateY(90.0f); ladder(mb, {-d * 0.28f, 0.24f, 0.03f}, h - 0.1f, palette::hex("D8A92E")); mb.addBox({d * 0.12f, 0.47f, 0.012f}, {0.13f, 0.25f, 0.02f}, palette::hex("3F6B52")); mb.addBox({d * 0.12f, 0.63f, 0.03f}, {0.05f, 0.03f, 0.03f}, lit(palette::hex("FFF1D0"))); for (int k = 0; k < 3; ++k) mb.addGroundedBox({d * 0.12f, 0, 0.05f + 0.035f * float(k)}, {0.17f, 0.24f - 0.08f * float(k), 0.05f}, palette::hex("9A978F")); mb.popMatrix();
+    // The office on the corner: dark cladding, two long windows and a glass way in under a canopy.
+    { const float ox = w * 0.5f - office * 0.5f, oz = front + 0.10f, od = 0.28f, oh = std::min(h - 0.22f, 1.02f), of = oz + od * 0.5f; const Color deep = palette::hex("3C444B");
+      mb.pushSurface(surfaces::Metal); mb.addGroundedBox({ox, 0, oz}, {office, oh, od}, deep); mb.addGroundedBox({ox, oh, oz}, {office + 0.04f, 0.035f, od + 0.04f}, palette::hex("B8BEC2")); mb.addBox({ox, 0.52f, of + 0.006f}, {office + 0.01f, 0.05f, 0.02f}, band); mb.popSurface();
+      glazing(mb, {ox, 0.76f, of + 0.004f}, office * 0.86f, 0.30f, std::max(3, int(office / 0.16f)), 1, shopLit(palette::GlassDay), kWhite); glazing(mb, {ox + office * 0.20f, 0.29f, of + 0.004f}, office * 0.44f, 0.28f, 3, 1, shopLit(palette::GlassDay), kWhite); glazing(mb, {ox - office * 0.27f, 0.25f, of + 0.004f}, 0.24f, 0.44f, 2, 1, shopLit(palette::GlassDay), palette::hex("DADDDF")); mb.addBox({ox - office * 0.27f, 0.50f, of + 0.09f}, {0.36f, 0.025f, 0.18f}, kWhite); for (float e : {-0.15f, 0.15f}) mb.addCylinder({ox - office * 0.27f + e, 0, of + 0.16f}, 0.008f, 0.008f, 0.49f, 8, kWhite, false); }
     // Pallets and drums that never got put away.
     for (int i = 0; i < 4; ++i) mb.addGroundedBox({w * 0.5f - 0.12f - float(i % 2) * 0.16f, 0.03f, foot.z * 0.4f - float(i / 2) * 0.17f}, {0.13f, 0.06f + 0.05f * float(rng.range(1, 4)), 0.13f}, palette::jitter(palette::hex("9A7244"), rng, 0.08f));
 }
@@ -517,7 +552,8 @@ void factory(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
         const Vec3 lb{x0, h, zb}, lf{x0, h, zf}, tb{x0 + 0.05f, h + rise, zb}, tf{x0 + 0.05f, h + rise, zf}, rb{x1, h, zb}, rf{x1, h, zf};
         mb.pushSurface(surfaces::Tile); mb.addQuad(tf, rf, rb, tb, slate); mb.popSurface();
         mb.pushSurface(surfaces::Glass); mb.addQuad(lf, tf, tb, lb, shopLit(palette::hex("8FB4C4"))); mb.popSurface();
-        for (int k = 0; k <= 6; ++k) mb.addBox({x0 + 0.02f, h + rise * 0.5f, lerpf(zb, zf, float(k) / 6.0f)}, {0.03f, rise, 0.025f}, trim);
+        for (int k = 0; k <= 6; ++k) mb.addBox({x0 + 0.02f, h + rise * 0.5f, lerpf(zb, zf, float(k) / 6.0f)}, {0.02f, rise * 0.92f, 0.018f}, trim);
+        mb.pushSurface(surfaces::Metal); mb.addBox({x0 + 0.055f, h + rise + 0.002f, z}, {0.05f, 0.018f, d + 0.03f}, palette::hex("8C9399")); mb.addBox({x0 + 0.005f, h + 0.012f, z}, {0.07f, 0.02f, d + 0.02f}, palette::hex("7B8288")); for (int k = 0; k < 2; ++k) { const Vec3 c{x0 + tw * 0.45f, h + rise * 0.56f, lerpf(zb, zf, 0.3f + 0.4f * float(k))}; mb.addCylinder(c, 0.028f, 0.028f, 0.09f, 12, palette::hex("AEB5BA"), false); mb.addCone(c + Vec3{0, 0.10f, 0}, 0.045f, 0.03f, 12, palette::hex("AEB5BA")); } mb.popSurface();
         mb.pushSurface(surfaces::Brick); mb.addTriangle(lf, rf, tf, wall); mb.addTriangle(rb, lb, tb, wall); mb.popSurface();
     }
     // Tall arched-look windows between brick piers, and the works door.
@@ -527,11 +563,16 @@ void factory(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
             const float x = -w * 0.5f + w * (float(i) + 0.5f) / float(n), fz = side ? z - d * 0.5f : front;
             if (!side && std::fabs(x - w * 0.22f) < 0.36f) continue;
             mb.pushMatrix(); mb.translate({x, 0.6f, fz}); if (side) mb.rotateY(180.0f);
-            mb.addBox({0, 0.36f, 0.01f}, {0.34f, 0.07f, 0.04f}, trim);
+            // A segmental arch of brick on edge over each, a stone sill, and a pier to either side.
+            const Color soldier = palette::shade(wall, 0.18f); mb.pushSurface(surfaces::Brick); for (int k = 0; k < 7; ++k) { const float u = (float(k) - 3.0f) / 3.0f; mb.pushMatrix(); mb.translate({u * 0.145f, 0.352f - u * u * 0.022f, 0.012f}); mb.rotateZ(-u * 14.0f); mb.addBox({}, {0.044f, 0.075f, 0.030f}, k % 2 ? soldier : wall); mb.popMatrix(); } mb.popSurface(); mb.addBox({0, -0.335f, 0.022f}, {0.33f, 0.035f, 0.05f}, trim);
+            mb.pushSurface(surfaces::Brick); for (float e : {-0.5f, 0.5f}) mb.addGroundedBox({e * w / float(n), -0.6f, 0.012f}, {0.075f, h - 0.06f, 0.035f}, wall); mb.popSurface();
             glazing(mb, {0, 0, 0.004f}, 0.27f, 0.62f, 2, 3, palette::GlassDay.withAlpha(0.2f + 0.7f * rng.range(0.0f, 1.0f)), palette::hex("3B4046"));
             mb.popMatrix();
         }
     shutter(mb, {w * 0.22f, 0.03f, front + 0.02f}, 0.58f, 0.74f, palette::hex("3F6B52"), trim);
+    // The name over the door, painted on the brick, a lamp each side, and pipes down the back.
+    { const char* name = tradeName(rng, true); const float s = std::min(0.085f, w * 0.52f / float(std::strlen(name)) * 1.1f), x = w * 0.14f; mb.addBox({x, h - 0.125f, front + 0.036f}, {s * float(std::strlen(name)) * 0.94f, s + 0.035f, 0.012f}, palette::hex("2B3A35")); letters(mb, {x, h - 0.125f, front + 0.046f}, s, name, trim); for (float e : {-0.42f, 0.42f}) { mb.addBox({w * 0.22f + e, 0.86f, front + 0.05f}, {0.012f, 0.012f, 0.09f}, palette::hex("2B2E31")); mb.addCone({w * 0.22f + e, 0.83f, front + 0.09f}, 0.035f, 0.035f, 10, palette::hex("2B2E31")); } }
+    mb.pushMatrix(); mb.translate({0, 0, z}); rainwater(mb, w + 0.04f, h - 0.07f, -d * 0.5f - 0.03f, 4, palette::hex("4A4F54")); mb.popMatrix();
     // Chimneys: the visual tell for smoke.
     const int stacks = big ? 2 : 1;
     for (int i = 0; i < stacks; ++i) { mb.pushSurface(surfaces::Brick); stack(mb, {w * (0.4f - 0.18f * float(i)), h, z - d * 0.3f}, 0.15f, rng.range(1.8f, 2.4f), palette::hex("8E4A38"), trim, 2); mb.popSurface(); }
@@ -541,9 +582,9 @@ void factory(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
         for (int i = 0; i < 2; ++i) {
             const Vec3 t{-w * 0.36f + 0.62f * float(i), 0, front + 0.36f};
             for (int k = 0; k < 4; ++k) mb.addCylinder(t + Vec3{(k & 1) ? 0.15f : -0.15f, 0, (k & 2) ? 0.15f : -0.15f}, 0.015f, 0.015f, 0.4f, 6, palette::hex("6E757B"), false);
-            mb.addCylinder(t + Vec3{0, 0.24f, 0}, 0.05f, 0.22f, 0.2f, 16, palette::hex("C5CBCF"), false);
-            mb.addCylinder(t + Vec3{0, 0.44f, 0}, 0.22f, 0.22f, 0.7f, 16, palette::hex("C5CBCF"), false);
-            mb.addCone(t + Vec3{0, 1.14f, 0}, 0.23f, 0.13f, 16, palette::hex("AEB5BA"));
+            for (int k = 0; k < 5; ++k) mb.addCylinder(t + Vec3{0, 0.45f + 0.165f * float(k), 0}, 0.226f, 0.226f, 0.014f, 32, palette::hex("A9B0B5"), true); ladder(mb, t + Vec3{0, 0.02f, 0.235f}, 1.18f, palette::hex("D8A92E")); mb.addCylinder(t + Vec3{0, 0.24f, 0}, 0.05f, 0.22f, 0.2f, 32, palette::hex("C5CBCF"), false);
+            mb.addCylinder(t + Vec3{0, 0.44f, 0}, 0.22f, 0.22f, 0.7f, 32, palette::hex("C5CBCF"), false);
+            mb.addCone(t + Vec3{0, 1.14f, 0}, 0.23f, 0.13f, 32, palette::hex("AEB5BA"));
         }
         mb.addBox({-w * 0.36f + 0.31f, 1.0f, front + 0.36f}, {0.62f, 0.06f, 0.06f}, palette::hex("D8A92E"));
         mb.addBox({-w * 0.36f, 1.0f, front + 0.1f}, {0.06f, 0.06f, 0.5f}, palette::hex("D8A92E"));
@@ -574,6 +615,7 @@ void bigBox(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
     const int bays = std::max(3, int(foot.x / 0.34f));
     for (int i = 0; i <= bays; ++i) stripe(mb, {-foot.x * 0.46f + foot.x * 0.92f * float(i) / float(bays), 0.034f, foot.z * 0.41f}, 0.02f, foot.z * 0.15f);
     for (int i = 0; i < bays; ++i) if (rng.chance(0.55f)) parked(mb, someCar(rng), -foot.x * 0.46f + foot.x * 0.92f * (float(i) + 0.5f) / float(bays), foot.z * 0.41f, rng.chance(0.5f) ? 0.0f : 180.0f, rng.range(0, 9999));
+    for (int i = 0; i < 2; ++i) charger(mb, {-foot.x * 0.46f + foot.x * 0.92f * float(1 + 2 * i) / float(bays), 0.03f, foot.z * 0.325f}, 0.0f, 1.0f / (8.6f * scale::gPlot));
     for (int i = 0; i < 6; ++i) mb.addBox({w * 0.24f + float(i) * 0.03f, 0.09f, front + 0.13f}, {0.018f, 0.1f, 0.09f}, palette::hex("AEB5BA"));
 }
 

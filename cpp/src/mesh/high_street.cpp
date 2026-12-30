@@ -1,3 +1,4 @@
+#include "mesh/landmarks.h"
 #include "mesh/high_street.h"
 #include "mesh/lettering.h"
 #include "mesh/vehicle_mesh.h"
@@ -39,7 +40,7 @@ void dealership(MeshBuilder& mb, const Vec3& foot, float floor, int32_t seed) {
     Rng rng(seed); const int make = makeSold(seed); const std::string name = vehiclemesh::makeName(make); const Color own = vehiclemesh::makeColour(make), white = palette::hex("ECEEEF"), dark = palette::hex("23272B"), steel = palette::hex("AEB4B8"); const float X = foot.x * 0.5f, Z = foot.z * 0.5f; const float M = 1.0f / (8.6f * scale::gPlot);
     const VehicleKind sold[] = {VehicleKind::Hatchback, VehicleKind::Suv, VehicleKind::Car, VehicleKind::Estate, VehicleKind::Sports}; int which = 0;
     const auto car = [&](VehicleKind k, const Vec3& at, float turn, int detail) { mb.pushMatrix(); mb.translate(at); mb.rotateY(turn); vehiclemesh::build(mb, k, vehiclemesh::seedFor(k, make, 1 + which++ * 5 + int(uint32_t(seed) % 7u)), detail); mb.popMatrix(); };
-    mb.pushMatrix(); mb.translate({0, 0.075f, 0}); struct Back { MeshBuilder& b; ~Back() { b.popMatrix(); } } back{mb};      // clear of the grass
+    mb.pushMatrix(); mb.translate({0, 0.11f, 0}); struct Back { MeshBuilder& b; ~Back() { b.popMatrix(); } } back{mb};      // clear of the grass
     mb.pushSurface(surfaces::Asphalt); for (int i = 0; i < 16; ++i) for (int k = 0; k < 12; ++k) mb.addFlatQuad({((float(i) + 0.5f) / 16.0f - 0.5f) * foot.x, 0.012f, ((float(k) + 0.5f) / 12.0f - 0.5f) * foot.z}, foot.x / 16.0f, foot.z / 12.0f, palette::hex("4A4D51")); mb.popSurface();
     // The showroom: a white frame, glass all the way up on three sides, and the cars inside it.
     const float w = 14.5f * M, d = 10.0f * M, h = 4.6f * M, cx = -X + w * 0.5f + 0.8f * M, cz = -Z + d * 0.5f + 0.6f * M, f = cz + d * 0.5f;
@@ -64,6 +65,7 @@ void dealership(MeshBuilder& mb, const Vec3& foot, float floor, int32_t seed) {
         const float z = Z - (row ? 9.4f : 3.3f) * M; if (z < std::max(f, wf) + 2.9f * M) break; const float from = -X + (row ? 1.0f : 3.4f) * M, to = X - 1.0f * M, bay = 2.75f * M; const int n = int((to - from) / bay); mb.pushSurface(surfaces::RoadPaint); for (int i = 0; i <= n; ++i) mb.addFlatQuad({from + bay * float(i), 0.016f, z}, 0.10f * M, 4.8f * M, white); mb.popSurface();
         for (int i = 0; i < n; ++i) if (!(row && std::fabs(from + bay * (float(i) + 0.5f) - cx) < 2.2f * M) && !rng.chance(0.10f)) { const Vec3 at{from + bay * (float(i) + 0.5f), 0.012f, z}; const VehicleKind k = sold[size_t(rng.range(0, 5))]; car(k, at, row ? 180.0f : 0.0f, 0); }
     }
+    for (int i = 0; i < 3; ++i) cityscape::buildingmesh::landmarks::charger(mb, {-X + (3.4f + 2.75f * float(i * 2 + 1)) * M, 0.012f, Z - 6.1f * M}, 0.0f, M);
     // Flags, a tall sign by the road, and lamps.
     for (int i = 0; i < 4; ++i) { const float x = -X + foot.x * (float(i) + 0.6f) / 4.2f, z = Z - 0.35f * M; mb.pushSurface(surfaces::Metal); mb.addCylinder({x, 0, z}, 0.05f * M, 0.035f * M, 6.4f * M, 8, steel, true); mb.popSurface(); const Color c = i % 2 ? white : own; Vec3 p = {x, 0, z}; for (int k = 0; k < 6; ++k) { const auto at = [&](int q, float y) { const float u = float(q) / 6.0f; return p + Vec3{u * 0.85f * M, y - u * 0.10f * M, std::sin(u * 5.0f + float(i)) * 0.09f * M * u}; }; mb.addQuad(at(k, 3.2f * M), at(k + 1, 3.2f * M), at(k + 1, 6.2f * M), at(k, 6.2f * M), c.shaded(0.94f + 0.06f * float(k % 2))); mb.addQuad(at(k + 1, 3.2f * M), at(k, 3.2f * M), at(k, 6.2f * M), at(k + 1, 6.2f * M), c.shaded(0.86f)); } }
     const Vec3 t{-X + 1.5f * M, 0, Z - 1.4f * M}; mb.pushSurface(surfaces::Paint); mb.addGroundedBox(t, {1.7f * M, 5.6f * M, 0.42f * M}, own); mb.addGroundedBox(t, {1.8f * M, 0.35f * M, 0.55f * M}, dark); mb.addBox(t + Vec3{0, 4.75f * M, 0}, {1.72f * M, 1.2f * M, 0.44f * M}, white); mb.popSurface(); for (float e : {1.0f, -1.0f}) { mb.pushMatrix(); mb.translate(t); if (e < 0) mb.rotateY(180.0f); lettering::write(mb, name, 0.34f * M, 1.5f * M, own, [&](float x, float y, bool front) { return Vec3{x, 4.75f * M + y, (0.225f + (front ? 0.02f : 0.0f)) * M}; }); lettering::write(mb, "NEW CARS", 0.22f * M, 1.45f * M, white.withAlpha(0.0f), [&](float x, float y, bool front) { return Vec3{x, 3.7f * M + y, (0.215f + (front ? 0.02f : 0.0f)) * M}; }); mb.popMatrix(); }

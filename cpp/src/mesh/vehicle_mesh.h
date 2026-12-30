@@ -27,6 +27,10 @@ void build(MeshBuilder& mb, VehicleKind kind, int32_t seed, int detail = 1);
 
 // The makes of car there are, and a seed that gives one of a make: `which` for another colour.
 int makes();
+int32_t seedOf(VehicleKind kind, int variant);        // the ones in the streets
+bool electric(VehicleKind kind, int32_t seed);
+bool sporty(VehicleKind kind, int32_t seed);
+const char* modelOf(VehicleKind kind, int make);
 int makeOf(VehicleKind kind, int32_t seed);
 const char* makeName(int make);
 Color makeColour(int make);

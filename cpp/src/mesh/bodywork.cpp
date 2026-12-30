@@ -141,10 +141,12 @@ float Body::edge(float x, float y, bool nose) const {
 }
 
 void Body::face(bool nose, float x0, float lo0, float hi0, float x1, float lo1, float hi1, const Color& c, float out, int columns) const {
-    const float e = nose ? 1.0f : -1.0f; if (!detail_) columns = std::max(3, columns / 2), out += 0.008f; std::vector<Vec3> p, n;
+    const float e = nose ? 1.0f : -1.0f; if (!detail_) columns = std::max(3, columns / 2), out += 0.008f; else columns = std::max(columns, int(std::fabs(x1 - x0) / 0.032f) + 1); std::vector<Vec3> p, n;
+    // How far out the skin goes at a height, so that a piece stops at the corner and does not hang off it.
+    edge(0, 1, nose); const auto widest = [&](float y) { float w = 0; for (const auto& f : ends_[nose]) for (int i = 0; i < 3; ++i) { const Vec3 &a = f[size_t(i)], &c = f[size_t((i + 1) % 3)]; if ((a.y - y) * (c.y - y) <= 0 && std::fabs(a.y - c.y) > 1e-6f) w = std::max(w, lerpf(a.x, c.x, (y - a.y) / (c.y - a.y))); } return w > 0 ? w - 0.006f : 1e9f; };
     for (int i = 0; i <= columns; ++i) {
-        const float t = float(i) / float(columns), x = lerpf(x0, x1, t), d = 0.022f;
-        for (int k = 0; k < 3; ++k) { const float y = lerpf(lerpf(lo0, lo1, t), lerpf(hi0, hi1, t), float(k) * 0.5f), z = edge(x, y, nose), sx = (edge(x + d, y, nose) - edge(x - d, y, nose)) / (2 * d), sy = (edge(x, y + d, nose) - edge(x, y - d, nose)) / (2 * d); const Vec3 m = Vec3{-sx * e, -sy * e, 1.0f}.normalised(); const Vec3 q{m.x, m.y, m.z * e}; p.push_back(Vec3{x, y, z} + q * out); n.push_back(q); }
+        const float t = 1.0f - std::pow(1.0f - float(i) / float(columns), 1.35f), wide = lerpf(x0, x1, t), d = 0.022f;
+        for (int k = 0; k < 3; ++k) { const float y = lerpf(lerpf(lo0, lo1, t), lerpf(hi0, hi1, t), float(k) * 0.5f), x = std::min(wide, widest(y)), z = edge(x, y, nose), sx = x + d > widest(y) ? (z - edge(x - d, y, nose)) / d : (edge(x + d, y, nose) - edge(x - d, y, nose)) / (2 * d), sy = (edge(x, y + d, nose) - edge(x, y - d, nose)) / (2 * d); const Vec3 m = Vec3{-sx * e, -sy * e, 1.0f}.normalised(); const Vec3 q{m.x, m.y, m.z * e}; p.push_back(Vec3{x, y, z} + q * out); n.push_back(q); }
     }
     for (float s : {1.0f, -1.0f}) {
         std::vector<Vec3> q = p, m = n; if (s < 0) { for (Vec3& v : q) v.x = -v.x; for (Vec3& v : m) v.x = -v.x; }

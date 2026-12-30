@@ -1,5 +1,6 @@
 #include "mesh/high_street.h"
 #include "mesh/vehicle_mesh.h"
+#include <tuple>
 #include <cctype>
 #include "world/region.h"
 #include "agents/player.h"
@@ -274,8 +275,9 @@ void Player::drive(World w, VehicleKind kind, int variant) {
 void Player::motor(World& w, const Controls& c, float dt) {
     Ride& r = ride_; const bool onRoad = w.roads.hasRoad({int(std::floor(r.at.x)), int(std::floor(r.at.z))});
     const bool heavy = vehiclemesh::length(r.kind) > 0.72f; const Trouble service = serviceOf(r.kind); const float top = (r.kind == VehicleKind::Sports || r.kind == VehicleKind::Motorbike ? 4.8f : service == Trouble::Crime ? 4.6f : service != Trouble::Count ? 3.5f : heavy ? 2.9f : kTops[0]) * (onRoad ? 1.0f : 0.5f);
-    const float want = c.ahead > 0 ? top * c.ahead : c.ahead < 0 ? (r.speed > 0.2f ? 0.0f : -1.0f) : 0.0f;
-    r.speed = glide(r.speed, want, c.ahead < 0 && r.speed > 0 ? 4.5f : c.ahead == 0 ? 1.1f : 1.0f, dt); if (c.up || c.held) r.speed = glide(r.speed, 0, 5, dt);
+    const int32_t built = vehiclemesh::seedOf(r.kind, r.variant); const bool plug = vehiclemesh::electric(r.kind, built), quick = vehiclemesh::sporty(r.kind, built);
+    const float want = c.ahead > 0 ? top * (quick && r.kind != VehicleKind::Sports ? 1.12f : 1.0f) * c.ahead : c.ahead < 0 ? (r.speed > 0.2f ? 0.0f : -1.0f) : 0.0f;
+    r.speed = glide(r.speed, want, c.ahead < 0 && r.speed > 0 ? 4.5f : c.ahead == 0 ? 1.1f : plug ? 1.7f : quick ? 1.35f : 1.0f, dt); if (c.up || c.held) r.speed = glide(r.speed, 0, 5, dt);
     if (service != Trouble::Count && c.siren) { r.siren = !r.siren; cues_.push_back(Cue::Door); if (r.siren) say("Siren on. Keep to the middle and they will move over.", 3); }
     r.still = std::fabs(r.speed) < 0.08f ? r.still + dt : 0.0f;
     // With the siren going and your hands off the wheel, it holds the middle of a straight road.
@@ -303,7 +305,7 @@ void Player::motor(World& w, const Controls& c, float dt) {
     for (int i = 0; i < w.agents.personCount(); ++i) { const Vec3 d0 = Vec3{0, 0, 0}; (void)d0; const AgentManager::Person p = w.agents.person(i); if (!p.valid) continue; const Vec3 d = p.at - r.at; const float along = dot(d, f) * (r.speed >= 0 ? 1.0f : -1.0f); if (along > 0 && along < half + 0.09f + std::fabs(r.speed) * 0.16f && std::fabs(dot(d, rightOf(f))) < 0.10f) { r.speed = glide(r.speed, 0, 16, dt); if (along < half + 0.07f) stop = true; } }
     if (stop) { if (std::fabs(r.speed) > 1.2f) cues_.push_back(Cue::Miss); r.speed *= -0.15f; } else r.at = next;
     const float fy = ground(w, r.at + f * (half * 0.7f), r.at.y + 0.1f), by = ground(w, r.at - f * (half * 0.7f), r.at.y + 0.1f); r.at.y = glide(r.at.y, (fy + by) * 0.5f, 16, dt); r.pitch = glide(r.pitch, std::atan2(fy - by, half * 1.4f) * kRad2Deg, 9, dt);
-    at_ = r.at; rev_ = 0.25f + 0.75f * std::fabs(r.speed) / 4.1f;
+    at_ = r.at; rev_ = plug ? 0.03f + 0.22f * std::fabs(r.speed) / 4.1f : 0.25f + 0.75f * std::fabs(r.speed) / 4.1f;
     // The camera swings in behind once you stop looking about.
     heading_ -= c.turn; pitch_ = clampf(pitch_ + c.look, -40, 20); if (sinceTurn_ > 0.8f) { heading_ += wrap(r.yaw - heading_) * std::min(1.0f, dt * 3.2f); pitch_ = glide(pitch_, -9, 2, dt); }
     view_.vehicle = true; view_.speed = std::fabs(r.speed) * 8.7f; view_.prompt = std::fabs(r.speed) < 0.6f && !(call_ && r.siren) ? "E  get out" : "";
@@ -393,7 +395,7 @@ void Player::pilot(World& w, const Controls& c, float dt) {
 
 void Player::comeOut(World w, int to) { mode_ = Mode::Walk; pace_ = 0; heading_ = face_ + 180.0f; cues_.push_back(Cue::Door); if (to == 1) work(w); if (to == 2) choose(w, kTake); if (to == 3) choose(w, kHeli); if (to == 4) choose(w, kLight); if (to == 5) choose(w, kAirliner); }
 
-void Player::openDoor(World& w, const BuildingInstance& b) {
+void Player::openDoor(World& w, const BuildingInstance& b, int floor) {
     // Shops you walk round. The older ages keep to stalls.
     const bool hospital = b.def->archetype == BuildingArchetype::Hospital && (b.def->id == "hospital" || b.def->id == "clinic");
     if (hospital && w.city.ages.age >= 2 && b.hasPower && b.staffedJobs > 0) { place_ = door_ = b.id; pace_ = 0; return; }
@@ -413,12 +415,16 @@ void Player::openDoor(World& w, const BuildingInstance& b) {
     if (d.id == "helipad" || d.id == "hospital" || d.id == "police_station" || d.id == "army_base" || d.id == "air_base" || d.isAirside()) add("Take a helicopter", kHeli);
     if (d.id == "car_dealer") {
         const int make = highstreet::makeSold(b.seed); std::string name = vehiclemesh::makeName(make); for (size_t i = 1; i < name.size(); ++i) name[i] = char(std::tolower(name[i])); title_ = name + " dealership"; detail_ = "In your pocket " + cash(me.cash) + (me.bank > 0 ? ", in the bank " + cash(me.bank) : std::string());
-        if (me.car > 0) add("Collect your own car", kOwnCar);
-        const std::pair<const char*, std::pair<VehicleKind, int>> cars[] = {{"Buy a hatchback", {VehicleKind::Hatchback, 90}}, {"Buy a saloon", {VehicleKind::Car, 140}}, {"Buy an SUV", {VehicleKind::Suv, 190}}, {"Buy a sports car", {VehicleKind::Sports, 320}}};
-        for (const auto& [text, what] : cars) for (int v = 0; v < Traffic::kVariants; ++v) if (vehiclemesh::makeOf(what.first, 3000 + int(what.first) * 131 + v * 17) == make) { add(text, kBuyCar + int(what.first) * 16 + v, what.second); break; }
+        const std::tuple<const char*, VehicleKind, int> cars[] = {{" hatchback", VehicleKind::Hatchback, 90}, {" saloon", VehicleKind::Car, 140}, {" SUV", VehicleKind::Suv, 190}, {" sports car", VehicleKind::Sports, 320}}; int sold[2] = {};
+        for (const auto& [text, kind, price] : cars) for (int plug = 0; plug < 2; ++plug) for (int v = 0; v < Traffic::kVariants; ++v) {
+            const int32_t s = vehiclemesh::seedOf(kind, v); if (vehiclemesh::makeOf(kind, s) != make || vehiclemesh::electric(kind, s) != (plug == 1)) continue;
+            ++sold[plug]; if (floor == plug + 1) { std::string model = vehiclemesh::modelOf(kind, make); if (model.find_first_of("0123456789") == std::string::npos) for (size_t i = 1; i < model.size(); ++i) model[i] = char(std::tolower(model[i])); add(model + text + (kind != VehicleKind::Sports && vehiclemesh::sporty(kind, s) ? ", tuned" : ""), kBuyCar + int(kind) * 16 + v, plug ? price * 5 / 4 : price); } break;
+        }
+        if (floor) { detail_ = (floor == 2 ? "Electric: quiet and quick. " : "Petrol. ") + detail_; add("Back", kBack); }
+        else { if (me.car > 0) add("Collect your own car", kOwnCar); if (sold[0]) add("See the petrol cars", kPetrol); if (sold[1]) add(sold[0] ? "See the electric cars" : "See the cars, all electric", kElectric); }
     } else if (b.isShop() || d.id == "market" || d.id == "airport_hotel") { add("Something to eat", kEat, 6); add("New clothes", kClothes, 20); }
     if (d.category == BuildCategory::Education && me.skill < 5) { add("Take a class", kClass, 20 + me.skill * 15); detail_ = "Each class means better pay at work."; }
-    if (d.jobs > 0 && !(d.id == "car_dealer" && me.car > 0)) { const Trade t = tradeOf(d); add(std::string("Work a shift as a ") + t.job, kWork); }
+    if (d.jobs > 0 && !floor) { const Trade t = tradeOf(d); add(std::string("Work a shift as a ") + t.job, kWork); }
     if (const Trouble s = serviceOf(tradeOf(d).vehicle); s != Trouble::Count && d.jobs > 0) add(s == Trouble::Crime ? "Take out a police car" : s == Trouble::Fire ? "Take out a fire engine" : "Take out an ambulance", kTake);
     if (d.residents > 0 || d.id == "airport_hotel") add("Sleep until morning", kRest);
     if (choices_.empty()) add("Have a look round", kRest + 100);
@@ -448,6 +454,7 @@ void Player::choose(World& w, int what) {
         case kClothes: me.wear = 1 + rng_.range(0, 4) + 8 * rng_.range(0, 8); me.outfit = 0; role_ = 0; say("A whole new you."); break;
         case kRest: me.energy = 100; me.health = std::min(100.0f, me.health + 25); fade_ = 1.8f; w.city.clockOffset += std::fmod(7.5 - std::fmod(w.city.elapsedDays + w.city.clockOffset, 24.0) + 24.0, 24.0); say("Good morning."); break;
         case kClass: ++me.skill; fade_ = 1.2f; say("Class passed. You will earn more from now on."); break;
+        case kPetrol: case kElectric: case kBack: if (b) openDoor(w, *b, what == kPetrol ? 1 : what == kElectric ? 2 : 0); break;
         case kOwnCar: if (b && b->frontDoor.x >= 0) at_ = {float(b->frontDoor.x) + 0.5f, 0, float(b->frontDoor.z) + 0.5f}; drive(w, VehicleKind((me.car - 1) / 16), (me.car - 1) % 16); break;
         case kLight: fly(w, Craft::Light); break;
         case kAirliner: fly(w, Craft::Airliner); break;

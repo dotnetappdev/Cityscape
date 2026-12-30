@@ -33,6 +33,7 @@ void controlTower(MeshBuilder& mb, const Vec3& foot, Rng& rng);
 // Grazing behind a fence or a wall, or rows of fruit trees.
 void field(MeshBuilder& mb, const Vec3& foot, const std::string& id, Rng& rng);
 void hotel(MeshBuilder& mb, const Vec3& foot, int floors, Rng& rng);
+void charger(MeshBuilder& mb, const Vec3& at, float turn, float m);        // for electric cars
 void carPark(MeshBuilder& mb, const Vec3& foot, Rng& rng);
 void policeStation(MeshBuilder& mb, const Vec3& foot, int floors, Rng& rng);
 void fireStation(MeshBuilder& mb, const Vec3& foot, Rng& rng);

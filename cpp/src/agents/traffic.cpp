@@ -209,7 +209,7 @@ void Traffic::follow(const WorldGrid& grid, const RoadNetwork& roads, const Traf
             c.id = nextId_++;
             if (k == 1) { c.kind = VehicleKind::Bus; c.tows = VehicleKind::Count; }
             if (k == 2) { c.kind = VehicleKind::SchoolBus; c.tows = VehicleKind::Count; }
-            c.variant = rng_.range(0, kVariants);
+            c.variant = rng_.range(0, kVariants / 2) + (rng_.chance(c.kind == VehicleKind::Bus ? 0.5f : 0.3f) ? kVariants / 2 : 0);
             c.towVariant = rng_.range(0, kVariants);
             const bool heavy = vehiclemesh::rawLength(c.kind) > 2.0f;
             c.top = c.kind == VehicleKind::HorseCart ? rng_.range(0.5f, 0.7f) : c.kind == VehicleKind::Tractor ? 1.0f : heavy ? rng_.range(1.4f, 1.8f) : rng_.range(1.7f, 2.5f);
