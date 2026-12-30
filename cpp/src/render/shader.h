@@ -27,6 +27,7 @@ public:
                std::string& error);
 
     void bind() const;
+    static const Shader* bound();                       // the last one to be
     bool valid() const { return program_ != 0; }
     const std::string& name() const { return name_; }
 

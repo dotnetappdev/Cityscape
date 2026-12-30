@@ -147,9 +147,10 @@ bool build(const std::string& name, MeshBuilder& mb, float& widthOut, float& dep
 
     if (name.rfind("cast", 0) == 0) {
         // Everybody in people/cast.bin; "cast1" is the second lot of ten, facing.
-        const int from = std::atoi(name.c_str() + 4) * 10, to = std::min(humans::castCount(), from + 10); float x = 0.12f;
-        for (int i = from; i < to; ++i) { humans::Outfit w; w.cast = i; w.castDress = w.castHair = name.find('+') == std::string::npos ? 0 : std::atoi(name.c_str() + name.find('+')); humans::Stance st; st.still = true; for (int s = 0; s < 2; ++s) { st.elbow[s] = 0.25f; st.splay[s] = 0.10f; } mb.pushMatrix(); mb.translate({x, 0, 0.1f}); mb.scale(0.52f); humans::build(mb, {}, w, st, 2); mb.popMatrix(); x += 0.235f; }
-        widthOut = x; depthOut = 0.2f; return true;
+        // "cast@9" is number nine alone.
+        const bool one = name.size() > 5 && name[4] == '@'; const int from = one ? std::atoi(name.c_str() + 5) : std::atoi(name.c_str() + 4) * 10, to = std::min(humans::castCount(), from + (one ? 1 : 10)); float x = 0.12f;
+        for (int i = from; i < to; ++i) { humans::Outfit w; w.cast = i; w.castDress = w.castHair = name.find('+') == std::string::npos ? 0 : std::atoi(name.c_str() + name.find('+')); if (name.find(',') != std::string::npos) w.castHair = std::atoi(name.c_str() + name.find(',') + 1); humans::Stance st; st.still = true; for (int s = 0; s < 2; ++s) { st.elbow[s] = 0.25f; st.splay[s] = 0.10f; } mb.pushMatrix(); mb.translate({x, 0, 0.1f}); mb.scale(0.52f); humans::build(mb, {}, w, st, 2); mb.popMatrix(); x += 0.235f; }
+        widthOut = one ? 0.24f : x; depthOut = 0.2f; return true;
     }
     if (name.rfind("vehicle:", 0) == 0) {
         // The kinds asked for by number, each from in front and from behind.
@@ -411,6 +412,13 @@ bool build(const std::string& name, MeshBuilder& mb, float& widthOut, float& dep
         return true;
     }
 
+    if (name.rfind("crop:", 0) == 0) {
+        // One crop close to: "crop:Wheat", or "crop:Wheat:2" for the third stage.
+        const std::string rest = name.substr(5); const size_t cut = rest.find(':'); const int stage = cut == std::string::npos ? cropmesh::kStageCount - 1 : std::atoi(rest.c_str() + cut + 1);
+        for (const CropDef& def : cropdb::all()) if (def.displayName == rest.substr(0, cut)) { for (int i = 0; i < 2; ++i) { mb.addFlatQuad({float(i) + 0.5f, 0.002f, 0.5f}, 1.0f, 1.0f, palette::Soil); mb.pushMatrix(); mb.translate({float(i) + 0.5f, 0, 0.5f}); cropmesh::build(mb, def.type, stage, 41 + i, i == 0); mb.popMatrix(); } }
+        widthOut = 2.0f; depthOut = 1.0f; return true;
+    }
+    if (name == "hedge") { Rng rng(5); nature::hedge(mb, {0.5f, 0, 0.3f}, {0.8f, 0.16f, 0.075f}, palette::hex("4E7A3E"), rng); nature::hedge(mb, {0.1f, 0, 0.6f}, {0.075f, 0.16f, 0.6f}, palette::hex("4E7A3E"), rng); widthOut = 1.0f; depthOut = 0.8f; return true; }
     if (name == "crops") {
         // Every crop at full growth, one tile each, on a strip of soil.
         // One long row: a crop is built for a single tile, so it is shown at

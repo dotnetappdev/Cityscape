@@ -35,7 +35,7 @@ struct Surface {
 namespace surfaces {
 // Must match the material switch in kVertexColorLitFS.
 enum Material : uint8_t { Plain = 0, MasonryTex, BrickTex, TileTex, GlassTex,
-                          AsphaltTex, GroundTex, PlasterTex, FeltTex, LampTex, LeafTex, PaveTex, RoadPaintTex, OldConcreteTex, LeafCardTex, NeedleCardTex };
+                          AsphaltTex, GroundTex, PlasterTex, FeltTex, LampTex, LeafTex, PaveTex, RoadPaintTex, OldConcreteTex, LeafCardTex, NeedleCardTex, PlantTex = 31, HedgeTex = 32, TilthTex = 33 };
 // The materials a city is actually made of.
 inline constexpr Surface Matt     {245,   0,  28, Plain};   // render, plaster, soil
 inline constexpr Surface Stone    {225,   0,  38, MasonryTex};   // masonry, concrete
@@ -118,6 +118,7 @@ public:
     // is outside what is being drawn, as last given to `look`.
     static void look(const Mat4& viewProjection);
     void drawIfSeen() const;
+    static bool sees(const Vec3& lo, const Vec3& hi);   // whether any of this box is
     struct Tally { long long calls = 0, triangles = 0; };
     static Tally tally;                                 // what has been sent to the card
 
@@ -167,6 +168,7 @@ public:
     void scale(const Vec3& s);
     void scale(float s) { scale(Vec3{s, s, s}); }
     const Mat4& matrix() const { return current_; }
+    void apply(const Mat4& m) { current_ = current_ * m; }
 
     // --- primitives ---
     // Winding is counter-clockwise when seen from the front.

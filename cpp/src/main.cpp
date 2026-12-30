@@ -213,6 +213,7 @@ int main(int argc, char** argv) {
     // Bit 0 ground, 1 roads, 2 buildings, 3 scenery, 4 water, 5 agents, 6 UI.
     int layers = 0x7F;   // bit 5 agents, bit 6 interface
 
+    float grownTo = -1.0f;
     for (int i = 1; i < argc; ++i) {
         const char* a = argv[i];
         if      (!std::strcmp(a, "--shot")   && i + 1 < argc) shotPath = argv[++i];
@@ -227,6 +228,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(a, "--dist")  && i + 1 < argc) camDistance = float(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--yaw")   && i + 1 < argc) camYaw   = float(std::atof(argv[++i]));
         else if (!std::strcmp(a, "--pitch") && i + 1 < argc) camPitch = float(std::atof(argv[++i]));
+        else if (!std::strcmp(a, "--grown") && i + 1 < argc) grownTo = float(std::atof(argv[++i]));             // every kind of crop, all as tall as this, 0 to 1
         else if (!std::strcmp(a, "--focus-on") && i + 1 < argc) focusOn = argv[++i];                 // a kind of building, such as stadium
         else if (!std::strcmp(a, "--focus") && i + 2 < argc) {
             focusX = std::atoi(argv[++i]);
@@ -425,7 +427,7 @@ int main(int argc, char** argv) {
         showcaseCamera.setDistanceLimits(0.2f, 900.0f);
         // Frame the whole scene, including its depth, rather than assuming a
         // single row along X.
-        showcaseCamera.setFocus({sceneWidth * 0.5f, showcaseName == "portraits" || showcaseName.rfind("detail", 0) == 0 || showcaseName.rfind("cast", 0) == 0 ? 0.275f : showcaseName.rfind("heads", 0) == 0 || showcaseName.rfind("mood:", 0) == 0 ? 0.98f : showcaseName.rfind("stroll:", 0) == 0 ? 1.15f : showcaseName == "joints" || showcaseName.rfind("clip:", 0) == 0 ? 4.2f : showcaseName.rfind("ways:", 0) == 0 && buildingdb::get(showcaseName.substr(5)) ? buildingmesh::estimateHeight(*buildingdb::get(showcaseName.substr(5))) * 0.5f : showcaseName.rfind("vehicle:", 0) == 0 ? 0.08f : showcaseName == "people" || showcaseName == "doing" || showcaseName == "moving" || showcaseName == "stages" || showcaseName == "variety" ? 0.17f : 1.0f, sceneDepth * 0.5f});
+        showcaseCamera.setFocus({sceneWidth * 0.5f, showcaseName.rfind("crop:", 0) == 0 || showcaseName == "hedge" ? 0.10f : showcaseName == "portraits" || showcaseName.rfind("detail", 0) == 0 || showcaseName.rfind("cast", 0) == 0 ? 0.275f : showcaseName.rfind("heads", 0) == 0 || showcaseName.rfind("mood:", 0) == 0 ? 0.98f : showcaseName.rfind("stroll:", 0) == 0 ? 1.15f : showcaseName == "joints" || showcaseName.rfind("clip:", 0) == 0 ? 4.2f : showcaseName.rfind("ways:", 0) == 0 && buildingdb::get(showcaseName.substr(5)) ? buildingmesh::estimateHeight(*buildingdb::get(showcaseName.substr(5))) * 0.5f : showcaseName.rfind("vehicle:", 0) == 0 ? 0.08f : showcaseName == "people" || showcaseName == "doing" || showcaseName == "moving" || showcaseName == "stages" || showcaseName == "variety" ? 0.17f : 1.0f, sceneDepth * 0.5f});
         showcaseCamera.setDistance(camDistance > 0.0f
                                    ? camDistance
                                    : std::max(sceneWidth, sceneDepth) * 0.9f + 4.0f);
@@ -448,7 +450,7 @@ int main(int argc, char** argv) {
         groundShader.bind();
         applyLighting(groundShader, showcaseLight, showcaseCamera);
         groundShader.set("uWindowsLit", Vec2{0.4f, 0.66f}); groundShader.set("uRoomRays", 4);
-        if (showcaseName == "trees") gl::Disable(gl::CULL_FACE);
+        if (showcaseName == "trees" || showcaseName == "crops" || showcaseName == "growth" || showcaseName.rfind("crop:", 0) == 0) gl::Disable(gl::CULL_FACE);
         mesh.draw();
         platform->present();
 
@@ -776,7 +778,7 @@ int main(int argc, char** argv) {
                     warmupDays, city.population, registry.liveCount(),
                     sim.zones().totalGrown(), sim.zones().totalAbandoned());
     }
-
+    if (grownTo >= 0.0f) { sim.sowFarmland(*grid, city, 99); sim.farms().bringOn(grownTo); std::array<int, 40> said{}; for (int z = 2; z < grid->depth(); z += 5) for (int x = 2; x < grid->width(); x += 5) if (sim.farms().isSown({x, z})) { const CropType c = sim.farms().at({x, z}).crop; if (said[size_t(c) % 40]++ < 2) std::printf("field    : %s at %d %d\n", cropdb::get(c).displayName.c_str(), x, z); } sim.farms().refresh(*grid); }
     if (forcedHour >= 0.0f) {
         city.clockOffset += std::fmod(double(forcedHour) - std::fmod(city.elapsedDays + city.clockOffset, 24.0) + 24.0, 24.0);
         sim.update(*grid, roads, registry, city, CitySimulation::kSecondsPerDay * 0.26f, 1.0f);
@@ -1489,13 +1491,14 @@ int main(int argc, char** argv) {
 
         // Everything solid, in one place, so the shadow pass and the lit pass
         // cannot disagree about what casts and what does not.
+        sim.farms().look(camera.eye());
         auto drawSolidWorld = [&](const Mat4& seenBy) {
             Mesh::look(seenBy);
             if (indoors) { room.drawRoom(false); return; }
             if (elsewhere) { away.drawSolid(); return; }
             if (layers & 0x01) terrainView.drawGround();
             if (layers & 0x02) roads.draw();
-            if (layers & 0x04) { registry.draw(); sim.farms().draw(); }
+            if (layers & 0x04) { registry.draw(); sim.farms().draw(*grid); }
             if (layers & 0x20) { if (player.on() && !inMenu) player.draw(); agents.draw(); movers.draw(); boats.draw(); sites.draw(); crowds.draw(); farms.draw(); graves.draw(); rockets.draw(); if (city.ages.age >= 3) street.draw(); rides.draw(); matchDay.draw(); catastrophe.draw(); }
             // Leaves are flat cards, seen from both sides.
             if (layers & 0x08) { gl::Disable(gl::CULL_FACE); terrainView.drawScenery(); gl::Enable(gl::CULL_FACE); }

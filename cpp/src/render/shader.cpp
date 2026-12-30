@@ -99,7 +99,9 @@ bool Shader::build(const char* name, const char* vertexSource, const char* fragm
     return true;
 }
 
-void Shader::bind() const { if (program_) gl::UseProgram(program_); }
+static const Shader* gBound = nullptr;
+void Shader::bind() const { if (program_) { gl::UseProgram(program_); gBound = this; } }
+const Shader* Shader::bound() { return gBound; }
 
 int Shader::location(const char* uniform) const {
     if (!program_) return -1;

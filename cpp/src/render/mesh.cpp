@@ -160,15 +160,19 @@ void Mesh::look(const Mat4& m) { gLook = m; }
 
 void Mesh::drawIfSeen() const {
     if (!vao_ || indexCount_ == 0) return;
+    if (sees(boundsMin_, boundsMax_)) draw();
+}
+
+bool Mesh::sees(const Vec3& lo, const Vec3& hi) {
     // Outside if all eight corners are past the same edge. The near and far ends
     // do not count: a shadow can fall from beyond them.
     int past[4] = {};
     for (int k = 0; k < 8; ++k) {
-        const Vec4 c = gLook * Vec4{Vec3{k & 1 ? boundsMax_.x : boundsMin_.x, k & 2 ? boundsMax_.y : boundsMin_.y, k & 4 ? boundsMax_.z : boundsMin_.z}, 1.0f};
+        const Vec4 c = gLook * Vec4{Vec3{k & 1 ? hi.x : lo.x, k & 2 ? hi.y : lo.y, k & 4 ? hi.z : lo.z}, 1.0f};
         past[0] += c.x > c.w; past[1] += c.x < -c.w; past[2] += c.y > c.w; past[3] += c.y < -c.w;
     }
-    for (int p : past) if (p == 8) return;
-    draw();
+    for (int p : past) if (p == 8) return false;
+    return true;
 }
 
 // --- MeshBuilder ----------------------------------------------------------

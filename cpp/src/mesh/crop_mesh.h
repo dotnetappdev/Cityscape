@@ -15,6 +15,8 @@ namespace cityscape::cropmesh {
 // growth and more prebuilt meshes.
 inline constexpr int kStageCount = 5;
 
-void build(MeshBuilder& mb, CropType type, int stage, int32_t seed);
+// A square of field with its middle at 0, 0, at the size things really are. `fine`
+// is for walking through; otherwise it has a tenth of the detail.
+void build(MeshBuilder& mb, CropType type, int stage, int32_t seed, bool fine = true);
 
 } // namespace cityscape::cropmesh

@@ -66,6 +66,8 @@ on your own graphics card.
 | ![The amusement park](docs/images/funfair.jpg)<br>The amusement park | ![After dark](docs/images/night.jpg)<br>After dark |
 | ![The airport](docs/images/runway.jpg)<br>The airport | ![The air base](docs/images/air-base.jpg)<br>The air base |
 | ![The railway](docs/images/railway.jpg)<br>The railway | ![A city street](docs/images/street.jpg)<br>A city street |
+| ![A wheat field](docs/images/fields-wheat.jpg)<br>A wheat field | ![Sunflowers](docs/images/fields-sunflowers.jpg)<br>Sunflowers |
+| ![Rows of lettuce](docs/images/fields-cabbage.jpg)<br>Rows of lettuce | ![A vineyard above the sea](docs/images/fields-vines.jpg)<br>A vineyard above the sea |
 | ![Farms and orchards](docs/images/farms.jpg)<br>Farms and orchards | ![Rain](docs/images/rain.jpg)<br>Rain |
 | ![A wide avenue](docs/images/wide-avenue.jpg)<br>A wide avenue, with a turning lane down the middle | ![A tower going up](docs/images/tower-site.jpg)<br>A tower going up |
 | ![Building a house](docs/images/house-site.jpg)<br>Building a house | [A clip of a terrace going up](docs/building-going-up.mp4) |

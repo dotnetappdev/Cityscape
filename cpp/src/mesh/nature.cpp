@@ -235,6 +235,31 @@ void foliage(MeshBuilder& mb, const Vec3& centre, const Vec3& radii, const Color
     }
 }
 
+void hedge(MeshBuilder& mb, const Vec3& foot, const Vec3& size, const Color& c, Rng& rng) {
+    const bool alongX = size.x >= size.z; const float length = alongX ? size.x : size.z, thick = (alongX ? size.z : size.x) * 0.5f, high = size.y; const int parts = std::max(3, int(length / 0.075f));
+    constexpr int kRound = 9; static const float across[kRound] = {-0.92f, -1.04f, -1.02f, -0.80f, 0.0f, 0.80f, 1.02f, 1.04f, 0.92f}, up[kRound] = {0.0f, 0.35f, 0.78f, 0.96f, 1.0f, 0.96f, 0.78f, 0.35f, 0.0f};
+    std::vector<Vec3> p, n; std::vector<Color> tint; const float phase = rng.range(0.0f, 9.0f);
+    for (int i = 0; i <= parts; ++i) {
+        const float u = float(i) / float(parts), x = (u - 0.5f) * length, end = std::min({1.0f, 0.55f + float(std::min(i, parts - i)) * 0.45f}), tall = 1.0f + 0.05f * std::sin(x * 9.0f + phase) + rng.range(-0.035f, 0.035f);
+        for (int k = 0; k < kRound; ++k) {
+            const float a = across[k] * thick * end * (1.0f + rng.range(-0.09f, 0.09f)), y = up[k] * high * tall * (0.93f + 0.07f * end), out = i == 0 ? -0.8f : i == parts ? 0.8f : 0.0f; const Vec3 q = Vec3{across[k] * (k == 4 ? 0.0f : 1.0f), k > 2 && k < 6 ? 1.3f : 0.15f, out};
+            p.push_back(foot + (alongX ? Vec3{x, y, a} : Vec3{a, y, x})); n.push_back((alongX ? Vec3{q.z, q.y, q.x} : Vec3{q.x, q.y, q.z}).normalised()); tint.push_back(palette::shade(c, 0.26f * (1.0f - up[k])));
+        }
+    }
+    Surface leafy = surfaces::Foliage; leafy.material = surfaces::HedgeTex; mb.pushSurface(leafy);
+    const auto tri = [&](size_t a, size_t b, size_t d) { Vec3 q[3] = {p[a], p[b], p[d]}, m[3] = {n[a], n[b], n[d]}; Color t[3] = {tint[a], tint[b], tint[d]}; if (dot(cross(q[1] - q[0], q[2] - q[0]), m[0] + m[1] + m[2]) < 0) { std::swap(q[1], q[2]); std::swap(m[1], m[2]); std::swap(t[1], t[2]); } mb.addCardTriangle(q, m, t, {leafy, leafy, leafy}); };
+    for (int i = 0; i < parts; ++i) for (int k = 0; k + 1 < kRound; ++k) { const size_t a = size_t(i * kRound + k); tri(a, a + 1, a + kRound + 1); tri(a, a + kRound + 1, a + kRound); }
+    // The ends.
+    for (int e : {0, parts}) for (int k = 1; k + 1 < kRound; ++k) { const size_t a = size_t(e * kRound); tri(a, a + size_t(k), a + size_t(k) + 1); }
+    mb.popSurface();
+    // Sprigs the shears missed, so that it has no clean edge against the sky.
+    for (int i = 0; i < int(length / 0.021f); ++i) {
+        const float x = rng.range(-0.5f, 0.5f) * length, round = rng.range(-1.25f, 1.25f), a = std::sin(round) * thick * 0.98f, y = high * (0.90f + 0.09f * std::cos(round)), r = rng.range(0.012f, 0.021f), turn = rng.range(-0.9f, 0.9f), lean = rng.range(-0.5f, 0.5f);
+        const Vec3 out = (alongX ? Vec3{turn * 0.4f, 1.1f, std::sin(round)} : Vec3{std::sin(round), 1.1f, turn * 0.4f}).normalised(), side = Vec3{std::cos(turn * 3.0f), lean * 0.5f, std::sin(turn * 3.0f)}.normalised();
+        card(mb, foot + (alongX ? Vec3{x, y, a} : Vec3{a, y, x}) + out * r * 0.35f, side * r, (out + side * lean * 0.4f).normalised() * r, out, palette::jitter(palette::tint(c, 0.05f), rng, 0.06f), surfaces::LeafCardTex, true);
+    }
+}
+
 Color seasonalLeaf(float season01, Rng& rng) {
     Color c;
     if (season01 < 0.25f)

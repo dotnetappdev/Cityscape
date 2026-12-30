@@ -40,6 +40,11 @@ void main() {
     vec2 p = vSurface.yz * 2.0 - 1.0;
     if (material == 14 && (length(p) > 0.9 || fract(p.x * 2.3 + p.y * 1.1) < 0.3)) discard;
     if (material == 15 && abs(p.y) > (1.0 - p.x) * 0.5) discard;
+    if (material == 31) {
+        int cut = int(vSurface.x * 255.0 + 0.5) / 16;
+        if (cut == 3 || cut == 7) { if (abs(fract(vSurface.y * 14.0) - 0.5) > (vSurface.z > 0.72 && cut == 3 ? 0.30 : 0.14)) discard; }
+        else if (abs(p.y) > sqrt(max(0.0, 1.0 - p.x * p.x))) discard;
+    }
 }
 )GLSL";
 
@@ -73,7 +78,7 @@ void main() {
     // two numbers of sixteen bits.
     vec4 b = floor(aColor * 255.0 + 0.5);
     vTex = vec2(b.x + b.y * 256.0, b.z + b.w * 256.0) / 65535.0;
-    if (int(aSurface.w * 255.0 + 0.5) >= 21) vColor = vec4(1.0);
+    int whose = int(aSurface.w * 255.0 + 0.5); if (whose >= 21 && whose < 31) vColor = vec4(1.0);
     gl_Position = uViewProjection * world;
 }
 )GLSL";
@@ -673,7 +678,7 @@ void main() {
     float roughness = max(vSurface.x, 0.045);
     float metalness = vSurface.y;
     float specular  = vSurface.z;
-    int person = int(vSurface.w * 255.0 + 0.5); if (person == 27) person = 0;      // that one is a sidewalk
+    int person = int(vSurface.w * 255.0 + 0.5); if (person == 27 || person > 30) person = 0;      // that one is a sidewalk
     // Glass with a room behind it says where on the pane this is in place of how rough and how metal.
     bool pane = person == 28; vec2 onPane = vSurface.xy; float paneUp = 0.0, paneWide = 0.0, pixel = 0.0;
     { vec2 du = vec2(dFdx(onPane.x), dFdy(onPane.x)), dv = vec2(dFdx(onPane.y), dFdy(onPane.y)); vec3 px = dFdx(vWorldPos), py = dFdy(vWorldPos);
@@ -709,6 +714,8 @@ void main() {
                 // Everything of the main colour becomes another; what is printed on it, and what is under it, stays.
                 const vec3 kCloth[12] = vec3[12](vec3(0.022, 0.035, 0.085), vec3(0.52, 0.50, 0.46), vec3(0.120, 0.018, 0.026), vec3(0.032, 0.070, 0.048), vec3(0.130, 0.137, 0.145), vec3(0.230, 0.320, 0.430), vec3(0.020, 0.020, 0.023), vec3(0.290, 0.180, 0.055), vec3(0.030, 0.110, 0.125), vec3(0.440, 0.350, 0.260), vec3(0.085, 0.042, 0.095), vec3(0.200, 0.066, 0.034));
                 float usual = max(dot(key.rgb, kGrey), 0.012); vec3 a = (worn + 0.01) / (worn.r + worn.g + worn.b + 0.03), b = (key.rgb + 0.01) / (key.r + key.g + key.b + 0.03);
+                // A bare throat over a brown jacket: the jacket's colour, but far lighter.
+                bare = max(bare, (1.0 - smoothstep(0.10, 0.17, length(usually - vec3(0.55, 0.28, 0.17)))) * smoothstep(1.9, 2.7, light / usual) * smoothstep(0.08, 0.14, light));
                 float same = (1.0 - smoothstep(0.07, 0.16, length(a - b))) * (1.0 - bare) * smoothstep(0.10, 0.28, light / usual); vec3 to = kCloth[(which * 5 + dress * 4 + dress / 3) % 12];
                 worn = mix(worn, to * clamp(light / usual, 0.0, 1.45), same);
             } else if (key.w >= 1.0) worn = mix(worn, dress == 1 ? worn * 0.42 : dress == 2 ? mix(vec3(light), worn, 0.35) * 0.80 : min(mix(vec3(light), worn, 0.8) * vec3(1.55, 1.48, 1.40), vec3(0.75)), 1.0 - bare);
@@ -868,6 +875,68 @@ void main() {
         }
         albedo *= shade;
         roughness = 0.9;
+    }
+    if (material == 31) {
+        // A leaf, or a strip of standing stalks. y runs from the root to the tip, z across.
+        int cut = int(vSurface.x * 255.0 + 0.5) / 16; float u = vSurface.y, a = vSurface.z * 2.0 - 1.0, w = abs(a), foot = max(fwidth(vSurface.y), fwidth(vSurface.z)), shade = 1.0; bool strip = cut == 3 || cut == 7;
+        if (dot(n, v) < 0.0 && !strip) n = -n * vec3(1.0, 0.35, 1.0) + vec3(0.0, 0.25, 0.0);
+        n = normalize(n); metalness = 0.0; specular = 0.10; roughness = cut == 0 ? 0.62 : 0.80;
+        if (strip) {
+            // u goes along the row here, and the height is z.
+            float high = vSurface.z, lanes = 14.0, wide = fwidth(u) * lanes, x = u * lanes, id = floor(x); vec3 h = fract(sin(vec3(id, id + 41.0, id + 83.0) * 12.9898 + floor(vWorldPos.y * 0.5)) * 43758.5453); float top = 0.80 + 0.20 * h.x; bool ears = cut == 3;
+            if (wide > 0.55) {
+                // Too far off to tell one stalk from the next.
+                if (high > 0.72 + 0.28 * vnoise(vec2(x * 0.7, vWorldPos.z * 9.0 + vWorldPos.x * 7.0))) discard; shade = 0.42 + 0.62 * high;
+            } else {
+                float bend = (h.y - 0.5) * 0.55 * high * high, d = fract(x) - 0.5 - bend, t = high / top; if (t > 1.0) discard;
+                float half_ = 0.055 + wide * 0.25; bool on = abs(d) < half_ && t < 0.98; shade = 0.45 + 0.55 * high;
+                // Long thin leaves come off either side of the stalk.
+                float k = fract(high * 2.6 + h.z), sidew = (h.y > 0.5 ? 1.0 : -1.0) * (fract(floor(high * 2.6 + h.z) * 0.5) > 0.25 ? 1.0 : -1.0), blade = abs(d - sidew * (0.04 + 0.40 * k - 0.16 * k * k)); if (blade < (ears ? 0.055 : 0.085) * (1.1 - k) + wide * 0.18 && high < (ears ? 0.72 : 1.0)) { on = true; shade = 0.55 + 0.50 * high + 0.12 * k; }
+                if (ears && t > 0.70) {
+                    float e = (t - 0.70) / 0.30, body = 0.17 * sqrt(max(0.0, sin(3.1416 * clamp(e * 1.02 + 0.04, 0.0, 1.0)))), grainy = abs(fract(e * 7.0 + (d > 0.0 ? 0.5 : 0.0)) - 0.5);
+                    if (abs(d) < body * (0.80 + 0.45 * grainy)) { on = true; shade = 0.72 + 0.55 * grainy + 0.22 * (0.5 - abs(d) / max(body, 0.01)); }
+                    else if (e > 0.25 && abs(d) < 0.30 && abs(fract(d * 11.0 + e * sign(d) * 1.2) - 0.5) < 0.09 + wide) { on = true; shade = 1.12; }      // whiskers
+                }
+                if (!on) discard;
+            }
+        } else {
+            float edge = 1.0, vein = 1.0, rib = smoothstep(0.075, 0.03, w) * (1.0 - 0.6 * u);
+            if (cut == 0) { edge = pow(max(0.0, sin(3.1416 * pow(clamp(u * 0.94 + 0.03, 0.0, 1.0), 0.62))), 0.45); edge *= 0.93 + 0.07 * sin(u * 34.0 + a * 5.0); vein = fract(u * 5.0 - w * 1.9); }
+            else if (cut == 1) { edge = pow(max(0.0, sin(3.1416 * pow(u, 0.72))), 0.78); edge *= foot < 0.12 ? 0.92 + 0.08 * abs(fract(u * 11.0) * 2.0 - 1.0) : 0.95; vein = fract(u * 7.0 - w * 1.8); }
+            else if (cut == 2) { edge = min(1.0, 0.55 + u * 3.0) * (1.0 - u * u * u); vein = fract(w * 5.0); }
+            else if (cut == 4) {
+                // Leaflets either side of a stalk, each of them cut again.
+                float k = u * 7.0, c = fract(k - w * 0.55) - 0.5, reach = (1.0 - u) * 1.15 + 0.12; reach *= smoothstep(0.0, 0.18, u);
+                float leaflet = 0.46 * (1.0 - pow(w / max(reach, 0.02), 2.0)) * (foot < 0.10 ? 0.72 + 0.28 * abs(fract(w * 9.0) * 2.0 - 1.0) : 0.9); if (w > 0.045 + foot * 0.3 && (w > reach || abs(c) > leaflet)) discard; edge = 2.0; shade = 0.86 + 0.28 * (0.5 - abs(c));
+            }
+            else if (cut == 5) { vec2 q = vec2(u - 0.34, a * 0.5); float r = length(q), t = atan(q.y, q.x), lobe = 0.43 + 0.065 * cos(t * 5.0) + 0.018 * cos(t * 35.0); if (abs(t) > 2.75) lobe *= 0.55; if (r > lobe * (0.86 + 0.34 * max(0.0, cos(t)))) discard; edge = 2.0; vein = abs(fract(t * 0.7958 + 0.5) - 0.5) * 2.0 * r * 5.0; rib = 0.0; if (vein > 1.0) vein = 1.0; }
+            else { edge = pow(max(0.0, sin(3.1416 * pow(u * 0.96 + 0.04, 0.85))), 0.7); vein = fract(w * 4.0); }
+            if (w > edge) discard;
+            float seen = 1.0 - smoothstep(0.05, 0.22, foot), line = smoothstep(0.16, 0.03, min(vein, 1.0 - vein));
+            shade *= 0.90 + 0.16 * u + seen * (0.10 * vein - 0.05); albedo = mix(albedo, albedo * 1.35 + vec3(0.022, 0.028, 0.012), seen * (cut == 6 ? 0.0 : cut == 0 ? 0.75 : 0.42) * max(line * 0.6, rib));
+            shade *= 0.94 + 0.12 * vnoise(vWorldPos.xz * 220.0 + vWorldPos.y * 90.0);
+        }
+        // Light comes through a leaf from behind, and little of it gets down between the plants.
+        float through = max(0.0, -dot(n, l)) * max(0.0, dot(-v, l)); if (cut != 6) albedo = mix(vec3(dot(albedo, vec3(0.30, 0.59, 0.11))), albedo, 0.80) * vec3(0.80, 0.76, 0.86); albedo *= shade * (1.0 + 0.5 * through);
+    }
+    if (material == 33) {
+        // Ploughed earth: ridges along x, clods, and damper down in the furrows.
+        float at = vWorldPos.z * 10.0 + 0.5 + 0.10 * (vnoise(vWorldPos.xz * vec2(3.0, 9.0)) - 0.5), wide = fwidth(at), near = 1.0 - smoothstep(0.25, 0.7, wide), wave = cos(at * 6.2832); float foot = max(fwidth(vWorldPos.x), fwidth(vWorldPos.z)) * 60.0, close = 1.0 - smoothstep(0.4, 1.6, foot);
+        float clod = fbm(vWorldPos.xz * 60.0) - 0.5, crumb = vnoise(vWorldPos.xz * 190.0) - 0.5; vec2 lean = vec2(vnoise(vWorldPos.xz * 60.0 + vec2(0.35, 0.0)) - vnoise(vWorldPos.xz * 60.0 - vec2(0.35, 0.0)), vnoise(vWorldPos.xz * 60.0 + vec2(0.0, 0.35)) - vnoise(vWorldPos.xz * 60.0 - vec2(0.0, 0.35)));
+        n = normalize(n + vec3(0.0, 0.0, 0.42 * sin(at * 6.2832) * near) - vec3(lean.x, 0.0, lean.y) * 0.9 * close);
+        albedo *= (0.92 + 0.16 * wave * near) * (1.0 + (0.55 * clod + 0.35 * crumb) * close) * (0.86 + 0.28 * fbm(vWorldPos.xz * 0.9)); albedo = mix(vec3(dot(albedo, vec3(0.30, 0.59, 0.11))), albedo, 0.72) * 0.74; roughness = 0.95; specular = 0.06; metalness = 0.0;
+    }
+    if (material == 32) {
+        // A clipped hedge: thousands of small leaves, dark in the gaps between them.
+        vec3 an = abs(n); vec2 q = (an.y > 0.72 ? vWorldPos.xz : an.x > an.z ? vWorldPos.zy : vWorldPos.xy) * 175.0; float foot = max(fwidth(q.x), fwidth(q.y)), near = 1.0 - smoothstep(0.35, 1.5, foot), clump = fbm(q * 0.055 + 3.0); vec3 leafy = vec3(0.86);
+        if (near > 0.0) {
+            vec2 cell = floor(q); float best = 9.0, tone = 0.5; vec2 lie = vec2(0.0); float dark = 1.0;
+            for (int y = -1; y <= 1; ++y) for (int x = -1; x <= 1; ++x) { vec2 c = cell + vec2(x, y); vec2 h = fract(sin(vec2(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)))) * 43758.5); float t = h.x * 6.2832; vec2 d = q - c - 0.15 - 0.7 * h, e = vec2(dot(d, vec2(cos(t), sin(t))) * 0.95, dot(d, vec2(-sin(t), cos(t))) * 1.75); float r = dot(e, e) + h.y * 0.10; if (r < best) { best = r; tone = fract(h.x * 7.3 + h.y * 3.1); lie = vec2(cos(t), sin(t)) * (h.y - 0.5) + d * 0.5; dark = abs(dot(d, vec2(-sin(t), cos(t)))); } }
+            leafy = mix(leafy, vec3(0.55 + 0.75 * tone) * smoothstep(0.85, 0.20, best) * (0.90 + 0.10 * smoothstep(0.0, 0.05, dark)) + 0.14, near);
+            vec3 su = an.x > max(an.y, an.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0), sv = an.y > 0.72 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0); n = normalize(n + (su * lie.x + sv * lie.y) * 1.3 * near);
+        }
+        if (abs(dot(n, v)) < 0.22 * vnoise(q * 0.8) * near) discard;
+        albedo *= leafy * (0.62 + 0.62 * clump); albedo = mix(albedo, albedo * vec3(1.25, 1.12, 0.65), clump * clump * 0.45); roughness = 0.78; specular = 0.14; metalness = 0.0;
     }
     if (material == 10) {
         // Break the outline up: thin foliage at the edge lets the sky through.

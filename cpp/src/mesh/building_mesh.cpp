@@ -288,9 +288,9 @@ void garden(MeshBuilder& mb, const Vec3& foot, float doorX, Rng& rng) {
         for (float side : {-1.0f, 1.0f}) {
             const float inner = doorX + side * 0.26f, outer = side * x;
             if ((outer - inner) * side > 0.1f)
-                mb.addGroundedBox({(inner + outer) * 0.5f, 0.0f, z}, {std::fabs(outer - inner), 0.17f, 0.07f}, hedge);
+                nature::hedge(mb, {(inner + outer) * 0.5f, 0.0f, z}, {std::fabs(outer - inner), 0.16f, 0.075f}, hedge, rng);
         }
-        mb.addGroundedBox({-x, 0.0f, 0.0f}, {0.07f, 0.17f, z * 2.0f}, hedge);
+        nature::hedge(mb, {-x, 0.0f, 0.0f}, {0.075f, 0.16f, z * 2.0f}, hedge, rng);
     }
     mb.popSurface();
     if (rng.chance(0.6f)) {
@@ -1395,8 +1395,7 @@ void cemetery(MeshBuilder& mb, const Vec3& foot, Rng& rng) {
         }
 
     // Boundary hedge.
-    mb.addBox({0.0f, 0.2f,  foot.z * 0.48f}, {foot.x * 0.96f, 0.4f, 0.1f}, palette::BushGreen);
-    mb.addBox({0.0f, 0.2f, -foot.z * 0.48f}, {foot.x * 0.96f, 0.4f, 0.1f}, palette::BushGreen);
+    for (float e : {-1.0f, 1.0f}) nature::hedge(mb, {0.0f, 0.0f, e * foot.z * 0.48f}, {foot.x * 0.96f, 0.22f, 0.1f}, palette::BushGreen, rng);
 }
 
 void monument(MeshBuilder& mb, const Vec3& foot, Rng& rng) {

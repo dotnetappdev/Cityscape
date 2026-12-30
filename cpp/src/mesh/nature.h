@@ -30,6 +30,8 @@ void buildTree(MeshBuilder& mb, TreeKind kind, int32_t seed, float season01 = 0.
 void buildStreetTree(MeshBuilder& mb, int32_t seed, bool narrow, const Vec3& away, float season01 = 0.35f);
 
 // Canopy colour for the time of year.
+// A clipped hedge, `size` long and thick with its foot at `foot`: soft-edged, and not quite straight.
+void hedge(MeshBuilder& mb, const Vec3& foot, const Vec3& size, const Color& c, Rng& rng);
 Color seasonalLeaf(float season01, Rng& rng);
 
 // A mass of leaves: a dark heart with sprays of foliage all over it. `twoSided`

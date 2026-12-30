@@ -1,5 +1,7 @@
 #include "farming/farming_system.h"
 #include "mesh/crop_mesh.h"
+#include "platform/gl.h"
+#include "render/shader.h"
 #include "world/gridmath.h"
 
 #include <algorithm>
@@ -257,6 +259,11 @@ bool FarmingSystem::refresh(const WorldGrid& grid, int most) {
     return false;
 }
 
+Mat4 FarmingSystem::lie(const WorldGrid& grid, int x, int z) {
+    const float a = grid.getCorner(x, z), b = grid.getCorner(x + 1, z), c = grid.getCorner(x, z + 1), d = grid.getCorner(x + 1, z + 1);
+    Mat4 m = Mat4::translation({float(x) + 0.5f, (a + b + c + d) * 0.25f + 0.008f, float(z) + 0.5f}); m.m[1] = (b + d - a - c) * 0.5f; m.m[9] = (c + d - a - b) * 0.5f; return m;
+}
+
 void FarmingSystem::rebuildChunk(const WorldGrid& grid, int chunkIndex) {
     const int cx = chunkIndex % chunksX_;
     const int cz = chunkIndex / chunksX_;
@@ -274,21 +281,44 @@ void FarmingSystem::rebuildChunk(const WorldGrid& grid, int chunkIndex) {
             const uint8_t stage = stageFor(f.growth);
             f.renderedStage = stage;
 
-            const float y = grid.get(x, z).height;
-            builder_.pushMatrix();
-            builder_.translate(float(x) + 0.5f, y + 0.02f, float(z) + 0.5f);
+            builder_.pushMatrix(); builder_.apply(lie(grid, x, z));
             // Seeded from the tile so a field is varied but stable: re-meshing
             // must not reshuffle every plant.
             cropmesh::build(builder_, f.crop, stage,
-                            seed_ ^ int32_t(uint32_t(x) * 73856093u ^ uint32_t(z) * 19349663u));
+                            seed_ ^ int32_t(uint32_t(x) * 73856093u ^ uint32_t(z) * 19349663u), false);
             builder_.popMatrix();
         }
 
     builder_.toMesh(chunks_[size_t(chunkIndex)]);
+
+    // The earth: the same two triangles as the ground it covers, a hair above them.
+    builder_.clear(); Surface tilth = surfaces::Foliage; tilth.material = surfaces::TilthTex; builder_.pushSurface(tilth); if (earth_.size() != chunks_.size()) earth_.resize(chunks_.size());
+    for (int z = minZ; z < maxZ; ++z) for (int x = minX; x < maxX; ++x) {
+        const CropType crop = farm_[size_t(index({x, z}))].crop; const Tile& on = grid.at(x, z); if (crop == CropType::Pasture || crop == CropType::Rice || (crop == CropType::Fallow && on.zone != ZoneType::Farmland) || on.isOccupied() || on.hasRoad() || on.isWater()) continue;
+        const float a = grid.getCorner(x, z), b = grid.getCorner(x + 1, z), c = grid.getCorner(x, z + 1), d = grid.getCorner(x + 1, z + 1), up = 0.006f, fx = float(x), fz = float(z); const Vec3 p{fx, a + up, fz}, q{fx + 1, b + up, fz}, r{fx, c + up, fz + 1}, s{fx + 1, d + up, fz + 1}, n = Vec3{(a + c - b - d) * 0.5f, 1.0f, (a + b - c - d) * 0.5f}.normalised();
+        const Color earth = lerp(palette::hex("6B4C34"), palette::hex("7D5F45"), float((uint32_t(x / 5) * 7u + uint32_t(z / 5) * 13u) % 8u) / 8.0f);
+        if (std::fabs(a - d) <= std::fabs(b - c)) { builder_.addSmoothTriangle({p, r, s}, {n, n, n}, {earth, earth, earth}); builder_.addSmoothTriangle({p, s, q}, {n, n, n}, {earth, earth, earth}); }
+        else { builder_.addSmoothTriangle({p, r, q}, {n, n, n}, {earth, earth, earth}); builder_.addSmoothTriangle({r, s, q}, {n, n, n}, {earth, earth, earth}); }
+    }
+    builder_.popSurface(); builder_.toMesh(earth_[size_t(chunkIndex)]);
 }
 
-void FarmingSystem::draw() const {
-    for (const Mesh& m : chunks_) m.drawIfSeen();
+void FarmingSystem::draw(const WorldGrid& grid) {
+    constexpr float kNear = 7.0f; const Shader* shader = Shader::bound(); gl::Disable(gl::CULL_FACE);                       // a leaf has two sides
+    for (size_t i = 0; i < chunks_.size(); ++i) {
+        if (i < earth_.size() && !earth_[i].empty()) earth_[i].drawIfSeen();
+        if (chunks_[i].empty()) continue; const int x0 = int(i) % chunksX_ * kChunkSize, z0 = int(i) / chunksX_ * kChunkSize; const float far = std::hypot(eye_.x - clampf(eye_.x, float(x0), float(x0 + kChunkSize)), eye_.z - clampf(eye_.z, float(z0), float(z0 + kChunkSize)));
+        const float ground = grid.get(std::min(x0 + kChunkSize / 2, width_ - 1), std::min(z0 + kChunkSize / 2, depth_ - 1)).height; if (!shader || far > kNear || eye_.y - ground > kNear) { chunks_[i].drawIfSeen(); continue; }
+        for (int z = z0; z < std::min(z0 + kChunkSize, depth_); ++z) for (int x = x0; x < std::min(x0 + kChunkSize, width_); ++x) {
+            const FarmTile& f = farm_[size_t(index({x, z}))]; if (f.crop == CropType::Fallow) continue; const float y = grid.get(x, z).height; if (!Mesh::sees({float(x) - 0.1f, y, float(z) - 0.1f}, {float(x) + 1.1f, y + 0.7f, float(z) + 1.1f})) continue;
+            const uint32_t h = (uint32_t(x) * 73856093u ^ uint32_t(z) * 19349663u ^ uint32_t(seed_)) * 2654435761u; const bool fine = std::hypot(eye_.x - float(x) - 0.5f, eye_.z - float(z) - 0.5f) < 4.5f && eye_.y - y < 4.5f; const size_t which = ((size_t(f.crop) * cropmesh::kStageCount + stageFor(f.growth)) * 3 + (h >> 10) % 3u) * 2 + (fine ? 1 : 0);
+            if (models_.size() <= which) models_.resize(which + 1); if (!models_[which]) { models_[which] = std::make_unique<Mesh>(); builder_.clear(); cropmesh::build(builder_, f.crop, stageFor(f.growth), int32_t(which / 2) * 977 + 31, fine); builder_.toMesh(*models_[which]); }
+            // Rows run the same way all over a field, so a square may only be turned end for end.
+            shader->set("uModel", lie(grid, x, z) * Mat4::rotationY(h >> 20 & 1u ? kPi : 0.0f)); models_[which]->draw();
+        }
+        shader->set("uModel", Mat4::identity());
+    }
+    gl::Enable(gl::CULL_FACE);
 }
 
 } // namespace cityscape

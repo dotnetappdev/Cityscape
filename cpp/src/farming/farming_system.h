@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -71,7 +72,11 @@ public:
 
     // Redraws what has grown, up to `most` blocks of it. True if there is more to do.
     bool refresh(const WorldGrid& grid, int most = -1);
-    void draw() const;
+    // One of every crop, all brought on to the same point, for pictures and tests.
+    void bringOn(float growth) { const auto& all = cropdb::all(); for (size_t i = 0; i < farm_.size(); ++i) if (farm_[i].crop != CropType::Fallow) { const size_t x = i % size_t(width_), z = i / size_t(width_); farm_[i].growth = growth; farm_[i].crop = all[1 + (x / 5 * 7 + z / 5 * 3) % (all.size() - 1)].type; } std::fill(chunkDirty_.begin(), chunkDirty_.end(), 1); }
+    // Where it is being looked at from: fields close by are drawn plant by plant.
+    void look(const Vec3& eye) { eye_ = eye; }
+    void draw(const WorldGrid& grid);
 
     static float seasonGrowthFactor(Season season);
 
@@ -91,7 +96,10 @@ private:
     std::vector<uint8_t> chunkDirty_;
     int chunksX_ = 0, chunksZ_ = 0;
 
-    MeshBuilder builder_;
+    static Mat4 lie(const WorldGrid& grid, int x, int z);   // a square laid along the slope it is on
+    std::vector<Mesh> earth_;                               // the ploughed ground under each chunk
+    MeshBuilder builder_; Vec3 eye_{1e9f, 0, 1e9f};
+    std::vector<std::unique_ptr<Mesh>> models_;         // a square of each crop, at each stage, three ways
     int32_t seed_ = 0;
 };
 
