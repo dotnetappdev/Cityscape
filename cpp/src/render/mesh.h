@@ -154,6 +154,7 @@ public:
     void clear();
     // While this is set, panes of glass have a room behind them: 1 an office, 2 a home, 3 a shop,
     // 4 a classroom, 5 a ward, 0 nothing.
+    // 8 and up are halls, all one behind the front: bowling, arcade, gym, foyer.
     void setRooms(int kind) { rooms_ = kind; }
     int  rooms() const { return rooms_; }
 

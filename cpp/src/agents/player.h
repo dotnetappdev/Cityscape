@@ -26,7 +26,7 @@ class Player {
 public:
     enum class Mode : uint8_t { Off = 0, Walk, Drive, Fly, Inside, Shift, Sport, Watch };
     enum class Craft : uint8_t { Car = 0, Helicopter, Light, Airliner, Jet };
-    enum class Game : uint8_t { Penalties = 0, IceShots, Hoops, FieldGoals, Batting, Golf, Rally, Range, Count };
+    enum class Game : uint8_t { Penalties = 0, IceShots, Hoops, FieldGoals, Batting, Golf, Rally, Range, MiniGolf, Count };
     enum class Cue : uint8_t { None = 0, Step, Kick, Goal, Miss, Crash, Splash, Cash, Horn, Door, Whistle, Bell, Roll, Pins };
 
     struct Controls {
@@ -121,6 +121,10 @@ private:
     void nextStop(World& w);
     void finishShift(World& w, float quality);
     void setBall(World& w);
+    bool golfing() const { return game_ == Game::Golf || game_ == Game::Range || game_ == Game::MiniGolf; }
+    bool putting() const;
+    void swingClub(World& w, float dt);
+    void miniGolf(World& w, const Controls& c, float dt);
     void struck(World& w);
     void result(World& w, bool good, const std::string& says);
     void wakeInHospital(World& w, const std::string& why);
@@ -145,6 +149,7 @@ private:
     int role_ = 0; bool round_ = false; int stop_ = 0, stops_ = 0; Vec3 target_{}; std::string targetName_, jobName_; float needle_ = 0, zone_ = 0.5f, wait_ = 0, earned_ = 0; int hits_ = 0; int32_t workplace_ = -1;
     // Sport, in the venue's own space.
     Game  game_ = Game::Penalties; int goes_ = 0, score_ = 0, hole_ = 0, strokes_ = 0; Vec3 ball_{}, vel_{}, spot_{}, goal_{}; float aim_ = 0, power_ = 0, sway_ = 0, keeper_ = 0, keeperTo_ = 0, flight_ = -1, after_ = 0, lean_ = 0, pitchFor_ = 1; bool charging_ = false, scored_ = false; Vec3 rally_{};
+    float club_ = 0; int swinging_ = 0; int parSoFar_ = 0; float reach_[2] = {};      // how far through the swing: 1 on the way down, 2 after the ball has gone
     // Watching a match.
     Vec3 seat_{}; float seatYaw_ = 0;
 

@@ -1574,7 +1574,7 @@ namespace { void draw(MeshBuilder& mb, const BuildingDef& def, int32_t seed, con
 
 // What is behind the windows: 1 desks, 2 a living room, 3 shelves, 4 a class, 5 beds, 0 leave the glass plain.
 static int roomsIn(const BuildingDef& d) {
-    using A = BuildingArchetype; if (d.id == "bank") return 1;
+    using A = BuildingArchetype; if (d.id == "bank") return 1; if (d.id == "bowling") return 8; if (d.id == "arcade") return 9; if (d.id == "gym") return 10; if (d.id == "cinema" || d.id == "multiplex") return 11;
     switch (d.archetype) {
         case A::Cottage: case A::House: case A::Townhouse: case A::ApartmentBlock: case A::Farmhouse: return 2;
         case A::Shop: case A::BigBox: case A::Market: return 3;

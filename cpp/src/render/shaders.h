@@ -282,6 +282,87 @@ Look roomAt(vec3 ro, vec3 rd, float W, float H, float D, int kind, float id, flo
 }
 )GLSL"
 
+// Halls that run the whole width of a front: a bowling alley, an arcade, a gym or a cinema's
+// foyer. x is a place in the street rather than in the pane, so every pane along the front
+// looks into the same hall. What repeats is found from where the line of sight reaches it.
+#define CITYSCAPE_HALL_GLSL R"GLSL(
+// Somebody with their back to the glass, on their feet.
+void turned(inout Look l, vec3 ro, vec3 rd, vec3 at, float who) { const vec3 F = vec3(-1.0, 1.0, -1.0); float was = tBest; body(l, ro * F, rd * F, at * F, 0.86, false, who); if (tBest < was) nBest *= F; }
+vec3 neonOf(float h) { return h < 0.25 ? vec3(1.0, 0.16, 0.45) : h < 0.5 ? vec3(0.12, 0.50, 1.0) : h < 0.75 ? vec3(1.0, 0.68, 0.08) : vec3(0.15, 0.85, 0.40); }
+Look hallAt(vec3 ro, vec3 rd, float H, float D, int sort, float id, float busy, float t_, out vec3 p, out vec3 n) {
+    vec3 inv = 1.0 / (rd + vec3(1e-5) * (vec3(1.0) - abs(sign(rd)))); Look l; l.glow = 0.0; l.col = vec3(0.1); vec3 m; float t; float slope = rd.x * inv.z;
+    float up = rd.y > 0.0 ? (H - ro.y) * inv.y : -ro.y * inv.y, back = ((rd.z > 0.0 ? D : -1.0) - ro.z) * inv.z; tBest = min(up, back); p = ro + rd * tBest;
+    if (tBest == up) {
+        nBest = vec3(0.0, -sign(rd.y), 0.0);
+        if (rd.y > 0.0) { l.col = sort == 2 ? vec3(0.22) : sort == 3 ? vec3(0.30, 0.20, 0.16) : vec3(0.05, 0.045, 0.09); if (sort < 2) { float q = abs(fract(p.x / 2.4) - 0.5); if (q < 0.03) { l.col = neonOf(fract(floor(p.x / 2.4) * 0.37)); l.glow = 0.8; } } else { vec2 g = abs(fract(p.xz / vec2(2.2, 1.8)) - 0.5); if (sort == 2 ? g.x < 0.30 && g.y < 0.05 : length(g) < 0.07) { l.col = vec3(1.0, 0.92, 0.80); l.glow = 0.9; } } }
+        else if (sort == 0) {
+            // Carpet, then boards, then the lanes with a gutter either side.
+            float x = fract(p.x / 1.76) * 1.76 - 0.88, board = hash21(vec2(floor(p.x / 0.10), floor(p.z / 2.0)));
+            if (p.z < 4.4) { vec2 c = floor(p.xz * 5.0); l.col = hash21(c) > 0.93 ? neonOf(hash21(c + 7.0)) * 0.7 : vec3(0.045, 0.035, 0.12); } else if (p.z < 8.0) l.col = vec3(0.50, 0.34, 0.18) * (0.88 + 0.2 * board);
+            else { l.col = abs(x) < 0.53 ? vec3(0.66, 0.46, 0.25) * (0.90 + 0.16 * board) : abs(x) < 0.76 ? vec3(0.05, 0.055, 0.07) : vec3(0.08, 0.07, 0.16); if (abs(x) > 0.80) { l.col = neonOf(fract(floor(p.x / 1.76 + 0.5) * 0.25 + 0.1)); l.glow = 0.8; } if (abs(x) < 0.50 && abs(p.z - 10.6 + abs(x) * 0.7) < 0.10 && fract(x / 0.13 + 0.5) < 0.45) l.col = vec3(0.10, 0.05, 0.03); }
+        } else if (sort == 1) { vec2 c = floor(p.xz * 4.0); float h = hash21(c); vec2 q = fract(p.xz * 4.0) - 0.5; l.col = h > 0.80 && dot(q, q) < 0.12 ? neonOf(fract(h * 31.0)) * 0.55 : vec3(0.055, 0.04, 0.11); }
+        else if (sort == 2) l.col = p.z > 5.0 ? vec3(0.42, 0.27, 0.14) * (0.9 + 0.2 * hash21(vec2(floor(p.x * 6.0), floor(p.z * 0.7)))) : vec3(0.070, 0.074, 0.080) * (0.8 + 0.5 * hash21(floor(p.xz * 30.0)));
+        else { vec2 q = abs(fract(p.xz / 0.9) - 0.5); l.col = q.x + q.y < 0.22 ? vec3(0.42, 0.26, 0.07) : vec3(0.26, 0.025, 0.035); }
+    } else {
+        nBest = vec3(0.0, 0.0, -1.0);
+        if (sort == 0) {
+            // The pins in the light under the hood, and the picture above them.
+            float x = fract(p.x / 1.76) * 1.76 - 0.88, y = p.y;
+            if (y < 0.86) { l.col = vec3(0.012); if (abs(x) < 0.53 && y < 0.40) { float row = abs(fract(x / 0.152 + 0.5) - 0.5) * 0.152, w = y < 0.20 ? 0.032 + 0.028 * sin(y * 15.0) : y < 0.28 ? 0.026 : 0.030; if (row < w && y < 0.38) { l.col = abs(y - 0.265) < 0.018 ? vec3(0.75, 0.05, 0.04) : vec3(0.95, 0.94, 0.90); l.glow = 0.8; } } if (y > 0.80) { l.col = vec3(1.0, 0.94, 0.80); l.glow = 0.9; } }
+            else { vec2 q = vec2(fract(p.x / 7.04) * 7.04 - 3.52, y - 0.9); float a = atan(q.y, q.x) / 0.1963; l.col = fract(a * 0.5) < 0.5 ? vec3(0.20, 0.07, 0.42) : vec3(0.075, 0.03, 0.20); if (length(q) < 0.65) l.col = vec3(1.0, 0.20, 0.42); if (y > H - 0.35) l.col = vec3(0.10, 0.45, 0.90); l.glow = 0.55; }
+        } else if (sort == 1) { l.col = vec3(0.09, 0.05, 0.20); float y = abs(p.y - 2.62); if (y < 0.05) { l.col = neonOf(0.1); l.glow = 0.8; } else if (abs(p.y - 2.80) < 0.035) { l.col = neonOf(0.3); l.glow = 0.8; } }
+        else if (sort == 2) { float q = abs(fract(p.x / 1.5) - 0.5); l.col = p.y > 0.5 && p.y < 2.3 ? (q > 0.485 ? vec3(0.15) : vec3(0.30, 0.34, 0.37) * (0.8 + 0.2 * p.y)) : vec3(0.50, 0.17, 0.04); }
+        else {
+            // Film posters in lit frames, with a door to the screens every so often.
+            float c = floor(p.x / 1.5), h = hash21(vec2(c, 4.0)); vec2 q = vec2(abs(fract(p.x / 1.5) - 0.5) * 1.5, p.y); l.col = vec3(0.24, 0.05, 0.06); if (mod(c, 4.0) == 0.0) { if (q.x < 0.62 && q.y < 2.2) l.col = q.x < 0.02 || q.x > 0.56 ? vec3(0.45, 0.30, 0.10) : vec3(0.10, 0.02, 0.02); else if (q.x < 0.5 && q.y < 2.55) { l.col = vec3(1.0, 0.75, 0.30); l.glow = 0.8; } }
+            else if (q.x < 0.50 && q.y > 0.75 && q.y < 2.25) { vec2 e = vec2(q.x, q.y - 1.65); l.col = q.x > 0.45 || q.y < 0.80 || q.y > 2.20 ? vec3(0.50, 0.34, 0.12) : length(e) < 0.24 ? vec3(1.0, 0.82, 0.50) : q.y < 1.15 && fract(q.y * 9.0) > 0.5 && q.x < 0.32 ? vec3(0.85) : mix(neonOf(h), vec3(0.10, 0.08, 0.16), 0.35 + 0.4 * (2.2 - q.y)); l.glow = q.x > 0.45 ? 0.0 : 0.6; }
+        }
+    }
+    // The nearest of a row of things `gap` apart whose fronts are at depth z.
+    #define ROW(deep_, gap) ((gap) * (floor((ro.x + slope * ((deep_) - ro.z)) / (gap)) + 0.5))
+    float side = rd.x < 0.0 ? -1.0 : 1.0;
+    if (sort == 0) {
+        // Seats, the machines that send the balls back, screens over the lanes, and people.
+        t = hitBox(ro, inv, vec3(ro.x, 0.22, 5.0), vec3(90.0, 0.22, 0.26), m); vec3 q = ro + rd * t; float seat = floor(q.x / 0.68); vec3 cloth = mod(seat, 2.0) < 0.5 ? vec3(0.55, 0.05, 0.04) : vec3(0.03, 0.28, 0.30); put(l, t, m, cloth, 0.0);
+        t = hitBox(ro, inv, vec3(ro.x, 0.68, 4.76), vec3(90.0, 0.26, 0.05), m); q = ro + rd * t; seat = floor(q.x / 0.68); cloth = mod(seat, 2.0) < 0.5 ? vec3(0.55, 0.05, 0.04) : vec3(0.03, 0.28, 0.30); put(l, t, m, abs(fract(q.x / 0.68) - 0.5) > 0.47 ? vec3(0.02) : cloth, 0.0);
+        float x = ROW(6.2, 3.52); for (int i = 0; i < 2; ++i) { t = hitBox(ro, inv, vec3(x, 0.38, 6.4), vec3(0.23, 0.38, 0.8), m); put(l, t, m, vec3(0.50, 0.05, 0.05), 0.0); for (int k = 0; k < 4; ++k) { t = hitEgg(ro, rd, vec3(x + (k % 2 == 0 ? 0.07 : -0.07), 0.86, 5.9 + 0.23 * float(k)), vec3(0.109), m); put(l, t, m, neonOf(fract(float(k) * 0.27 + x)) * 0.6, 0.0); } x += side * 3.52; }
+        t = hitBox(ro, inv, vec3(ROW(8.2, 1.76), 2.80, 8.2), vec3(0.72, 0.30, 0.04), m); q = ro + rd * t; { float c = fract(q.x / 1.76) * 1.76 - 0.88, y = q.y - 2.80; bool in_ = abs(c) < 0.68 && abs(y) < 0.26; vec3 s = y > 0.12 ? vec3(0.12, 0.35, 0.80) : vec3(0.03, 0.05, 0.16); if (y < 0.10 && fract(c / 0.136) > 0.12 && hash21(floor(vec2(c / 0.034, y / 0.05)) + floor(q.x / 1.76)) > 0.62) s = vec3(0.95, 0.85, 0.40); put(l, t, m, in_ ? s : vec3(0.02), in_ ? 0.8 : 0.0); }
+        for (int i = 0; i < 2; ++i) { float at = ROW(7.2, 1.76) + side * 1.76 * float(i), h = hash21(vec2(floor(at / 1.76), id)); if (h < 0.75 * busy) turned(l, ro, rd, vec3(at + 0.3 * sin(t_ * 0.3 + h * 40.0), 0.0, 7.0 + 0.5 * sin(t_ * 0.5 + h * 60.0)), h * 90.0 + 3.0); at = ROW(5.0, 0.68) + side * 0.68 * float(i); h = hash21(vec2(floor(at / 0.68), id + 5.0)); if (h < 0.38 * busy) body(l, ro, rd, vec3(at, 0.0, 5.02), 0.44, true, h * 70.0 + 9.0); }
+        float at = ROW(2.2, 3.1), h = hash21(vec2(floor(at / 3.1), id + 2.0)); if (h < 0.5 * busy) body(l, ro, rd, vec3(at + 1.6 * (h - 0.25), 0.0, 2.0 + h), 0.86, false, h * 50.0);
+    } else if (sort == 1) {
+        // Rows of machines, each playing to itself or to somebody.
+        for (int row = 0; row < 2; ++row) for (int i = 0; i < 2; ++i) {
+            float z = 2.7 + 3.0 * float(row), at = ROW(z - 0.3, 1.10) + side * 1.10 * float(i), k = floor(at / 1.10), h = hash21(vec2(k, float(row) * 3.0 + id)); if (h > 0.90) continue; vec3 paint = neonOf(fract(h * 17.0)) * 0.42 + 0.02;
+            t = hitBox(ro, inv, vec3(at, 0.46, z + 0.10), vec3(0.36, 0.46, 0.40), m); vec3 q = ro + rd * t - vec3(at, 0.46, z); put(l, t, m, abs(m.z) > 0.5 && abs(q.x) < 0.17 && abs(q.y + 0.10) < 0.20 ? vec3(0.04) : m.y > 0.5 ? (length(vec2(abs(q.x) - 0.16, q.z + 0.18)) < 0.035 ? vec3(0.9, 0.1, 0.1) : vec3(0.05)) : paint, 0.0);
+            t = hitBox(ro, inv, vec3(at, 1.42, z + 0.24), vec3(0.36, 0.50, 0.26), m); q = ro + rd * t - vec3(at, 1.42, z); vec3 col = paint; float glow = 0.0;
+            if (m.z < -0.5) { if (q.y > 0.27) { if (q.y < 0.46) { col = neonOf(fract(h * 29.0)) * (0.5 + 0.5 * step(0.35, fract(q.x * 7.0 + h * 9.0))); glow = 0.8; } } else if (abs(q.x) < 0.30 && q.y > -0.36 && q.y < 0.20) { vec2 g = floor(vec2(q.x, q.y + (h > 0.5 ? t_ * 0.10 : 0.0)) / 0.045); float b = hash21(g + floor(t_ * 1.5) * (h > 0.7 ? 1.0 : 0.0) + h * 50.0); col = b > 0.80 ? neonOf(fract(b * 23.0)) * 1.2 : q.y < -0.22 ? neonOf(fract(h * 7.0)) * 0.5 : vec3(0.03, 0.05, 0.16) + neonOf(fract(h * 41.0)) * 0.06; glow = 0.8; } else col = vec3(0.02); }
+            put(l, t, m, col, glow); float who = hash21(vec2(k, float(row) + id * 3.0)); if (who < 0.42 * busy) turned(l, ro, rd, vec3(at + 0.03 * sin(t_ * 1.7 + who * 50.0), 0.0, z - 0.72), who * 130.0);
+        }
+        float at = ROW(1.2, 4.3), h = hash21(vec2(floor(at / 4.3), id + 2.0)); if (h < 0.45 * busy) body(l, ro, rd, vec3(at + 2.0 * (h - 0.2), 0.0, 1.0 + h), 0.86, false, h * 50.0);
+    } else if (sort == 2) {
+        // Running machines along the glass, and weights behind.
+        for (int i = 0; i < 2; ++i) {
+            float at = ROW(1.3, 1.30) + side * 1.30 * float(i), h = hash21(vec2(floor(at / 1.30), id));
+            t = hitBox(ro, inv, vec3(at, 0.10, 1.75), vec3(0.42, 0.10, 0.95), m); put(l, t, m, m.y > 0.5 && abs((ro + rd * t).x - at) < 0.28 ? vec3(0.02) : vec3(0.16), 0.0);
+            for (float e = -1.0; e < 2.0; e += 2.0) { t = hitRod(ro, rd, vec3(at + e * 0.38, 0.15, 0.95), vec3(at + e * 0.36, 1.22, 1.05), 0.03, m); put(l, t, m, vec3(0.35), 0.0); t = hitRod(ro, rd, vec3(at + e * 0.36, 1.02, 1.05), vec3(at + e * 0.36, 1.00, 1.65), 0.022, m); put(l, t, m, vec3(0.05), 0.0); }
+            t = hitBox(ro, inv, vec3(at, 1.24, 1.03), vec3(0.34, 0.14, 0.03), m); put(l, t, m, vec3(0.045), 0.0);
+            if (h < 0.72 * busy) { float beat = t_ * 8.5 + h * 30.0; body(l, ro, rd, vec3(at + 0.02 * sin(beat), 0.20 + 0.055 * abs(sin(beat)), 1.72), 0.86, false, h * 110.0); }
+        }
+        float at = ROW(5.5, 2.3); t = hitBox(ro, inv, vec3(at, 0.46, 5.7), vec3(0.24, 0.05, 0.62), m); put(l, t, m, vec3(0.35, 0.03, 0.03), 0.0); t = hitBox(ro, inv, vec3(at, 0.20, 5.7), vec3(0.05, 0.20, 0.5), m); put(l, t, m, vec3(0.2), 0.0); t = hitRod(ro, rd, vec3(at - 0.85, 1.05, 6.2), vec3(at + 0.85, 1.05, 6.2), 0.018, m); put(l, t, m, vec3(0.6), 0.0); for (float e = -1.0; e < 2.0; e += 2.0) { t = hitEgg(ro, rd, vec3(at + e * 0.72, 1.05, 6.2), vec3(0.09, 0.23, 0.23), m); put(l, t, m, vec3(0.03), 0.0); t = hitRod(ro, rd, vec3(at + e * 0.45, 0.0, 6.3), vec3(at + e * 0.45, 1.1, 6.3), 0.03, m); put(l, t, m, vec3(0.55, 0.18, 0.04), 0.0); }
+        float h = hash21(vec2(floor(at / 2.3), id + 6.0)); if (h < 0.5 * busy) turned(l, ro, rd, vec3(at + 0.7, 0.0, 4.6 + h), h * 60.0);
+        t = hitBox(ro, inv, vec3(ro.x, 0.55, D - 0.3), vec3(90.0, 0.35, 0.22), m); vec3 q = ro + rd * t; put(l, t, m, fract(q.y / 0.34) < 0.14 ? vec3(0.30) : length(vec2(fract(q.x / 0.24) - 0.5, (fract(q.y / 0.34) - 0.5) * 1.4)) < 0.36 ? vec3(0.03) : vec3(0.12), 0.0);
+    } else {
+        // The counter, with the popcorn, and a queue between ropes.
+        t = hitBox(ro, inv, vec3(ro.x, 0.52, 5.6), vec3(90.0, 0.52, 0.35), m); vec3 q = ro + rd * t; bool strip = m.z < -0.5 && abs(q.y - 0.86) < 0.03; put(l, t, m, strip ? vec3(1.0, 0.72, 0.30) : m.y > 0.5 ? vec3(0.70, 0.66, 0.58) : abs(fract(q.x / 0.9) - 0.5) > 0.47 ? vec3(0.45, 0.30, 0.10) : vec3(0.36, 0.03, 0.04), strip ? 0.8 : 0.0);
+        float at = ROW(5.4, 2.6); t = hitBox(ro, inv, vec3(at, 1.42, 5.6), vec3(0.32, 0.38, 0.25), m); q = ro + rd * t - vec3(at, 1.42, 5.6); put(l, t, m, q.y > 0.24 || max(abs(q.x), abs(q.z)) > 0.29 && abs(q.x) > 0.29 ? vec3(0.60, 0.04, 0.04) : q.y < 0.06 ? vec3(1.0, 0.86, 0.50) * (0.75 + 0.35 * hash21(floor((q.xy + q.z) * 28.0))) : vec3(0.75, 0.50, 0.20), q.y > 0.24 ? 0.0 : 0.8);
+        float h = hash21(vec2(floor(at / 2.6), id)); if (busy > 0.3) body(l, ro, rd, vec3(at + 0.8, 0.0, 6.4), 0.86, false, h * 40.0 + 1.0); for (int i = 0; i < 2; ++i) { float k = ROW(3.8, 1.3) + side * 1.3 * float(i), w = hash21(vec2(floor(k / 1.3), id + 3.0)); if (w < 0.55 * busy) turned(l, ro, rd, vec3(k + 0.3 * w, 0.0, 3.4 + 1.6 * w), w * 90.0); k = ROW(2.2, 1.6) + side * 1.6 * float(i); t = hitRod(ro, rd, vec3(k, 0.05, 2.2), vec3(k, 0.95, 2.2), 0.03, m); put(l, t, m, vec3(0.62, 0.42, 0.12), 0.0); t = hitEgg(ro, rd, vec3(k, 0.03, 2.2), vec3(0.17, 0.04, 0.17), m); put(l, t, m, vec3(0.62, 0.42, 0.12), 0.0); }
+        t = hitRod(ro, rd, vec3(ro.x - 40.0, 0.82, 2.2), vec3(ro.x + 40.0, 0.82, 2.2), 0.022, m); put(l, t, m, vec3(0.45, 0.02, 0.04), 0.0);
+    }
+    #undef ROW
+    p = ro + rd * tBest; n = nBest; return l;
+}
+)GLSL"
+
 #define CITYSCAPE_SKY_GLSL R"GLSL(
 uniform vec3  uTrueSun;      // towards the sun, up or down
 uniform vec3  uMoon;         // towards the moon
@@ -361,7 +442,7 @@ vec3 skyAt(vec3 d) {
 // In two halves: Visual C++ takes no text longer than 65535 bytes in one piece.
 inline const std::string kVertexColorLitFSText = std::string(R"GLSL(
 #version 330 core
-)GLSL" CITYSCAPE_SKY_GLSL CITYSCAPE_OPPOSITE_GLSL CITYSCAPE_ROOM_GLSL R"GLSL(
+)GLSL" CITYSCAPE_SKY_GLSL CITYSCAPE_OPPOSITE_GLSL CITYSCAPE_ROOM_GLSL CITYSCAPE_HALL_GLSL R"GLSL(
 
 in vec3 vNormal;
 in vec4 vColor;
@@ -1203,7 +1284,7 @@ void main() {
     // Emissive mask: alpha below 1 marks lamps and signs, which keep their
     // colour at night rather than going dark with the rest. On glass it is the
     // room's number instead.
-    if (material == 4 && pane) {
+)GLSL" R"GLSL(    if (material == 4 && pane) {
         const float metre = 0.1163; vec3 along = normalize(vec3(n.z, 0.0, -n.x)); float a = floor(vColor.a * 255.0 + 0.5) / 255.0;      // whole steps, or every pixel would pick its own
         float tall = clamp(paneUp, 0.05, 40.0), floors = max(1.0, floor(tall / 0.47 + 0.4)), storey = tall / floors, up = onPane.y * floors, level = floor(up); up = fract(up);
         float high = storey / metre, wide = clamp(paneWide / metre, 0.3, 200.0);
@@ -1211,11 +1292,12 @@ void main() {
         // A window in a wall belongs to a room of its own; a wall of glass is cut into bays.
         bool sheet = high > 2.35 || wide > 5.0; float H = sheet ? max(high, 2.6) : 2.8, big = sheet ? H / 3.0 : 1.0, W = kind > 3 ? max(6.4, wide + 0.9) : sheet ? 5.0 : max(wide + 0.9, 3.3), D = (kind == 2 ? 4.2 : kind == 4 ? 5.0 : kind == 5 ? 4.6 : 6.2) * big;
         float s = dot(vWorldPos, along) / metre, cell = floor(s / W), sill = sheet ? 0.0 : clamp(2.45 - high, 0.0, 1.0) * (kind > 3 ? 0.78 : 1.0);
-        vec3 ro = vec3(sheet ? s - (cell + 0.5) * W : (onPane.x - 0.5) * wide, up * high + sill, 0.0) / big;
-        float id = hash21(vec2((sheet ? cell : 0.0) + level * 17.0, pick * 91.0 + (sheet ? 0.0 : a * 40.0))) * 60.0;
+        bool hall = kind == 6; if (hall) { sheet = true; big = 1.0; H = max(3.5, high + 0.6); D = int(pick * 4.0) == 0 ? 17.0 : int(pick * 4.0) == 1 ? 8.5 : 8.0; W = 1e4; cell = 0.0; sill = 0.22; }
+        vec3 ro = vec3(hall ? s : sheet ? s - (cell + 0.5) * W : (onPane.x - 0.5) * wide, up * high + sill, 0.0) / big;
+        float id = hall ? 3.0 : hash21(vec2((sheet ? cell : 0.0) + level * 17.0, pick * 91.0 + (sheet ? 0.0 : a * 40.0))) * 60.0;
         vec3 rd = vec3(dot(-v, along), -v.y, max(dot(v, n), 0.02)); rd = normalize(rd);
         float number = a <= 0.09 ? 0.02 : hash21(vec2(id, 4.4)), share = kind == 5 ? 0.78 : mix(uWindowsLit.x, uWindowsLit.y, kind == 2 ? 0.0 : 1.0);
-        float on = step(number, share) * supplied * (kind == 2 ? smoothstep(0.25, 0.75, dark) : 1.0), busy = kind == 2 || kind == 5 ? 1.0 : smoothstep(0.18, 0.55, uWindowsLit.y); if (kind != 2) busy *= supplied;
+        float on = step(number, share) * supplied * (kind == 2 ? smoothstep(0.25, 0.75, dark) : 1.0), busy = kind == 2 || kind == 5 ? 1.0 : smoothstep(0.18, 0.55, uWindowsLit.y); if (hall) { on = supplied; busy = 1.0; } if (kind != 2) busy *= supplied;
         float tone = hash21(vec2(id, 3.0)); vec3 bulb = kind == 2 ? mix(vec3(1.0, 0.60, 0.27), vec3(1.0, 0.76, 0.46), tone) : mix(vec3(1.0, 0.86, 0.68), vec3(0.92, 0.96, 1.0), step(0.4, tone));
         // Too far off to make anything out: just the usual brightness of a room.
         float near = 1.0 - smoothstep(0.022, 0.055, pixel); vec3 inside = vec3(0.24, 0.23, 0.21); float glow = kind == 2 ? 0.0 : 0.10, depth = 2.4; vec3 face = vec3(0.0, 0.0, -1.0);
@@ -1232,12 +1314,12 @@ void main() {
                 vec3 box = vec3(W, H, D) / big, from = ro, dir = rd, at = vec3(0.0), m = vec3(0.0); vec3 sunDir = vec3(dot(l, along), l.y, -dot(l, n)); float far = 1e5; Look seenAt; float lampLit = 0.0;
                 int rays = pixel < 0.030 ? clamp(uRoomRays, 1, 4) : 1;
                 for (int i = 0; i < rays; ++i) {
-                    vec3 hit, hn; Look k = roomAt(from, dir, box.x, box.y, box.z, kind, id, busy, uRoomTime, hit, hn);
+                    vec3 hit, hn; Look k; if (hall) k = hallAt(from, dir, box.y, box.z, int(pick * 4.0), id, busy, uRoomTime, hit, hn); else k = roomAt(from, dir, box.x, box.y, box.z, kind, id, busy, uRoomTime, hit, hn);
                     if (i == 0) { seenAt = k; at = hit; m = hn; }
                     else if (i < 3) lampLit += step(far, tBest + 0.03) * max(dot(m, dir), 0.0) * 1.9 / (1.0 + far * far * 0.10);
                     else sunIn *= step(far, tBest + 0.03);
                     from = at + m * 0.012;
-                    if (i < 2) { vec3 lamp = vec3(i == 0 ? -0.9 : 0.9, box.y - 0.06, box.z * (i == 0 ? 0.36 : 0.62)); if (kind == 2) lamp = vec3(i == 0 ? -0.12 : 0.12, box.y - 0.25, box.z * 0.5); dir = lamp - from; far = length(dir); dir /= far; }
+                    if (i < 2) { vec3 lamp = vec3(i == 0 ? -0.9 : 0.9, box.y - 0.06, box.z * (i == 0 ? 0.36 : 0.62)); if (hall) lamp = vec3(at.x + (i == 0 ? -1.1 : 0.9), box.y - 0.06, max(0.4, at.z - 0.7)); if (kind == 2) lamp = vec3(i == 0 ? -0.12 : 0.12, box.y - 0.25, box.z * 0.5); dir = lamp - from; far = length(dir); dir /= far; }
                     else { // Does the sun reach here, in through the pane?
                         if (sunDir.z > -0.02) break; far = from.z / -sunDir.z; vec3 q = from + sunDir * far; dir = sunDir; sunIn = max(dot(m, sunDir), 0.0) * (sheet ? step(q.y, box.y) : step(abs(q.x), open2.x) * step(low, q.y) * step(q.y, low + open2.y)); if (sunIn <= 0.0) break; }
                 }
@@ -1257,7 +1339,7 @@ void main() {
         vec3 seen = inside * (day * 3.4 + lamps * 1.35) + inside * glow * mix(on, 1.0, step(0.75, glow) * step(glow, 0.85) * busy) * mix(1.1, 1.9, dark) * bulb;
         seen += (inside * 0.9 * sunIn + shine * 0.12) * sunCol * visible * near + shine * skyCol * 0.45 * near;
         // Blinds part way down on some, curtains drawn back in homes.
-        float drawn = kind == 1 || kind > 3 ? max(0.0, hash21(vec2(id, 6.6)) - 0.62) * 1.5 : 0.0, soft = pixel / storey;
+        float drawn = kind == 1 || kind == 4 || kind == 5 ? max(0.0, hash21(vec2(id, 6.6)) - 0.62) * 1.5 : 0.0, soft = pixel / storey;
         if (kind == 2) { float x = abs(onPane.x - 0.5) * 2.0, edge = 0.66 + 0.30 * hash21(vec2(id, 9.1)); if (!sheet && !jamb && x > edge) seen = (0.5 + 0.35 * dye(fract(pick * 7.3)) ) * (day * 0.9 + lamps * 0.42) * (0.75 + 0.25 * sin(x * 60.0)); }
         else if (!jamb && up > 1.0 - drawn) seen = vec3(0.60, 0.59, 0.55) * (day * 0.9 + lamps * 0.35) * mix(0.88, 0.70 + 0.36 * step(0.25, fract(up * high / 0.07)), 1.0 - smoothstep(0.1, 0.4, pixel / metre / 0.07));
         seen *= 1.0 - 0.78 * (1.0 - smoothstep(0.03, 0.16, dot(albedo, vec3(0.3, 0.6, 0.1))));

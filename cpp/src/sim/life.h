@@ -8,7 +8,7 @@ struct Life {
     uint32_t seed = 4711;                    // who you are: decides the face and the clothes
     int32_t  cash = 60, skill = 0, shifts = 0, outfit = 0;
     float    health = 100.0f, energy = 100.0f;
-    int32_t  best[8] = {};                   // best score at each sport
+    int32_t  best[9] = {};                   // best score at each sport
     int32_t  home = -1, flat = 0;            // the building you live in, and which door in it
     uint32_t partner = 0; int32_t together = 0; float close = 0;     // who you are seeing, if they live with you, and how it is going
     int32_t  wear = 0, age = 25, sex = 0;    // what is on from the wardrobe; sex: 0 as the seed has it, 1 a man, 2 a woman

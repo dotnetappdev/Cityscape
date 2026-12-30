@@ -327,7 +327,7 @@ void MeshBuilder::addQuad(const Vec3& a, const Vec3& b, const Vec3& c, const Vec
             // Side by side in a wall of glass they share a storey, and must agree about the rooms they look into.
             const bool sheet = pd.y - pa.y > 0.273f; const Vec3 k = sheet ? Vec3{std::round(n.x * 3), pa.y, std::round(n.z * 3)} : pa;
             const uint32_t h = (uint32_t(int32_t(std::lround(k.x * 50))) * 73856093u) ^ (uint32_t(int32_t(std::lround(k.y * 50))) * 19349663u) ^ (uint32_t(int32_t(std::lround(k.z * 50))) * 83492791u);
-            const uint8_t what = uint8_t((color.a < 0.09f && rooms_ == 2 && sheet ? 1 : rooms_ == 3 && color.a >= 0.09f && !sheet ? 2 : rooms_) * 32 + int((h >> 9) % 31u)); const Vec3 p[4] = {pa, pb, pc, pd};
+            const uint8_t what = rooms_ >= 8 && color.a < 0.09f ? uint8_t(6 * 32 + (rooms_ - 8) * 8 + int((h >> 9) % 7u)) : uint8_t((rooms_ >= 8 ? 1 : color.a < 0.09f && rooms_ == 2 && sheet ? 1 : rooms_ == 3 && color.a >= 0.09f && !sheet ? 2 : rooms_) * 32 + int((h >> 9) % 31u)); const Vec3 p[4] = {pa, pb, pc, pd};
             for (int i = 0; i < 4; ++i) vertices_.push_back({p[i], n, color.packed(), Surface{uint8_t(i == 1 || i == 2 ? 255 : 0), uint8_t(i > 1 ? 255 : 0), what, 28}});
             for (uint32_t q : {0u, 1u, 2u, 0u, 2u, 3u}) indices_.push_back(base + q);
             return;

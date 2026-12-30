@@ -35,6 +35,11 @@ inline constexpr int kStand = kWalkPoses * 2, kWork = kStand + 1, kCheer = kStan
 inline constexpr int kRide = 100, kSit = 120, kSitCheer = 121, kBench = 122, kBenchCheer = 123, kDesk = 124, kHandUp = 125;      // a bench is low, with the row below to put your feet on
 // Two more ways of standing about: talking with the hands, and on the phone.
 inline constexpr int kTalk = 130, kPhone = 131;
+// A golf swing, club and all: standing to the ball, up to the top at kSwingTop, through it at
+// kSwingHit and round to the finish. Then a putt: to the ball, three back, four through. The ball
+// is straight ahead and it goes off to their left; golfBall says how far away, for the last body built.
+inline constexpr int kSwing = 200, kSwingTop = 10, kSwingHit = 16, kSwings = 24, kPutt = 230, kPutts = 8;
+float golfBall();
 // Ground an adult covers in one full stride.
 inline constexpr Vec3 kHandle{0.0f, 0.186f, -0.118f};       // of a pram
 inline constexpr float kStride = 0.222f * scale::kStreet, kRunStride = 0.47f * scale::kStreet;     // ground covered in one full stride, so that feet stay where they are put

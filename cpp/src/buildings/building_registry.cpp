@@ -297,6 +297,8 @@ void BuildingRegistry::markDirty(Coord c) {
 
 void BuildingRegistry::refresh(const WorldGrid& grid) {
     grid_ = &grid;
+    // Mini golf has to be dead level, so it sits at the height of its highest corner, on a wall.
+    for (BuildingInstance& b : instances_) if (b.def && b.def->id == "mini_golf") for (int z = 0; z <= b.sizeZ(); ++z) for (int x = 0; x <= b.sizeX(); ++x) b.worldCentre.y = std::max(b.worldCentre.y, grid.getCorner(b.origin.x + x, b.origin.z + z));
     for (size_t i = 0; i < chunkDirty_.size(); ++i)
         if (chunkDirty_[i]) {
             rebuildChunk(grid, int(i));
@@ -333,15 +335,15 @@ void BuildingRegistry::rebuildChunk(const WorldGrid& grid, int chunkIndex) {
                 for (int x = 0; x <= sx; ++x)
                     lowest = std::min(lowest, grid.getCorner(inst.origin.x + x, inst.origin.z + z));
             const float drop = groundY - lowest;
-            if (drop > 0.03f) {
+            const float most = inst.def->id == "mini_golf" ? 0.998f : 0.9f; if (drop > 0.03f) {
                 builder_.pushSurface(surfaces::Stone);
                 builder_.addGroundedBox({0.0f, -drop - 0.05f, 0.0f},
-                                        {float(inst.def->sizeX) * 0.9f, drop + 0.05f,
-                                         float(inst.def->sizeZ) * 0.9f}, palette::ConcreteDark);
+                                        {float(inst.def->sizeX) * most, drop + 0.05f,
+                                         float(inst.def->sizeZ) * most}, palette::ConcreteDark);
                 builder_.popSurface();
                 // Turfed over, so it reads as a raised lawn behind a low wall.
                 builder_.pushSurface(surfaces::Ground);
-                builder_.addFlatQuad({0.0f, 0.006f, 0.0f}, float(inst.def->sizeX) * 0.9f, float(inst.def->sizeZ) * 0.9f,
+                builder_.addFlatQuad({0.0f, 0.006f, 0.0f}, float(inst.def->sizeX) * most, float(inst.def->sizeZ) * most,
                                      palette::hex("7C8A48"));
                 builder_.popSurface();
             }

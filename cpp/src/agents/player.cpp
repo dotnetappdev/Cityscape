@@ -4,6 +4,7 @@
 #include <cctype>
 #include "world/region.h"
 #include "agents/player.h"
+#include "mesh/mini_golf.h"
 #include "agents/indoors.h"
 
 #include "mesh/aircraft_mesh.h"
@@ -13,6 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstdio>
 
 namespace cityscape {
@@ -60,9 +62,10 @@ Player::Game gameAt(const BuildingDef& d) {
     if (d.id == "golf_course") return G::Golf;
     if (d.id == "tennis_courts") return G::Rally;
     if (d.id == "driving_range") return G::Range;
+    if (d.id == "mini_golf") return G::MiniGolf;
     return G::Count;
 }
-const char* kGameNames[] = {"Penalty shoot-out", "Ice hockey shoot-out", "Free throws", "Field goals", "Batting practice", "A hole of golf", "Tennis rally", "Hit a bucket of balls"};
+const char* kGameNames[] = {"Penalty shoot-out", "Ice hockey shoot-out", "Free throws", "Field goals", "Batting practice", "A hole of golf", "Tennis rally", "Hit a bucket of balls", "A round of mini golf"};
 struct Hole { float tx, tz, gx, gz; };       // the same holes as the course is built with
 constexpr Hole kHoles[] = {{-0.30f, 0.40f, -0.43f, 0.02f}, {-0.44f, -0.12f, -0.36f, -0.42f}, {-0.27f, -0.43f, -0.02f, -0.36f}, {0.06f, -0.43f, 0.40f, -0.42f}, {0.45f, -0.30f, 0.42f, 0.06f}, {0.44f, 0.18f, 0.28f, 0.42f}};
 }
@@ -581,12 +584,12 @@ void Player::shift(World& w, const Controls& c, float dt) {
 
 bool Player::play(World w, Game g) {
     const BuildingInstance* b = venue(w); if (!b || gameAt(*b->def) != g) { b = nullptr; for (const BuildingInstance& v : w.buildings.buildings()) if (v.def && v.isComplete() && gameAt(*v.def) == g) { b = &v; break; } if (!b) return false; place_ = b->id; }
-    game_ = g; goes_ = 0; score_ = 0; strokes_ = 0; hole_ = rng_.range(0, 6); mode_ = Mode::Sport; after_ = 0; setBall(w); cues_.push_back(Cue::Whistle);
-    static const char* how[] = {"Aim with the mouse or A and D. Hold Space for power, let go to shoot.", "Aim, hold Space, and let go to shoot past the keeper.", "Hold Space and let go in the green.", "Get it between the posts. It gets further every time.", "Press Space as the ball reaches you.", "Aim at the flag. Hold Space for power.", "Press Space as the ball reaches you. Keep it going.", "Land it on the green. Hold Space for power, let go to swing."}; say(how[int(g)], 6); return true;
+    game_ = g; goes_ = 0; score_ = 0; strokes_ = 0; hole_ = g == Game::MiniGolf ? (std::getenv("CITYSCAPE_HOLE") ? std::clamp(std::atoi(std::getenv("CITYSCAPE_HOLE")), 1, 9) - 1 : 0) : rng_.range(0, 6); parSoFar_ = 0; mode_ = Mode::Sport; after_ = 0; setBall(w); cues_.push_back(Cue::Whistle);
+    static const char* how[] = {"Aim with the mouse or A and D. Hold Space for power, let go to shoot.", "Aim, hold Space, and let go to shoot past the keeper.", "Hold Space and let go in the green.", "Get it between the posts. It gets further every time.", "Press Space as the ball reaches you.", "Aim at the flag. Hold Space for power.", "Press Space as the ball reaches you. Keep it going.", "Land it on the green. Hold Space for power, let go to swing.", "Nine holes. Aim with the mouse or A and D, hold Space, let go to putt."}; say(how[int(g)], 6); return true;
 }
 
 void Player::setBall(World& w) {
-    const BuildingInstance* b = venue(w); if (!b) return; const Vec3 f = footOf(*b); aim_ = 0; power_ = 0; charging_ = false; flight_ = -1; scored_ = false; keeper_ = 0; vel_ = {}; lean_ = 0;
+    const BuildingInstance* b = venue(w); if (!b) return; const Vec3 f = footOf(*b); aim_ = 0; power_ = 0; charging_ = false; flight_ = -1; scored_ = false; keeper_ = 0; vel_ = {}; lean_ = 0; club_ = 0; swinging_ = 0;
     const float floor = 0.045f;
     switch (game_) {
         case Game::Penalties: { const bool big = b->def->id == "stadium"; const float L = f.x * (big ? 0.56f : 0.86f) - 0.12f, W = f.z * (big ? 0.46f : 0.78f) - 0.12f; goal_ = {L * 0.5f, 0.15f, 0.11f * W / 1.6f}; spot_ = {goal_.x - 0.95f, floor + 0.026f, 0}; break; }
@@ -596,15 +599,42 @@ void Player::setBall(World& w) {
         case Game::Batting: { const float R = std::min(f.x, f.z) * 0.80f, base = R * 0.25f; const Vec3 h{-f.x * 0.36f, 0, f.z * 0.36f}; spot_ = h + Vec3{0, 0.15f, 0}; goal_ = h + Vec3{base * 0.5f, 0.2f, -base * 0.5f}; pitchFor_ = rng_.range(0.75f, 1.25f); break; }
         case Game::Range: { const venues::RangeSpot r = venues::rangeSpot(f); goal_ = r.green[size_t(goes_ < 3 ? goes_ : (goes_ * 2 + hole_) % 3)]; goal_.y = 0.055f; spot_ = r.tee; break; }
         case Game::Golf: { const Hole& o = kHoles[hole_ % 6]; goal_ = {o.gx * f.x, 0.055f, o.gz * f.z}; if (!strokes_) spot_ = {o.tx * f.x, 0.06f, o.tz * f.z}; break; }
+        case Game::MiniGolf: { const minigolf::Hole& o = minigolf::holes()[size_t(hole_ % 9)]; goal_ = o.at + o.cup; goal_.y = minigolf::kFloor; if (!strokes_) spot_ = o.at + o.tee; spot_.y = minigolf::kFloor + minigolf::kBall; const float still = std::atan2(goal_.x - spot_.x, goal_.z - spot_.z) * kRad2Deg; (void)still; break; }
         default: { const int courts = std::max(1, int(f.x / 1.45f)); const float cw = f.x * 0.94f / float(courts), len = f.z * 0.66f; rally_ = {-f.x * 0.47f + cw * 0.5f, 0, len}; spot_ = {rally_.x, 0.13f, len * 0.44f}; goal_ = {rally_.x, 0.2f, -len * 0.44f}; pitchFor_ = std::max(0.42f, 1.0f - 0.045f * float(score_)); break; }
     }
     ball_ = spot_; if (game_ == Game::Batting || game_ == Game::Rally) { ball_ = goal_; flight_ = game_ == Game::Rally && score_ ? 0.0f : -1.1f; }
     const Vec3 to = game_ == Game::Batting ? Vec3{0.7f, 0, -0.7f} : goal_ - spot_, way = game_ == Game::Penalties || game_ == Game::IceShots || game_ == Game::FieldGoals ? Vec3{1, 0, 0} : to; sway_ = std::atan2(way.x, way.z) * kRad2Deg;      // straight at it, in the venue's space
-    heading_ = sway_ + float(b->rotation) * 90.0f; pitch_ = game_ == Game::Range ? -18.0f : -11.0f;
+    heading_ = sway_ + float(b->rotation) * 90.0f; pitch_ = game_ == Game::MiniGolf ? -27.0f : game_ == Game::Range ? -18.0f : game_ == Game::Golf ? -17.0f : -11.0f;
 }
 
 void Player::result(World& w, bool good, const std::string& says) {
     scored_ = good; if (good) ++score_; cues_.push_back(good ? Cue::Goal : Cue::Miss); after_ = good ? 2.4f : 1.9f; say(says, 2.2f); (void)w;
+}
+
+bool Player::putting() const { return game_ == Game::MiniGolf || (game_ == Game::Golf && flat(goal_ - spot_) < 0.62f); }
+
+// Carries the club on once the button is let go: down, through the ball, and round.
+void Player::swingClub(World& w, float dt) {
+    if (!swinging_) return; const bool putt = putting(); const float through = std::max(0.35f, power_);
+    if (swinging_ == 1) {
+        const bool whole = !putt && club_ >= 7.0f; bool hit = false; if (whole) { club_ = std::max(club_, 10.0f) + dt * 24.0f; hit = club_ >= float(citizenmesh::kSwingHit); } else { club_ -= dt * (putt ? 11.0f : 34.0f); hit = club_ <= 0; }
+        if (hit) { club_ = putt ? 0.0f : float(citizenmesh::kSwingHit); swinging_ = 2; struck(w); }
+    } else club_ = std::min(club_ + dt * (putt ? 9.0f : 17.0f), putt ? 1.0f + 3.0f * through : float(citizenmesh::kSwingHit) + 7.0f * through);
+}
+
+// One hole after another. The whole round is counted against par.
+void Player::miniGolf(World& w, const Controls& c, float dt) {
+    const BuildingInstance* b = venue(w); const minigolf::Hole& o = minigolf::holes()[size_t(hole_ % 9)]; view_.title = "Hole " + std::to_string(hole_ + 1) + ": " + o.name; view_.score = strokes_; view_.goes = 9; view_.tries = hole_; view_.detail = "Par " + std::to_string(o.par) + ".  Round so far: " + std::to_string(score_);
+    if (flight_ < 0) {
+        if (!swinging_) aim_ = clampf(aim_ + c.turn * 0.22f + c.side * (c.run ? 8.0f : 34.0f) * dt, -180.0f, 180.0f); heading_ = sway_ - aim_ + float(b->rotation) * 90.0f;
+        if (!swinging_ && c.held) { charging_ = true; power_ = std::min(1.0f, power_ + dt * 0.55f); club_ = power_ * 3.0f; }
+        view_.power = power_; const float need = std::sqrt(2 * 0.42f * (flat(goal_ - spot_) + 0.05f)) / 1.35f; view_.from = clampf(need - 0.05f, 0.0f, 0.93f); view_.to = clampf(need + 0.07f, 0.06f, 1.0f); view_.prompt = charging_ ? "Let go to putt" : "Hold Space for power"; if (charging_ && !swinging_ && !c.held) swinging_ = 1;
+        return;
+    }
+    flight_ += dt; const minigolf::Hit hit = minigolf::roll(o, ball_, vel_, minigolf::gClock, dt); if (hit == minigolf::Hit::Wall) cues_.push_back(Cue::Step);
+    if (hit == minigolf::Hit::Cup) { const int over = strokes_ - o.par; const std::string how = strokes_ == 1 ? "A hole in one!" : over < -1 ? "Two under par!" : over == -1 ? "One under par!" : over == 0 ? "Par." : "In the hole, " + std::to_string(over) + " over par."; result(w, true, how); --score_; ball_.y = minigolf::kFloor - 0.004f; return; }
+    if (hit == minigolf::Hit::Water) { ++strokes_; ++score_; say("Splash! That costs a shot.", 2.5f); cues_.push_back(Cue::Miss); if (strokes_ < 8) { const float keep = aim_; setBall(w); aim_ = keep; return; } }
+    if (hit == minigolf::Hit::Water || flat(vel_) < 0.012f || flight_ > 14) { if (strokes_ >= 8) { result(w, false, "Eight shots is plenty. On to the next."); return; } const float was = sway_ - aim_; spot_ = {ball_.x, minigolf::kFloor + minigolf::kBall, ball_.z}; setBall(w); (void)was; }
 }
 
 // The moment of contact.
@@ -618,6 +648,7 @@ void Player::struck(World& w) {
             const float ideal = std::sqrt(std::max(0.01f, kBallGravity * d * d / (2 * std::cos(e) * std::cos(e) * (d * std::tan(e) - up)))); const float v = ideal * (hoop ? 0.72f + power_ * 0.40f : 0.55f + power_ * 0.65f);
             vel_ = dir * (v * std::cos(e)) + Vec3{0, v * std::sin(e), 0}; break; }
         case Game::Range: { aim_ += rng_.range(-1.3f, 1.3f); const Vec3 off = facing(sway_ - aim_); const float v = std::sqrt(kBallGravity * 5.2f) * (0.18f + 0.82f * power_) * rng_.range(0.975f, 1.025f), e = 38 * kDeg2Rad; vel_ = off * (v * std::cos(e)) + Vec3{0, v * std::sin(e), 0}; break; }
+        case Game::MiniGolf: ++strokes_; ++score_; vel_ = dir * std::max(0.05f, power_ * 1.35f); break;
         case Game::Golf: { const float d = flat(goal_ - spot_); const bool putt = d < 0.62f; ++strokes_; if (putt) vel_ = dir * (power_ * 1.35f); else { aim_ += rng_.range(-1.6f, 1.6f); const Vec3 off = facing(sway_ - aim_); const float v = std::sqrt(kBallGravity * 5.2f) * (0.18f + 0.82f * power_) * rng_.range(0.965f, 1.035f), e = 38 * kDeg2Rad; vel_ = off * (v * std::cos(e)) + Vec3{0, v * std::sin(e), 0}; } break; }
         default: break;
     }
@@ -626,17 +657,18 @@ void Player::struck(World& w) {
 
 void Player::sport(World& w, const Controls& c, float dt) {
     const BuildingInstance* b = venue(w); if (!b || c.back) { mode_ = Mode::Walk; if (b) { at_ = toWorld(*b, spot_ + Vec3{0, 0, 0}); at_.y = ground(w, at_, b->worldCentre.y + 0.1f); } return; }
-    Life& me = w.city.life; const int most = game_ == Game::Golf ? 1 : game_ == Game::Rally ? 1 : 5; const bool timed = game_ == Game::Batting || game_ == Game::Rally; const float floor = game_ == Game::Golf || game_ == Game::Range ? 0.055f : game_ == Game::IceShots ? 0.045f : 0.07f;
+    Life& me = w.city.life; swingClub(w, dt); const bool mini = game_ == Game::MiniGolf; const int most = mini ? 9 : game_ == Game::Golf ? 1 : game_ == Game::Rally ? 1 : 5; const bool timed = game_ == Game::Batting || game_ == Game::Rally; const float floor = mini ? minigolf::kFloor - 0.004f : game_ == Game::Golf || game_ == Game::Range ? 0.055f : game_ == Game::IceShots ? 0.045f : 0.07f;
     lean_ = std::max(0.0f, lean_ - dt); pitch_ = clampf(pitch_ + c.look * 0.4f, -35, 15);
     view_.title = kGameNames[int(game_)]; view_.score = game_ == Game::Golf ? strokes_ : score_; view_.tries = goes_; view_.goes = most > 1 ? most : 0; view_.detail = game_ == Game::Golf ? "Shots taken" : game_ == Game::Rally ? "Shots in a row" : game_ == Game::Range ? "On the green" : game_ == Game::Batting ? "Home runs and hits" : "Scored";
+    if (mini) { const minigolf::Hole& o = minigolf::holes()[size_t(hole_ % 9)]; view_.title = "Hole " + std::to_string(hole_ + 1) + ": " + o.name; view_.score = strokes_; view_.detail = "Par " + std::to_string(o.par) + ".  Round so far: " + std::to_string(score_); }
     const Vec3 before = ball_;
     if (after_ > 0) {
         // Watch it finish, then the next go.
-        after_ -= dt; if (!timed || flight_ > 50) { vel_.y -= kBallGravity * dt; ball_ += vel_ * dt; if (ball_.y < floor) { ball_.y = floor; vel_.y *= -0.45f; vel_.x *= 0.96f; vel_.z *= 0.96f; } if (scored_ && (game_ == Game::Penalties || game_ == Game::IceShots) && ball_.x > goal_.x + 0.05f) { ball_.x = goal_.x + 0.05f; vel_.x = 0; vel_.z *= 0.8f; } }
+        after_ -= dt; if (mini) { minigolf::Hit none = minigolf::Hit::None; (void)none; } else if (!timed || flight_ > 50) { vel_.y -= kBallGravity * dt; ball_ += vel_ * dt; if (ball_.y < floor) { ball_.y = floor; vel_.y *= -0.45f; vel_.x *= 0.96f; vel_.z *= 0.96f; } if (scored_ && (game_ == Game::Penalties || game_ == Game::IceShots) && ball_.x > goal_.x + 0.05f) { ball_.x = goal_.x + 0.05f; vel_.x = 0; vel_.z *= 0.8f; } }
         if (after_ > 0) return;
-        ++goes_; if (goes_ >= most) {
-            const int g = int(game_); const bool golf = game_ == Game::Golf; const bool record = golf ? me.best[g] == 0 || strokes_ < me.best[g] : score_ > me.best[g]; if (record) me.best[g] = golf ? strokes_ : score_;
-            const int prize = golf ? std::max(0, 6 - strokes_) * 4 : score_ * (game_ == Game::Rally ? 1 : 3); const std::string sum = golf ? "Round in " + std::to_string(strokes_) + (strokes_ == 1 ? " shot." : " shots.") : game_ == Game::Rally ? "A rally of " + std::to_string(score_) + "." : std::to_string(score_) + " out of " + std::to_string(most) + ".";
+        ++goes_; if (mini) { parSoFar_ += minigolf::holes()[size_t(hole_)].par; ++hole_; strokes_ = 0; if (hole_ >= 9) hole_ = 8; } if (goes_ >= most) {
+            const int g = int(game_); const bool golf = game_ == Game::Golf || mini; if (mini) strokes_ = score_; const bool record = golf ? me.best[g] == 0 || strokes_ < me.best[g] : score_ > me.best[g]; if (record) me.best[g] = golf ? strokes_ : score_;
+            const int prize = mini ? std::max(0, parSoFar_ + 4 - score_) * 2 : golf ? std::max(0, 6 - strokes_) * 4 : score_ * (game_ == Game::Rally ? 1 : 3); const std::string sum = mini ? "Round in " + std::to_string(score_) + (score_ < parSoFar_ ? ", " + std::to_string(parSoFar_ - score_) + " under par." : score_ == parSoFar_ ? ", level with par." : ", " + std::to_string(score_ - parSoFar_) + " over par.") : golf ? "Round in " + std::to_string(strokes_) + (strokes_ == 1 ? " shot." : " shots.") : game_ == Game::Rally ? "A rally of " + std::to_string(score_) + "." : std::to_string(score_) + " out of " + std::to_string(most) + ".";
             pay(w, prize); mode_ = Mode::Walk; at_ = toWorld(*b, spot_); at_.y = ground(w, at_, b->worldCentre.y + 0.1f); face_ = heading_; me.energy = std::max(5.0f, me.energy - 8); say(sum + (record ? " Your best yet!" : "") + (prize ? " You won " + cash(prize) + "." : ""), 6); return; }
         setBall(w); return;
     }
@@ -655,15 +687,16 @@ void Player::sport(World& w, const Controls& c, float dt) {
         if (after_ <= 0 && u > (tennis ? 1.2f : 1.16f)) { result(w, false, tennis ? "It got past you." : "Strike."); }
         return;
     }
-    const float turn = c.turn * 0.35f + c.side * (game_ == Game::Golf ? 24.0f : 13.0f) * dt; 
+    if (mini) { miniGolf(w, c, dt); return; }
+    const float turn = swinging_ ? 0.0f : c.turn * 0.35f + c.side * (game_ == Game::Golf ? 24.0f : 13.0f) * dt; 
     if (flight_ < 0) {
         aim_ = clampf(aim_ + turn, game_ == Game::Golf ? -180.0f : -32.0f, game_ == Game::Golf ? 180.0f : 32.0f); heading_ = sway_ - aim_ * 0.6f + float(b->rotation) * 90.0f; keeper_ = std::sin(clock_ * 2.1f) * goal_.z * 0.3f;
         const float d = flat(goal_ - spot_); if (game_ == Game::Golf) { heading_ = sway_ - aim_ + float(b->rotation) * 90.0f; char s[48]; std::snprintf(s, sizeof s, "%d metres to the flag", int(d * 30 + 0.5f)); view_.goal = s; }
-        if (c.held) { charging_ = true; power_ = std::min(1.0f, power_ + dt * (game_ == Game::Golf || game_ == Game::Range ? 0.55f : 0.85f)); }
+        if (c.held && !swinging_) { charging_ = true; power_ = std::min(1.0f, power_ + dt * (golfing() ? 0.55f : 0.85f)); if (golfing()) club_ = power_ * (putting() ? 3.0f : 10.0f); }
         if (game_ == Game::Hoops) { view_.from = 0.62f; view_.to = 0.78f; } else if (game_ == Game::FieldGoals) { view_.from = 0.70f; view_.to = 0.95f; } else if (game_ == Game::Penalties) { view_.from = 0.45f; view_.to = 0.78f; } else if (game_ == Game::IceShots) { view_.from = 0.5f; view_.to = 0.95f; }
         else if (game_ == Game::Range) { const float need = (std::sqrt(d / 5.2f) * 0.985f - 0.18f) / 0.82f; view_.from = clampf(need - 0.045f, 0.0f, 0.93f); view_.to = clampf(need + 0.045f, 0.05f, 1.0f); char s[48]; std::snprintf(s, sizeof s, "%d metres to the flag", int(d * 30 + 0.5f)); view_.goal = s; }
         else if (game_ == Game::Golf) { const float need = d < 0.62f ? std::sqrt(d / 0.52f) / 1.35f : (std::sqrt(d / 5.2f) * 0.94f - 0.18f) / 0.82f; view_.from = clampf(need - 0.05f, 0.0f, 0.93f); view_.to = clampf(need + 0.05f, 0.05f, 1.0f); }
-        view_.power = power_; view_.prompt = charging_ ? "Let go to " + std::string(game_ == Game::Hoops ? "throw" : "shoot") : "Hold Space for power"; if (charging_ && c.let) struck(w);
+        view_.power = power_; view_.prompt = charging_ ? "Let go to " + std::string(game_ == Game::Hoops ? "throw" : golfing() ? putting() ? "putt" : "swing" : "shoot") : "Hold Space for power"; if (charging_ && c.let && !swinging_) { if (golfing()) swinging_ = 1; else struck(w); }
         return;
     }
     // On its way.
@@ -719,7 +752,7 @@ int Player::machine(const Ride& r) {
 
 void Player::place(const World& w, float dt) {
     (void)dt; batch_.begin(); seed_ = w.city.life.seed; wear_ = w.city.life.wear; sex_ = w.city.life.sex; beard_ = w.city.life.unshaven();
-    enum { kRotor = -100000, kBall, kPuck, kOval, kBat, kArrow, kSmall, kTennis, kRacket, kStick };
+    enum { kRotor = -100000, kBall, kPuck, kOval, kBat, kArrow, kSmall, kTennis, kRacket, kStick, kMini };
     const auto model = [&](int64_t key, auto&& build) { const auto it = models_.find(key); return it != models_.end() ? it->second : models_[key] = batch_.add(build); };
     const auto craft = [&](const Ride& r) {
         const Mat4 t = Mat4::translation(r.at) * Mat4::rotationY(r.yaw * kDeg2Rad) * Mat4::rotationX(-r.pitch * kDeg2Rad) * Mat4::rotationX(-r.nose * kDeg2Rad) * Mat4::rotationZ(r.roll * kDeg2Rad); const int m = machine(r); batch_.place(m, t);
@@ -744,14 +777,20 @@ void Player::place(const World& w, float dt) {
     const bool timed = game_ == Game::Batting || game_ == Game::Rally; const Vec3 dir = facing(sway_ - aim_ * (timed ? 0 : 1)), side = rightOf(dir); Vec3 me = spot_ - dir * (game_ == Game::Hoops ? 0.06f : 0.10f) - side * (game_ == Game::Hoops ? 0.0f : 0.07f); if (timed) me = spot_ - side * 0.10f + Vec3{game_ == Game::Rally ? aim_ * clampf(flight_ / pitchFor_, 0, 1) : 0, 0, 0}; me.y = base;
     const float faceTo = (game_ == Game::Golf || game_ == Game::Range || game_ == Game::Batting ? 62.0f : 0.0f); const bool joy = after_ > 0 && scored_;
     const Mat4 you = frame * Mat4::translation(me + Vec3{0, joy ? 0.04f * std::fabs(std::sin(clock_ * 8)) : 0, 0}) * Mat4::rotationY((sway_ - faceTo) * kDeg2Rad) * Mat4::rotationX(lean_ * 0.4f);
-    batch_.place(body(joy ? citizenmesh::kCheer : lean_ > 0.2f ? 2 : charging_ ? 8 : citizenmesh::kStand), you);
+    if (golfing()) {
+        // Side on to where it is going, with both hands on the club.
+        const bool putt = putting(); const int from = putt ? citizenmesh::kPutt : citizenmesh::kSwing; float& reach = reach_[putt]; if (reach <= 0) { citizenmesh::Look self = citizenmesh::self(seed_, sex_); MeshBuilder one; citizenmesh::build(one, CitizenRole::Resident, int32_t(seed_ & 0x7FFFFFFF), from, 0, nullptr, &self); reach = citizenmesh::golfBall(); } int a = int(club_), k = a + 1; float mix = club_ - float(a);
+        if (putt && swinging_ == 2) { a = club_ < 1 ? 0 : 3 + int(club_); k = 4 + int(club_); } const int last = (putt ? citizenmesh::kPutts : citizenmesh::kSwings) - 1; a = std::min(a, last); k = std::min(k, last);
+        const float feet = game_ == Game::MiniGolf ? minigolf::kFloor : base, way = sway_ - aim_ - 90.0f; const Vec3 stand = Vec3{spot_.x, feet, spot_.z} - facing(way) * reach; const Mat4 there = frame * Mat4::translation(stand) * Mat4::rotationY(way * kDeg2Rad);
+        if (joy) batch_.place(body(citizenmesh::kCheer), there * Mat4::translation({0, 0.03f * std::fabs(std::sin(clock_ * 7)), 0})); else { const int one = body(from + a), two = body(from + k); batch_.place(one, two, mix, there, citizenmesh::mood(seed_ + 5u, clock_, false, 0.2f, 0, at_)); }
+    } else batch_.place(body(joy ? citizenmesh::kCheer : lean_ > 0.2f ? 2 : charging_ ? 8 : citizenmesh::kStand), you);
     if (game_ == Game::Batting) { const int bat = model(kBat, [](MeshBuilder& mb) { mb.addCylinder({}, 0.006f, 0.012f, 0.2f, 7, palette::hex("D9B77A"), true); }); batch_.place(bat, you * Mat4::translation({0.05f, 0.21f, 0.03f}) * Mat4::rotationY(lean_ * 5) * Mat4::rotationX(lean_ > 0 ? 1.4f : -0.6f)); }
     if (game_ == Game::Rally) { const int bat = model(kRacket, [](MeshBuilder& mb) { mb.addCylinder({}, 0.005f, 0.005f, 0.08f, 6, palette::hex("30343A"), true); mb.addBox({0, 0.115f, 0}, {0.06f, 0.075f, 0.006f}, palette::hex("E9EDE2")); }); batch_.place(bat, you * Mat4::translation({-0.07f, 0.17f, 0.04f}) * Mat4::rotationX(0.5f + lean_ * 2)); }
-    if (game_ == Game::IceShots || game_ == Game::Golf || game_ == Game::Range) { const int stick = model(kStick, [](MeshBuilder& mb) { mb.pushMatrix(); mb.rotateX(-24); mb.addGroundedBox({}, {0.008f, 0.2f, 0.008f}, palette::hex("B9BEC4")); mb.popMatrix(); mb.addBox({0, 0.01f, 0.02f}, {0.012f, 0.02f, 0.05f}, palette::hex("2B2E33")); }); batch_.place(stick, you * Mat4::translation({0.0f, 0.0f, 0.11f}) * Mat4::rotationZ(charging_ ? 0.7f : -lean_)); }
+    if (game_ == Game::IceShots) { const int stick = model(kStick, [](MeshBuilder& mb) { mb.pushMatrix(); mb.rotateX(-24); mb.addGroundedBox({}, {0.008f, 0.2f, 0.008f}, palette::hex("B9BEC4")); mb.popMatrix(); mb.addBox({0, 0.01f, 0.02f}, {0.012f, 0.02f, 0.05f}, palette::hex("2B2E33")); }); batch_.place(stick, you * Mat4::translation({0.0f, 0.0f, 0.11f}) * Mat4::rotationZ(charging_ ? 0.7f : -lean_)); }
     if (game_ == Game::Penalties || game_ == Game::IceShots) { const float dive = clampf(flight_ * 3, 0, 1) * (keeperTo_ > 0.01f ? 1.0f : keeperTo_ < -0.01f ? -1.0f : 0.0f) * (flight_ >= 0 || after_ > 0 ? 1 : 0); batch_.place(body(flight_ >= 0 ? citizenmesh::kCheer : citizenmesh::kStand, true), frame * Mat4::translation({goal_.x - 0.05f, base + 0.03f * std::fabs(dive), keeper_ - dive * 0.09f}) * Mat4::rotationY(-kPi * 0.5f) * Mat4::rotationZ(dive * 1.0f)); }
     // The ball.
-    const int64_t kind = game_ == Game::IceShots ? kPuck : game_ == Game::FieldGoals ? kOval : game_ == Game::Golf || game_ == Game::Range ? kSmall : game_ == Game::Batting || game_ == Game::Rally ? kTennis : kBall; const Game g = game_;
-    const int ball = model(kind * 10 - int64_t(g == Game::Hoops || g == Game::Rally), [&](MeshBuilder& mb) { switch (g) { case Game::IceShots: mb.addCylinder({0, -0.008f, 0}, 0.022f, 0.022f, 0.012f, 14, palette::hex("15171A"), true); break; case Game::FieldGoals: mb.addFacetedSphere({}, {0.02f, 0.034f, 0.02f}, 8, 10, palette::hex("7A3F20")); break; case Game::Golf: case Game::Range: mb.addFacetedSphere({}, Vec3{0.011f}, 7, 9, palette::hex("FFFFFF")); break; case Game::Batting: mb.addFacetedSphere({}, Vec3{0.014f}, 7, 9, palette::hex("FAFAF4")); break; case Game::Rally: mb.addFacetedSphere({}, Vec3{0.014f}, 7, 9, palette::hex("D8F03C")); break; case Game::Hoops: mb.addFacetedSphere({}, Vec3{0.030f}, 9, 12, palette::hex("D9702A")); break; default: mb.addFacetedSphere({}, Vec3{0.026f}, 9, 12, palette::hex("F7F7F2")); } });
+    const int64_t kind = game_ == Game::IceShots ? kPuck : game_ == Game::FieldGoals ? kOval : game_ == Game::MiniGolf ? kMini : game_ == Game::Golf || game_ == Game::Range ? kSmall : game_ == Game::Batting || game_ == Game::Rally ? kTennis : kBall; const Game g = game_;
+    const int ball = model(kind * 10 - int64_t(g == Game::Hoops || g == Game::Rally), [&](MeshBuilder& mb) { switch (g) { case Game::IceShots: mb.addCylinder({0, -0.008f, 0}, 0.022f, 0.022f, 0.012f, 14, palette::hex("15171A"), true); break; case Game::FieldGoals: mb.addFacetedSphere({}, {0.02f, 0.034f, 0.02f}, 8, 10, palette::hex("7A3F20")); break; case Game::MiniGolf: mb.addFacetedSphere({}, Vec3{minigolf::kBall}, 9, 14, palette::hex("FF7A2A")); break; case Game::Golf: case Game::Range: mb.addFacetedSphere({}, Vec3{0.0065f}, 7, 9, palette::hex("FFFFFF")); break; case Game::Batting: mb.addFacetedSphere({}, Vec3{0.014f}, 7, 9, palette::hex("FAFAF4")); break; case Game::Rally: mb.addFacetedSphere({}, Vec3{0.014f}, 7, 9, palette::hex("D8F03C")); break; case Game::Hoops: mb.addFacetedSphere({}, Vec3{0.030f}, 9, 12, palette::hex("D9702A")); break; default: mb.addFacetedSphere({}, Vec3{0.026f}, 9, 12, palette::hex("F7F7F2")); } });
     batch_.place(ball, frame * Mat4::translation(ball_) * Mat4::rotationX(flight_ > 0 ? flight_ * 9 : 0));
     // Chevrons along the ground, showing the aim.
     if (flight_ < 0 && after_ <= 0 && !timed) { const int arrow = model(kArrow, [](MeshBuilder& mb) { const Color c = palette::hex("FFD23E").withAlpha(0.0f); mb.addTriangle({-0.022f, 0, 0}, {0, 0, 0.035f}, {0.022f, 0, 0}, c); }); for (int i = 0; i < 6; ++i) { Vec3 p = spot_ + dir * (0.09f + 0.075f * float(i) + 0.03f * std::fmod(clock_ * 1.6f, 1.0f)); p.y = base + 0.025f; batch_.place(arrow, frame * Mat4::translation(p) * Mat4::rotationY((sway_ - aim_) * kDeg2Rad)); } }
@@ -776,7 +815,7 @@ void Player::look(Camera& camera, const World& w) {
         if (first_) { const float q = ride_.pitch * kDeg2Rad; way = facing(ride_.yaw) * std::cos(q) + Vec3{0, std::sin(q), 0}; const Vec3 r = rightOf(facing(ride_.yaw)); up = Vec3{0, std::cos(ride_.roll * kDeg2Rad), 0} + r * std::sin(ride_.roll * kDeg2Rad); eye = ride_.at + Vec3{0, 0.32f * size, 0} + way * 0.2f; }
         else { eye = ride_.at + Vec3{0, 0.35f + 0.42f * size, 0} - ahead * (2.1f * size); if (ride_.airborne && ride_.craft != Craft::Helicopter) { const float q = ride_.roll * 0.25f * kDeg2Rad; up = Vec3{0, std::cos(q), 0} + rightOf(level) * std::sin(q); } }
     } else if (mode_ == Mode::Drive) { const bool tall = vehiclemesh::length(ride_.kind) > 0.72f; eye = first_ ? ride_.at + Vec3{0, tall ? 0.285f : 0.145f, 0} + facing(ride_.yaw) * (tall ? vehiclemesh::length(ride_.kind) * 0.5f + 0.01f : 0.09f) : ride_.at + Vec3{0, tall ? 0.52f : 0.27f, 0} - ahead * (tall ? 1.7f : 0.95f); }
-    else if (mode_ == Mode::Sport) { const bool golf = game_ == Game::Golf || game_ == Game::Range; const BuildingInstance* b = venue(w); const Vec3 from = b ? toWorld(*b, spot_) : at_; const bool chase = golf && flight_ >= 0; const Vec3 on = chase && b ? toWorld(*b, ball_) : from; const bool bat = game_ == Game::Batting, court = game_ == Game::Rally; const bool bay = game_ == Game::Range && !chase; eye = on + Vec3{0, bay ? 0.30f : golf ? 0.42f : bat ? 0.24f : 0.36f, 0} - level * (bay ? 0.47f : golf ? 0.85f : bat ? 0.17f : court ? 0.40f : 0.72f) + rightOf(level) * (bay ? 0.02f : bat ? 0.09f : 0.10f); way = facing(heading_) * std::cos(p) + Vec3{0, std::sin(p), 0}; }
+    else if (mode_ == Mode::Sport) { const bool golf = golfing(), mini = game_ == Game::MiniGolf; const BuildingInstance* b = venue(w); const Vec3 from = b ? toWorld(*b, spot_) : at_; const bool chase = golf && !mini && flight_ >= (putting() ? 0.0f : 0.55f); const Vec3 on = (chase || (mini && flight_ >= 0)) && b ? toWorld(*b, ball_) : from; const bool bat = game_ == Game::Batting, court = game_ == Game::Rally; const bool bay = game_ == Game::Range && !chase; eye = on + Vec3{0, bay ? 0.30f : mini ? 0.33f : golf ? (chase ? 0.42f : 0.27f) : bat ? 0.24f : 0.36f, 0} - level * (bay ? 0.47f : mini ? 0.44f : golf ? (chase ? 0.85f : 0.52f) : bat ? 0.17f : court ? 0.40f : 0.72f) + rightOf(level) * (bay ? 0.02f : golf ? 0.0f : bat ? 0.09f : 0.10f); way = facing(heading_) * std::cos(p) + Vec3{0, std::sin(p), 0}; }
     else if (first_) eye = at_ + Vec3{0, 0.186f, 0} + level * 0.018f;
     else {
         // Step in close when there is a wall behind.

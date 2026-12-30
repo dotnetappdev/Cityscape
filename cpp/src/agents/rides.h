@@ -34,6 +34,7 @@ private:
     ActorBatch batch_;
     int car_[2] = {}, frame_[2] = {}, gondola_[4] = {}, top_ = 0, horse_[4] = {}, ring_ = 0, swingTop_ = 0, chair_ = 0, dodgem_[4] = {};
     int sit_[8] = {}, cheer_[8] = {}, stand_[8] = {}, walk_ = 0;
+    int sails_ = -1, boat_ = -1;       // at the mini golf
     std::vector<Park> parks_;
     float clock_ = 0, lastTrain_ = 0;
     bool going_ = false;

@@ -3,6 +3,7 @@
 #include "mesh/lettering.h"
 #include "mesh/vehicle_mesh.h"
 #include "mesh/citizen_mesh.h"
+#include "mesh/mini_golf.h"
 #include "mesh/nature.h"
 
 #include <algorithm>
@@ -501,7 +502,7 @@ static void range(MeshBuilder& mb, const Vec3& f, Rng& rng) {
         for (int i = 0; i < bays; ++i) {
             const float x = -w * 0.5f + bw * (float(i) + 0.5f); mb.addFlatQuad({x, y + 0.033f, front + 0.14f}, bw * 0.78f, 0.22f, palette::hex("4F8A46")); mb.addFlatQuad({x + 0.03f, y + 0.0345f, front + 0.09f}, 0.10f, 0.035f, palette::hex("2C5B34")); mb.addGroundedBox({x + bw * 0.32f, y + 0.03f, front + 0.30f}, {0.05f, 0.09f, 0.05f}, dark); mb.addCylinder({x + bw * 0.32f, y + 0.12f, front + 0.30f}, 0.022f, 0.026f, 0.03f, 10, palette::hex("E9E7DE"), true);
             mb.addBox({x, y + storey - 0.036f, front + deep * 0.35f}, {bw * 0.5f, 0.008f, 0.030f}, palette::hex("FFF4DA").withAlpha(0.0f)); mb.addCylinder({x, y + 0.036f, front + 0.05f}, 0.0035f, 0.003f, 0.012f, 5, palette::hex("E5482F"), true);
-            const bool yours = deck == 0 && std::fabs(x - at.tee.x) < bw * 0.8f; if (!yours && rng.chance(0.62f)) { mb.pushMatrix(); mb.translate({x - 0.035f, y + 0.034f, front + 0.15f}); mb.rotateY(118.0f + rng.range(-14.0f, 14.0f)); citizenmesh::build(mb, CitizenRole::Resident, rng.range(1, 90000), citizenmesh::kWork, 0); mb.translate({0, 0.075f, 0.075f}); mb.rotateX(30.0f); mb.addBox({}, {0.006f, 0.15f, 0.006f}, kSteel); mb.popMatrix(); }
+            const bool yours = deck == 0 && std::fabs(x - at.tee.x) < bw * 0.8f; if (!yours && rng.chance(0.62f)) { static const int at2[] = {0, 5, 10, 21, 23}; mb.pushMatrix(); mb.translate({x + 0.03f, y + 0.034f, front + 0.09f}); mb.rotateY(90.0f); mb.translate({0, 0, -0.10f}); citizenmesh::build(mb, CitizenRole::Resident, rng.range(1, 90000), citizenmesh::kSwing + at2[rng.range(0, 5)], 1); mb.popMatrix(); }
         }
         if (deck) for (float yy : {0.05f, 0.10f}) mb.addBox({0, y + yy, front - 0.005f}, {w, 0.008f, 0.008f}, kSteel);
     }
@@ -536,6 +537,7 @@ static void golf(MeshBuilder& mb, const Vec3& f, Rng& rng) {
         layer((a.x + b.x) * 0.5f, (a.z + b.z) * 0.5f, len * 0.56f, 0.62f, turn, fringe, 1, 0.10f, h); mb.pushSurface(mownTo(1));
         layer((a.x + b.x) * 0.5f, (a.z + b.z) * 0.5f, len * 0.50f, 0.46f, turn, h % 2 ? fair : fair2, 2, 0.12f, h); mb.popSurface();
         layer(b.x, b.z, 0.56f, 0.46f, turn, fringe, 3, 0.08f, h + 3); mb.pushSurface(mownTo(2)); layer(b.x, b.z, 0.44f, 0.35f, turn, green, 4, 0.08f, h + 3); mb.popSurface(); mb.pushSurface(surfaces::Ground);
+        mb.popSurface(); mb.pushSurface(mownTo(2)); layer(a.x, a.z, 0.36f, 0.27f, turn, palette::shade(green, -0.03f), 4, 0.03f, h); mb.popSurface(); mb.pushSurface(surfaces::Ground);
         for (int k = 0; k < 2; ++k) { const float side = k ? 1.0f : -1.0f, along = k ? 0.1f : -0.42f; const Vec3 d = run / len, q = b + Vec3{d.z, 0, -d.x} * (side * 0.62f) + d * along; layer(q.x, q.z, 0.2f + 0.05f * float(h % 3), 0.13f, turn + float(k), palette::shade(sand, 0.18f), 3, 0.18f, h * 3 + k); layer(q.x, q.z, 0.175f + 0.05f * float(h % 3), 0.108f, turn + float(k), sand, 4, 0.18f, h * 3 + k); }
         mb.popSurface(); ++h;
     }
@@ -543,7 +545,7 @@ static void golf(MeshBuilder& mb, const Vec3& f, Rng& rng) {
     for (const Hole& o : holes) {
         const Vec3 b{o.gx * f.x, 0.04f, o.gz * f.z}, t{o.tx * f.x, 0.034f, o.tz * f.z};
         mb.addCylinder(b, 0.006f, 0.005f, 0.42f, 5, kLine, false); mb.addBox(b + Vec3{0.065f, 0.37f, 0}, {0.12f, 0.08f, 0.006f}, palette::hex("D23B35")); mb.addCylinder(b + Vec3{0, 0.006f, 0}, 0.02f, 0.02f, 0.003f, 10, palette::hex("1B1C1F"), true);
-        mb.addFlatQuad(t + Vec3{0, 0.012f, 0}, 0.34f, 0.24f, palette::hex("7FB554")); for (float e : {-0.11f, 0.11f}) mb.addFacetedSphere(t + Vec3{e, 0.03f, 0}, Vec3{0.014f}, 4, 7, kLine);
+        const Vec3 way = Vec3{b.x - t.x, 0, b.z - t.z}.normalised(), wide{way.z, 0, -way.x}; for (float e : {-0.20f, 0.20f}) mb.addFacetedSphere(t + wide * e + Vec3{0, 0.012f, 0}, Vec3{0.0085f, 0.007f, 0.0085f}, 7, 12, palette::hex("C8302A"));
     }
     // The lake: a muddy edge, still water, stones and reeds round it.
     const Vec3 lake{f.x * 0.10f, 0, f.z * 0.12f}; mb.pushSurface(surfaces::Ground); layer(lake.x, lake.z, f.x * 0.108f, f.z * 0.097f, 0.4f, palette::hex("6E6A48"), 5, 0.20f, 5); mb.popSurface();
@@ -558,7 +560,7 @@ static void golf(MeshBuilder& mb, const Vec3& f, Rng& rng) {
     for (int i = 0; i < 4; ++i) { const float x = f.x * (0.0f + 0.03f * float(i)); mb.addBox({x, 0.09f, f.z * 0.45f}, {0.13f, 0.06f, 0.24f}, kLine); mb.addBox({x, 0.27f, f.z * 0.45f}, {0.14f, 0.014f, 0.24f}, palette::hex("2E5B45")); for (float e : {-0.06f, 0.06f}) for (float q : {-0.1f, 0.1f}) mb.addBox({x + e, 0.18f, f.z * 0.45f + q}, {0.01f, 0.18f, 0.01f}, kLine); for (float q : {-0.09f, 0.09f}) mb.addBox({x, 0.045f, f.z * 0.45f + q}, {0.15f, 0.07f, 0.07f}, palette::hex("1E1E22")); }
     for (int i = 0; i < 9; ++i) {
         const Hole& o = holes[i]; const bool putting = i % 2; const float x = (putting ? o.gx : o.tx) * f.x, z = (putting ? o.gz : o.tz) * f.z;
-        for (int k = 0; k < 2; ++k) { mb.pushMatrix(); mb.translate({x + 0.16f + 0.2f * float(k), 0.045f, z + 0.12f * float(k)}); mb.rotateY(rng.range(0.0f, 360.0f)); citizenmesh::build(mb, CitizenRole::Resident, rng.range(1, 90000), k ? citizenmesh::kStand : citizenmesh::kWork, 0); if (!k) { mb.pushMatrix(); mb.translate({0, 0.1f, 0.1f}); mb.rotateX(24.0f); mb.addBox(Vec3{}, {0.007f, 0.21f, 0.007f}, kSteel); mb.popMatrix(); } mb.popMatrix(); }
+        for (int k = 0; k < 2; ++k) { const float way = std::atan2((o.gx - o.tx) * f.x, (o.gz - o.tz) * f.z) * kRad2Deg; mb.pushMatrix(); mb.translate({x, 0.045f, z}); mb.rotateY(way); mb.translate(putting ? Vec3{0.14f, 0, -0.30f} : Vec3{0.32f, 0, -0.10f}); mb.rotateY(k ? 60.0f + 25.0f * float(i) : -90.0f); if (k) mb.translate({0.28f, 0, -0.16f}); citizenmesh::build(mb, CitizenRole::Resident, rng.range(1, 90000), k ? citizenmesh::kStand : putting ? citizenmesh::kPutt + 2 : citizenmesh::kSwing + (i % 4 ? 23 : 10), 1); mb.popMatrix(); }
     }
     // Trees between the holes, kept off the fairways.
     for (int tries = 0, grown = 0; tries < 260 && grown < 34; ++tries) {
@@ -588,13 +590,14 @@ bool build(MeshBuilder& mb, const std::string& id, const Vec3& foot, Rng& rng) {
     else if (id == "funfair")           funfair::park(mb, foot, false, rng);
     else if (id == "golf_course")       golf(mb, foot, rng);
     else if (id == "driving_range")     range(mb, foot, rng);
+    else if (id == "mini_golf")         minigolf::build(mb, foot, rng);
     else return false;
     return true;
 }
 
 std::vector<Seat> seats(const std::string& id, const Vec3& foot) {
     std::vector<Seat> out; MeshBuilder mb; Rng rng(1);
-    if (id == "golf_course" || id == "driving_range" || id == "amusement_park" || id == "thrill_park" || id == "funfair") return out;
+    if (id == "golf_course" || id == "driving_range" || id == "mini_golf" || id == "amusement_park" || id == "thrill_park" || id == "funfair") return out;
     counting = &out; build(mb, id, foot, rng); counting = nullptr;
     return out;
 }

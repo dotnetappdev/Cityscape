@@ -19,7 +19,7 @@ namespace cityscape {
 
 // Everything here is either a plain number or a run of them, written low byte
 // first on every machine the game runs on.
-constexpr uint32_t kSaveVersion = 16;     // 16: weather and clock switches. 14: money in the bank. 13: a home of your own. 12: which country. 11: household books, genes, graves. 2: buses. 3: railways. 4: bands. 5: travel, forces. 6: space. 7: districts, bus lines, funfair, matches, families. 8: disasters, junctions. 9: disaster switches, the player. 10: ages, other worlds
+constexpr uint32_t kSaveVersion = 17;     // 17: the mini golf score. 16: weather and clock switches. 14: money in the bank. 13: a home of your own. 12: which country. 11: household books, genes, graves. 2: buses. 3: railways. 4: bands. 5: travel, forces. 6: space. 7: districts, bus lines, funfair, matches, families. 8: disasters, junctions. 9: disaster switches, the player. 10: ages, other worlds
 
 struct SaveAccess {
     struct Out {
@@ -135,8 +135,8 @@ struct SaveAccess {
         o.put(uint32_t(dz.lost.size())); for (const auto& l : dz.lost) { o.put(l.id); o.put(l.at); o.put(l.rotation); o.put(l.seed); o.put(l.cost); }
         o.put(uint32_t(dz.torn.size())); for (const auto& l : dz.torn) { o.put(l.at); o.put(l.road); }
         o.put(uint8_t(!p.roads.control_.empty())); if (!p.roads.control_.empty()) o.run(p.roads.control_);
-        const Life& me = p.city.life; o.put(dz.allowed); o.put(me.seed); o.put(me.cash); o.put(me.skill); o.put(me.shifts); o.put(me.outfit); o.put(me.health); o.put(me.energy); for (int32_t v : me.best) o.put(v); o.put(me.home); o.put(me.flat); o.put(me.partner); o.put(me.together); o.put(me.close); o.put(me.wear); o.put(me.age); o.put(me.sex); o.put(me.relief); o.put(me.clean); o.put(me.fun); o.put(me.beard); o.put(me.bank); o.put(me.owed); o.put(me.account); o.put(me.interest); o.put(me.car);
-        const Ages& ag = p.city.ages; o.put(ag.age); o.put(ag.knowledge); o.put(ag.flags); o.put(ag.bases); o.put(ag.marsFlags); o.put(p.city.region); o.put(p.city.skies.hold); o.put(p.city.skies.allowed); o.put(uint8_t(p.city.skies.stopped));
+        const Life& me = p.city.life; o.put(dz.allowed); o.put(me.seed); o.put(me.cash); o.put(me.skill); o.put(me.shifts); o.put(me.outfit); o.put(me.health); o.put(me.energy); for (int i = 0; i < 8; ++i) o.put(me.best[i]); o.put(me.home); o.put(me.flat); o.put(me.partner); o.put(me.together); o.put(me.close); o.put(me.wear); o.put(me.age); o.put(me.sex); o.put(me.relief); o.put(me.clean); o.put(me.fun); o.put(me.beard); o.put(me.bank); o.put(me.owed); o.put(me.account); o.put(me.interest); o.put(me.car);
+        const Ages& ag = p.city.ages; o.put(ag.age); o.put(ag.knowledge); o.put(ag.flags); o.put(ag.bases); o.put(ag.marsFlags); o.put(p.city.region); o.put(p.city.skies.hold); o.put(p.city.skies.allowed); o.put(uint8_t(p.city.skies.stopped)); o.put(me.best[8]);
         for (const Band& b : m.bands) { o.put(b.seed); o.put(b.genre); o.put(b.fame); o.put(b.gigs); o.run(b.members); }
     }
 
@@ -246,7 +246,7 @@ struct SaveAccess {
                 in.get(any); if (any) in.run(control, n);
             }
             if (in.version >= 9) {
-                Life& me = city.life; in.get(city.disasters.allowed); in.get(me.seed); in.get(me.cash); in.get(me.skill); in.get(me.shifts); in.get(me.outfit); in.get(me.health); in.get(me.energy); for (int32_t& v : me.best) in.get(v);
+                Life& me = city.life; in.get(city.disasters.allowed); in.get(me.seed); in.get(me.cash); in.get(me.skill); in.get(me.shifts); in.get(me.outfit); in.get(me.health); in.get(me.energy); for (int i = 0; i < 8; ++i) in.get(me.best[i]);
                 if (in.version >= 13) { in.get(me.home); in.get(me.flat); in.get(me.partner); in.get(me.together); in.get(me.close); in.get(me.wear); in.get(me.age); in.get(me.sex); in.get(me.relief); in.get(me.clean); in.get(me.fun); for (float* v : {&me.close, &me.relief, &me.clean, &me.fun}) *v = std::isfinite(*v) ? clampf(*v, 0.0f, 100.0f) : 50.0f; me.wear = std::clamp(me.wear, 0, 63); }
                 if (in.version >= 14) { in.get(me.beard); in.get(me.bank); in.get(me.owed); in.get(me.account); in.get(me.interest); me.beard = std::isfinite(me.beard) ? clampf(me.beard, 0, 100) : 0; if (!std::isfinite(me.interest)) me.interest = 0; me.bank = std::max(0, me.bank); me.owed = std::max(0, me.owed); }
                 if (in.version >= 15) { in.get(me.car); if (me.car < 0 || (me.car - 1) / 16 >= int(VehicleKind::Count) || (me.car - 1) % 16 >= Traffic::kVariants) me.car = 0; }
@@ -254,7 +254,7 @@ struct SaveAccess {
             }
             if (in.version >= 10) { Ages& ag = city.ages; in.get(ag.age); in.get(ag.knowledge); in.get(ag.flags); in.get(ag.bases); in.get(ag.marsFlags); ag.age = std::clamp(ag.age, 0, kAges - 1); if (!std::isfinite(ag.knowledge)) ag.knowledge = 0; }
             if (in.version >= 12) { in.get(city.region); city.region = std::min<uint8_t>(city.region, 1); }
-            if (in.version >= 16) { uint8_t still = 0; in.get(city.skies.hold); in.get(city.skies.allowed); in.get(still); city.skies.stopped = still != 0; city.skies.hold = std::clamp<int8_t>(city.skies.hold, -1, int8_t(WeatherKind::Count) - 1); }
+            if (in.version >= 16) { uint8_t still = 0; in.get(city.skies.hold); in.get(city.skies.allowed); in.get(still); if (in.version >= 17) in.get(city.life.best[8]); city.skies.stopped = still != 0; city.skies.hold = std::clamp<int8_t>(city.skies.hold, -1, int8_t(WeatherKind::Count) - 1); }
             m.bands.resize(bands);
             for (Band& b : m.bands) {
                 in.get(b.seed); in.get(b.genre); in.get(b.fame); in.get(b.gigs);

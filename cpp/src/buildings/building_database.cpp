@@ -1148,6 +1148,7 @@ void buildPlaceables() {
             {"concert_arena",     "Concert arena",             8, 7, 3200, 60, 45, 3, 40.0f, 1.90f, 28.0f, 18.0f, "6A2C91", "Screens, lights and room for hundreds. Set the ticket price and pick who plays."},
             {"golf_course",       "Golf course",              14,10, 2600, 20, 16, 2, 30.0f, 1.20f,  4.0f,  0.0f, "4C8C3A", "Nine greens, bunkers, a lake to lose balls in, and a clubhouse."},
             {"driving_range",     "Driving range",             4, 8,  900, 12, 10, 1, 20.0f, 1.00f,  5.0f,  0.0f, "3E7F4A", "Two decks of bays, targets to aim at and tall nets. Hit a bucket of balls yourself."},
+            {"mini_golf",         "Mini golf",                 5, 4,  640,  8,  6, 1, 18.0f, 0.95f,  3.0f,  1.0f, "2F9A52", "Nine little holes with a windmill, a castle and a volcano in the way. Walk in and play a round."},
             {"amusement_park",    "Amusement park",           12,10, 6800, 64, 60, 3, 44.0f, 2.20f, 30.0f, 14.0f, "D0342C", "A rollercoaster, a big wheel, dodgems and more. Set the ticket price, or have a go yourself."},
             {"thrill_park",       "Coaster park",             14,13, 9800, 92, 80, 4, 52.0f, 2.40f, 34.0f, 16.0f, "8A5A2C", "A huge wooden rollercoaster, twice the drop of the other one, with all the usual rides in front."},
             {"funfair",           "Funfair",                   6, 5, 1300, 18, 14, 1, 24.0f, 1.10f,  8.0f,  7.0f, "E27AA0", "A small big wheel, a carousel and a chair swing. Good for a town just starting out."},

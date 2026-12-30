@@ -1,4 +1,5 @@
 #include "agents/rides.h"
+#include "mesh/mini_golf.h"
 #include "mesh/citizen_mesh.h"
 
 #include <algorithm>
@@ -43,6 +44,8 @@ void Rides::update(const BuildingRegistry& buildings, const Funfair& fair, float
     going_ = Funfair::open(hour) && fair.visitors > 0;
     if (going_) clock_ += dt;
     batch_.begin(); parks_.clear(); riding_ = 0; noise_ = Noise{};
+    // The windmill and the little boat at the mini golf never stop.
+    minigolf::gClock = std::fmod(minigolf::gClock + dt, 6283.185f); for (const BuildingInstance& b : buildings.buildings()) if (b.def && b.isComplete() && b.def->id == "mini_golf" && (b.worldCentre - eye).length() < 60.0f) { if (sails_ < 0) { sails_ = batch_.add([](MeshBuilder& mb) { minigolf::sailsMesh(mb); }); boat_ = batch_.add([](MeshBuilder& mb) { minigolf::barrierMesh(mb); }); } const Mat4 on = Mat4::translation(b.worldCentre) * Mat4::rotationY(float(b.rotation) * 90.0f * kDeg2Rad); batch_.place(sails_, on * minigolf::sails(minigolf::gClock)); batch_.place(boat_, on * minigolf::barrier(minigolf::gClock)); }
     float nearest = 1.0e9f;
     for (const BuildingInstance& b : buildings.buildings()) {
         if (!Funfair::holds(b)) continue;

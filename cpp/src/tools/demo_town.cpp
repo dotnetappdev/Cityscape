@@ -511,6 +511,7 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
     if (age == 2 || age == 3) report.buildings += buildOutpost(grid, roads, registry, centre, radius, "drive_in", 1, Shore::None);
     report.buildings += buildOutpost(grid, roads, registry, centre, radius, "thrill_park", 1, Shore::None);
     report.buildings += buildOutpost(grid, roads, registry, centre, radius, "golf_course", 2, Shore::None);
+    if (age >= 2) report.buildings += buildOutpost(grid, roads, registry, centre, radius, "mini_golf", 1, Shore::None);
     report.buildings += buildOutpost(grid, roads, registry, centre, radius, "driving_range", 2, Shore::None);
     report.buildings += buildOutpost(grid, roads, registry, centre, radius, "pasture_cows", 1, Shore::None);
     report.buildings += buildOutpost(grid, roads, registry, centre, radius, "pasture_sheep", 1, Shore::None);

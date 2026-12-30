@@ -533,6 +533,14 @@ void carry(MeshBuilder& mb, const Dressed& is, Rng& rng) {
 
 } // namespace
 
+// One moment of a swing: how far round the hands are, how far round the club, and the shoulders.
+struct Swung { float hands, club, turn, sway; };
+static Swung swung(int pose) {
+    if (pose >= kPutt) { static const float a[] = {0, -8, -16, -24, 9, 18, 25, 29}; const float v = a[std::clamp(pose - kPutt, 0, kPutts - 1)]; return {v, v, v * 0.35f, 0}; }
+    static const float k[][5] = {{0, 0, 0, 0, 0}, {3, -34, -46, -24, -0.006f}, {6, -72, -122, -54, -0.012f}, {10, -122, -232, -92, -0.014f}, {12, -96, -206, -58, 0.0f}, {14, -40, -112, -16, 0.012f}, {16, 5, 0, 14, 0.022f}, {18, 48, 62, 40, 0.028f}, {20, 96, 142, 66, 0.032f}, {23, 136, 238, 92, 0.036f}};
+    const float at = float(pose - kSwing); for (int i = 0; i < 9; ++i) if (at <= k[i + 1][0]) { const float u = (at - k[i][0]) / (k[i + 1][0] - k[i][0]); return {lerpf(k[i][1], k[i + 1][1], u), lerpf(k[i][2], k[i + 1][2], u), lerpf(k[i][3], k[i + 1][3], u), lerpf(k[i][4], k[i + 1][4], u)}; } return {136, 238, 92, 0.036f};
+}
+static thread_local float gGolfBall = 0.1f; float golfBall() { return gGolfBall * scale::kStreet; }
 Vec3 freeHand() { return gHand * scale::kStreet; }
 void shopping(MeshBuilder& mb) { gSpine = {}; mb.pushSurface(surfaces::Paint); hang(mb, {}, kAdultHeight * scale::kStreet, palette::hex("E9E4D8"), palette::hex("C8584A")); mb.popSurface(); }
 
@@ -708,9 +716,30 @@ static void draw(MeshBuilder& mb, CitizenRole role, int32_t seed, int pose, int 
             st.reach[0] = {true, {-0.085f, 0.610f, 0.150f}, {-0.70f, -1.0f, -0.35f}, {0.86f, 0.20f, 0.10f}, {-0.10f, 0.86f, -0.50f}, 0.60f};
             st.stoop -= 0.05f; st.look = 0.16f; st.headTurn = 0.22f;
         } else if (look && look->arms == Arms::Push) for (int k = 0; k < 2; ++k) { const float e = k ? 1.0f : -1.0f; st.reach[k] = {true, {e * 0.080f, kHandle.y / tall + 0.012f, (0.19f + kHandle.z) / tall - 0.035f}, {e * 0.7f, -1.0f, -0.5f}, {-e * 0.15f, -0.25f, 1.0f}, {0.0f, -1.0f, -0.30f}, 1.5f}; }
+        // Both hands round a club, wherever the swing has got to. Lengths are out of the body's own height.
+        const bool golfing = pose >= kSwing && pose < kPutt + kPutts, putter = pose >= kPutt; Vec3 shaft, across, toe, grip; float club = 0;
+        if (golfing) {
+            const Swung q = swung(pose); const float a = q.hands * kDeg2Rad, b = q.club * kDeg2Rad; const Vec3 start = putter ? Vec3{0, 0.500f, 0.205f} : Vec3{0, 0.468f, 0.230f}, line = putter ? Vec3{0, -0.93f, 0.367f} : Vec3{0, -0.86f, 0.51f}, X{1, 0, 0};
+            const Vec3 centre{q.sway, 0.795f, 0.105f}, down = start - Vec3{0, 0.795f, 0.105f}; grip = centre + down * std::cos(a) + X * (down.length() * std::sin(a) * 0.94f) + Vec3{0, 0, -0.075f * (1 - std::cos(a))}; shaft = (line * std::cos(b) + X * std::sin(b)).normalised(); across = (X * std::cos(b) - line * std::sin(b)).normalised(); toe = cross(shaft, across); club = (start.y - 0.012f) / -line.y; gGolfBall = (start.z + line.z * club + 0.010f) * tall;
+            for (int k = 0; k < 2; ++k) {
+                // The left hand at the top of the grip, the right below it, palms towards each other.
+                const float e = k ? 1.0f : -1.0f, mid = (a + b) * 0.5f; const Vec3 t = X * std::cos(mid) - (down.normalised() * std::sin(mid)), out = down.normalised() * std::cos(a) + X * std::sin(a), palm = t * -e, on = grip + shaft * (k ? 0.012f : 0.058f), hd = (out * 0.55f + shaft * 0.75f + Vec3{0, 0, 0.12f}).normalised();
+                st.reach[k] = {true, on - hd * 0.046f - palm * 0.013f, {e * 0.55f, -1.0f, -0.25f}, hd, palm, 1.15f};
+            }
+            st.turn = q.turn * kDeg2Rad / 0.9f; st.stoop = (putter ? 0.66f : 0.56f) - 0.36f * smoothstepf(30.0f, 130.0f, q.hands); st.still = true; st.apart = putter ? 0.09f : 0.17f; st.sway = q.sway; const float round = smoothstepf(20.0f, 120.0f, q.hands); st.headTurn = 1.2f * round; st.look = 0.42f * (1 - round); for (int k = 0; k < 2; ++k) { st.swing[k] = 0.24f; st.knee[k] = 0.42f; } st.knee[0] += 0.40f * round; st.swing[0] += 0.05f * round;
+        }
         motion::Frame recorded; const bool hands = look && look->arms != Arms::Free;
         if (strides && motion::ready()) { Look who; if (look) who = *look; who.woman = woman; who.stage = stage; recorded = motion::sample(pose >= kRun ? motion::runs(uint32_t(seed)) : gaitOf(seed, who), float(pose % kWalkPoses) / float(kWalkPoses)); st.recorded = &recorded; st.busy = hands; }
         mb.pushMatrix(); mb.scale(tall); const Placed at = humans::build(mb, b, w, st, detail, strips);
+        if (golfing) {
+            // The club goes where the hands really are.
+            if (at.hand[0].y > 0 && !putter) { const Vec3 mid = (at.hand[0] + at.hand[1]) * 0.5f, meant = (st.reach[0].to + st.reach[1].to) * 0.5f, off = mid - meant; if (off.length() > 0.02f) grip = grip + off; }
+            const auto slab = [&](const Vec3& o, const Vec3& x, const Vec3& y, const Vec3& z, const Color& c) { const auto p = [&](float a, float b, float d) { return o + x * a + y * b + z * d; }; const auto face = [&](const Vec3& a, const Vec3& b, const Vec3& d, const Vec3& e) { if (dot(cross(b - a, d - a), (a + d) * 0.5f - o) < 0) { mb.addTriangle(a, d, b, c); mb.addTriangle(a, e, d, c); } else { mb.addTriangle(a, b, d, c); mb.addTriangle(a, d, e, c); } }; for (float s : {-0.5f, 0.5f}) { face(p(s, -0.5f, -0.5f), p(s, 0.5f, -0.5f), p(s, 0.5f, 0.5f), p(s, -0.5f, 0.5f)); face(p(-0.5f, s, -0.5f), p(0.5f, s, -0.5f), p(0.5f, s, 0.5f), p(-0.5f, s, 0.5f)); face(p(-0.5f, -0.5f, s), p(0.5f, -0.5f, s), p(0.5f, 0.5f, s), p(-0.5f, 0.5f, s)); } };
+            const auto rod = [&](float from, float to, float r0, float r1, const Color& c) { const int n = 9; for (int i = 0; i < n; ++i) { const auto rim = [&](int k, float s, float r) { const float a = kTwoPi * float(k % n) / float(n); return grip + shaft * s + (across * std::cos(a) + toe * std::sin(a)) * r; }; const Vec3 a = rim(i, from, r0), b = rim(i + 1, from, r0), d = rim(i + 1, to, r1), e = rim(i, to, r1); mb.addTriangle(a, d, b, c); mb.addTriangle(a, e, d, c); mb.addTriangle(a, b, d, c); mb.addTriangle(a, d, e, c); } };
+            const size_t before = mb.vertices().size(); mb.pushSurface(surfaces::Metal); rod(0.10f, club, 0.0036f, 0.0026f, palette::hex("C9CED3")); mb.popSurface(); mb.pushSurface(surfaces::Matt); rod(-0.035f, 0.115f, 0.0072f, 0.0056f, palette::hex("17181B")); mb.popSurface();
+            const float lean = putter ? 0.93f : 0.86f, lie = putter ? 0.367f : 0.51f; Vec3 out = toe * lean + shaft * lie, up = toe * lie - shaft * lean; const Vec3 end = grip + shaft * club; mb.pushSurface(surfaces::Metal); if (putter) slab(end + out * 0.012f + up * 0.002f, across * 0.012f, up * 0.017f, out * 0.066f, palette::hex("8E959B")); else { slab(end + out * 0.014f + up * 0.004f, (across * 0.92f - up * 0.35f) * 0.008f, (up * 0.92f + across * -0.35f) * 0.032f, out * 0.048f, palette::hex("B4BAC0")); } mb.popSurface();
+            if (detail > 1) { auto& ties = mb.features.rig.ties; ties.resize(mb.vertices().size()); for (size_t i = before; i < ties.size(); ++i) ties[i] = {{uint8_t(mb.features.rig.hand[1]), 0, 0, 0}, {255, 0, 0, 0}}; }
+        }
         Head hd; hd.at = at.head - Vec3{0, at.headH * (capped || peaked ? 0.05f : 0.0f), 0}; hd.w = at.headW * 1.07f; hd.h = at.headH * 1.03f; hd.d = at.headD * 1.07f; gSpine = {};
         const size_t worn = mb.vertices().size(); mb.pushSurface(surfaces::Cloth); carry(mb, {w.cast >= 0 || (role == CitizenRole::Resident && !peaked) ? CitizenRole::Child : role, kit, hd, detail > 1 ? 20 : detail > 0 ? 12 : 7, pose, seed, old, woman, elder, true, true, top, extra, shoe, at.hips, child ? 0.95f : 1.0f}, rng);
         if (role == CitizenRole::Shopper && !old && !kit && st.reach[1].on == false && pose != kPhone && pose < kRide) hang(mb, at.hand[1], 1.0f, shoe, shoe);

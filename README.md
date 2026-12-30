@@ -23,6 +23,9 @@ on your own graphics card.
 | ![Meet Me at Six](docs/images/cinema-romance.jpg)<br>Meet Me at Six | ![Bounce](docs/images/cinema-cartoon.jpg)<br>Bounce |
 | ![The multiplex](docs/images/multiplex.jpg)<br>The multiplex | ![The drive-in, after dark](docs/images/drive-in.jpg)<br>The drive-in, after dark |
 | ![The main menu](docs/images/main-menu.jpg)<br>The main menu | ![A round of golf](docs/images/golf-play.jpg)<br>A round of golf |
+| ![Mini golf: the windmill](docs/images/mini-golf.jpg)<br>Mini golf: the windmill | ![Mini golf: the volcano](docs/images/mini-golf-volcano.jpg)<br>Mini golf: the volcano |
+| ![The whole course](docs/images/mini-golf-course.jpg)<br>The whole course | ![The end of a golf swing](docs/images/golf-finish.jpg)<br>The end of a golf swing |
+| ![The bowling alley from the street](docs/images/bowling-window.jpg)<br>The bowling alley from the street | ![The gym from the street](docs/images/gym-window.jpg)<br>The gym from the street |
 | ![Face to face in the evening](docs/images/people-evening.jpg)<br>Face to face in the evening | ![Some of the people](docs/images/people-faces.jpg)<br>Some of the people |
 | ![People at work, seen through the glass](docs/images/rooms-office.jpg)<br>People at work, seen through the glass | ![Flats at night](docs/images/rooms-night.jpg)<br>Flats at night |
 | ![A school at work](docs/images/rooms-school.jpg)<br>A school at work | ![Wards in the hospital](docs/images/rooms-ward.jpg)<br>Wards in the hospital |
@@ -141,6 +144,10 @@ the station, buy a ticket and catch the next train from the platform.
 **Ten-pin bowling.** Hire shoes at the desk, walk to lane 3 and press E. A and D
 step across, the mouse (or Shift with A and D) aims, hold Space and let go to
 bowl, and A and D curl the ball while it rolls. Ten frames, scored properly.
+
+**Golf and mini golf.** Hold Space to swing back, let go to swing through. The
+mini golf has nine holes, with a windmill, a castle, a volcano and a lighthouse
+in the way. Hold Shift with A and D to aim finely, and stay out of the water.
 
 **At the pictures.** Four short films to choose from at the cinema or the
 multiplex: buy a ticket, find a seat and watch. The drive-in is on the edge of town.
