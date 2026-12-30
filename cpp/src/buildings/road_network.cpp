@@ -1091,7 +1091,7 @@ static const char* kAvenues[] = {"FIRST AVE", "PINE AVE", "GRAND AVE", "BAY AVE"
 void RoadNetwork::addBeacon(const Vec3& at) {
     builder_.pushMatrix(); builder_.translate(at.x, drapeY(at.x, at.z, kKerbHeight), at.z);
     for (int i = 0; i < 8; ++i) builder_.addCylinder({0, 0.032f * float(i), 0}, 0.0058f, 0.0058f, 0.032f, 7, i % 2 ? palette::hex("16181A") : palette::hex("F0F0EC"), i == 7);
-    builder_.pushSurface(surfaces::Lamp); builder_.addFacetedSphere({0, 0.272f, 0}, Vec3{0.018f, 0.018f, 0.018f}, 6, 9, palette::hex("F39A1E")); builder_.popSurface(); builder_.popMatrix();
+    builder_.pushSurface(surfaces::Lamp); builder_.addFacetedSphere({0, 0.272f, 0}, Vec3{0.018f, 0.018f, 0.018f}, 10, 18, palette::hex("F39A1E")); builder_.popSurface(); builder_.popMatrix();
 }
 
 void RoadNetwork::addCrossing(const Vec3& centre, const Vec3& out, float from, float reach, bool lights) {

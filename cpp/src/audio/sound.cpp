@@ -174,6 +174,14 @@ struct Sound::Engine {
                 return soft(s.f.lp(s.r.white()) * 3.6f * ring(1.7f) + s.o[0].sine(46 - t * 5) * ring(2.6f) * 0.9f) * 0.8f + s.g.bp(s.r.white()) * s.hold * 0.5f;
             }
             case Sfx::Plant: end(0.5f); s.f.tune(3100, 0.7f); return s.f.bp(s.r.white()) * (std::exp(-t * 16) + (t > 0.16f ? std::exp(-(t - 0.16f) * 20) : 0)) * 0.6f;
+            case Sfx::Roll: {                                       // a heavy ball on boards
+                end(2.4f); s.f.tune(150 + 40 * t, 1.6f); s.g.tune(620, 2.0f); const float swell = std::min(1.0f, t * 9) * std::min(1.0f, (2.4f - t) * 2.5f), bump = 0.8f + 0.2f * std::sin(t * 58.0f);
+                return (s.f.bp(s.r.white()) * 2.0f + s.g.bp(s.r.white()) * 0.16f) * swell * bump * 0.55f + s.o[0].sine(74 - 8 * t) * 0.6f * std::exp(-t * 16);
+            }
+            case Sfx::Pins: {                                       // ten bottles of maple, all at once
+                end(1.5f); s.f.tune(1500, 3.0f); s.g.tune(2700, 5.0f); float v = s.f.bp(s.r.white()) * 1.4f * ring(22) + s.o[0].sine(180 - 60 * t) * 0.5f * ring(26);
+                static const float when[] = {0.0f, 0.025f, 0.05f, 0.085f, 0.13f, 0.18f, 0.27f, 0.38f, 0.55f}; for (int i = 0; i < 9; ++i) if (t > when[i]) { const float q = t - when[i]; v += (s.g.bp(s.r.white()) * 0.55f + s.o[1 + i % 2].sine(880.0f + 130.0f * float((i * 5) % 7)) * 0.16f) * std::exp(-q * (34.0f + 3.0f * float(i))) * (1.0f - 0.07f * float(i)); } return v * 0.8f;
+            }
             case Sfx::Cash: {
                 end(1.1f); const float d = t > 0.12f ? std::exp(-(t - 0.12f) * 6) : 0.0f;
                 s.f.tune(4200, 1.0f);

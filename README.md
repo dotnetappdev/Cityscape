@@ -17,6 +17,12 @@ on your own graphics card.
 
 | | |
 | --- | --- |
+| ![Bowling on lane 3](docs/images/bowling.jpg)<br>Bowling on lane 3 | ![Down the lane, on to the pins](docs/images/bowling-pins.jpg)<br>Down the lane, on to the pins |
+| ![Hiring shoes](docs/images/bowling-desk.jpg)<br>Hiring shoes | ![The bowling alley](docs/images/bowling-alley.jpg)<br>The bowling alley |
+| ![At the cinema: The Last Road](docs/images/inside-cinema.jpg)<br>At the cinema: The Last Road | ![Star Harbour](docs/images/cinema-space.jpg)<br>Star Harbour |
+| ![Meet Me at Six](docs/images/cinema-romance.jpg)<br>Meet Me at Six | ![Bounce](docs/images/cinema-cartoon.jpg)<br>Bounce |
+| ![The multiplex](docs/images/multiplex.jpg)<br>The multiplex | ![The drive-in, after dark](docs/images/drive-in.jpg)<br>The drive-in, after dark |
+| ![The main menu](docs/images/main-menu.jpg)<br>The main menu | ![A round of golf](docs/images/golf-play.jpg)<br>A round of golf |
 | ![Face to face in the evening](docs/images/people-evening.jpg)<br>Face to face in the evening | ![Some of the people](docs/images/people-faces.jpg)<br>Some of the people |
 | ![People at work, seen through the glass](docs/images/rooms-office.jpg)<br>People at work, seen through the glass | ![Flats at night](docs/images/rooms-night.jpg)<br>Flats at night |
 | ![A school at work](docs/images/rooms-school.jpg)<br>A school at work | ![Wards in the hospital](docs/images/rooms-ward.jpg)<br>Wards in the hospital |
@@ -95,7 +101,7 @@ on your own graphics card.
 | ![Inside the bank](docs/images/inside-bank.jpg)<br>Inside the bank | ![A cash machine outside the bank](docs/images/cash-machine.jpg)<br>A cash machine outside the bank |
 | ![Airport check-in](docs/images/inside-airport.jpg)<br>Airport check-in | ![On the plane](docs/images/plane-ride.jpg)<br>On the plane |
 | ![In the railway station](docs/images/inside-station.jpg)<br>In the railway station | ![On the train](docs/images/train-ride.jpg)<br>On the train |
-| ![At the cinema](docs/images/inside-cinema.jpg)<br>At the cinema | ![At the gym](docs/images/inside-gym.jpg)<br>At the gym |
+| ![Hiring shoes](docs/images/bowling-desk.jpg)<br>The bowling alley's desk | ![At the gym](docs/images/inside-gym.jpg)<br>At the gym |
 | ![In church](docs/images/inside-church.jpg)<br>In church | ![On the factory floor](docs/images/inside-factory.jpg)<br>On the factory floor |
 | ![What somebody is thinking](docs/images/sim-mind.jpg)<br>What somebody is thinking | ![A family at home](docs/images/family.jpg)<br>A family at home |
 

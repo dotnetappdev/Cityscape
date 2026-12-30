@@ -401,7 +401,7 @@ void Player::openDoor(World& w, const BuildingInstance& b, int floor) {
     const bool hospital = b.def->archetype == BuildingArchetype::Hospital && (b.def->id == "hospital" || b.def->id == "clinic");
     if (hospital && w.city.ages.age >= 2 && b.hasPower && b.staffedJobs > 0) { place_ = door_ = b.id; pace_ = 0; return; }
     if (w.city.ages.age >= 2 && Indoors::fits(*b.def) && (b.def->residents > 0 || (b.hasPower && b.staffedJobs > 0))) { place_ = door_ = b.id; pace_ = 0; return; }
-    if (b.isShop() && w.city.ages.age >= 2 && b.def->id != "market" && b.def->id != "travel_agent" && b.def->id != "car_dealer") {
+    if (b.isShop() && w.city.ages.age >= 2 && b.def->id != "market" && b.def->id != "travel_agent" && b.def->id != "car_dealer" && b.def->id != "drive_in") {
         if (b.hasPower && b.staffedJobs > 0) { place_ = door_ = b.id; pace_ = 0; return; }
         say(b.hasPower ? "Closed. Nobody has come to work here." : "Closed. The power is off."); cues_.push_back(Cue::Miss); return;
     }
@@ -414,6 +414,7 @@ void Player::openDoor(World& w, const BuildingInstance& b, int floor) {
     if (d.isRunway() || d.isAirside() || d.id == "airport_terminal") { add("Fly a light aircraft", kLight); add("Fly an airliner", kAirliner); }
     if (d.id == "air_base") add("Fly a fighter jet", kJet);
     if (d.id == "helipad" || d.id == "hospital" || d.id == "police_station" || d.id == "army_base" || d.id == "air_base" || d.isAirside()) add("Take a helicopter", kHeli);
+    if (d.id == "drive_in") { detail_ = "The Last Road, on the big screen tonight."; add("Watch the film from the car", kDriveIn, 8); }
     if (d.id == "car_dealer") {
         const int make = highstreet::makeSold(b.seed); std::string name = vehiclemesh::makeName(make); for (size_t i = 1; i < name.size(); ++i) name[i] = char(std::tolower(name[i])); title_ = name + " dealership"; detail_ = "In your pocket " + cash(me.cash) + (me.bank > 0 ? ", in the bank " + cash(me.bank) : std::string());
         const std::tuple<const char*, VehicleKind, int> cars[] = {{" hatchback", VehicleKind::Hatchback, 90}, {" saloon", VehicleKind::Car, 140}, {" SUV", VehicleKind::Suv, 190}, {" sports car", VehicleKind::Sports, 320}}; int sold[2] = {};
@@ -466,6 +467,7 @@ void Player::choose(World& w, int what) {
         case kWatch: if (b) { const auto seats = venues::seats(b->def->id, footOf(*b)); if (seats.empty()) break; w.city.funds += w.city.matches.price; const venues::Seat s = seats[size_t(rng_.range(int(seats.size() / 4), int(seats.size() / 2) + 1)) % seats.size()]; seat_ = toWorld(*b, s.at); at_ = seat_; heading_ = s.facing + float(b->rotation) * 90.0f; pitch_ = -12; mode_ = Mode::Watch; } break;
         case kRest + 100: say("Quiet in here."); break;
         case kOpen: me.account = 1; say("You have a bank account. Wages go straight into it from now on."); cashMachine(w); break;
+        case kDriveIn: me.fun = 100; me.energy = std::max(20.0f, me.energy - 5.0f); mode_ = Mode::Walk; say("You wind the window down, hang up the speaker and watch it to the end. Wonderful.", 7); break;
         case kPayIn: me.bank += me.cash; me.cash = 0; cues_.push_back(Cue::Cash); cashMachine(w); break;
         case kOut: break;
         default: if (what >= kGame && what < kGame + int(Game::Count)) play(w, Game(what - kGame)); break;

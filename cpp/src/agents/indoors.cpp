@@ -336,7 +336,7 @@ std::string Indoors::list() const {
 
 void Indoors::update(const Player::Controls& c, Life& me, float dt) {
     dt = std::min(dt, 0.1f); me.pass(dt); clock_ += dt; fade_ = std::max(0.0f, fade_ - dt); noteFor_ -= dt; view_ = Player::View{}; view_.title = title_; view_.detail = kind_ > Kind::Hospital ? std::string() : kind_ == Kind::Hospital ? standing(me) : list(); view_.hint = "Shift walk faster   V view   B put it all back   Esc leave"; if (c.view) first_ = !first_;
-    const bool busy = begunFor_ > 0 || game_.on; if (!menu_ && !busy) { yaw_ -= c.turn; pitch_ = clampf(pitch_ + c.look, -60, 45); } const Vec3 f = facing(yaw_); Vec3 go = f * c.ahead + rightOf(f) * c.side; if (menu_ || busy) go = {}; const float n = go.length(); if (n > 1) go = go / n; const float hurry = c.run ? 2.5f : 1.45f;
+    const bool busy = begunFor_ > 0 || game_.on || bowling_; if (!menu_ && !busy) { yaw_ -= c.turn; pitch_ = clampf(pitch_ + c.look, -60, 45); } const Vec3 f = facing(yaw_); Vec3 go = f * c.ahead + rightOf(f) * c.side; if (menu_ || busy) go = {}; const float n = go.length(); if (n > 1) go = go / n; const float hurry = c.run ? 2.5f : 1.45f;
     if (mySeat_ >= 0) {
         Seat& q = seats_[size_t(mySeat_)]; at_ = q.at; me.energy = std::min(100.0f, me.energy + 2.0f * dt); view_.prompt = "E  stand up"; if ((c.use || n > 0.3f) && doctorWith_ != kYou && !menu_ && !busy && !aboard_) { at_ = q.step; q.who = -1; mySeat_ = -1; }
     } else if (!busy) {
@@ -347,6 +347,7 @@ void Indoors::update(const Player::Controls& c, Life& me, float dt) {
     }
     if (kind_ > Kind::Hospital && mySeat_ < 0) at_.y = under(at_);
     for (size_t i = 0; i < people_.size(); ++i) live(people_[i], int(i), dt);
+    if (kind_ == Kind::Bowling) runLanes(dt); { const float want = kind_ == Kind::Bowling ? 0.72f : kind_ == Kind::Cinema && at_.z > 8.9f ? (mySeat_ >= 0 ? 0.12f : 0.30f) : 1.0f; dim_ = glide(dim_, want, 0.6f, dt); }
     if (kind_ > Kind::Hospital) { dwell(c, me, dt); view_.fade = clampf(std::max(fade_, black_), 0, 1); if (noteFor_ > 0) view_.note = note_; place(me); return; }
 
     if (kind_ == Kind::Hospital) { visit(c, me, dt); if (c.back && exit_ == Exit::None) { if (menu_) menu_ = false; else exit_ = Exit::Door; } view_.fade = clampf(fade_, 0, 1); if (noteFor_ > 0) view_.note = note_; place(me); return; }
@@ -402,7 +403,7 @@ void Indoors::place(const Life& me) {
     for (const Someone& s : people_) { if (s.doing == Doing::Away) continue; if (s.doing == Doing::Bed) { batch_.place(body(s, citizenmesh::kStand), Mat4::translation(s.at * M) * Mat4::rotationY(s.face * kDeg2Rad) * Mat4::rotationX(-90.0f * kDeg2Rad)); continue; } const bool sits = s.doing == Doing::Sit || s.doing == Doing::Seen || s.doing == Doing::Doctor; put([&](int q) { return body(s, q); }, s.at + Vec3{0, kind_ == Kind::Home && s.storey ? 2.9f : 0.0f, 0}, s.face, !sits && s.doing != Doing::Desk && s.pace > 0.12f, s.stride, s.doing == Doing::Desk ? (s.pose >= citizenmesh::kSit && s.pose < citizenmesh::kTalk ? s.pose : citizenmesh::kDesk) : sits ? citizenmesh::kSit : s.pose ? s.pose : citizenmesh::kStand, feels(s), s.seed, s.look, s.stir, s.chat); }
     if (begunFor_ > 0 && actPose_ < 0) batch_.place(mine(me, citizenmesh::kStand), Mat4::translation((actAt_ + facing(actFace_) * 0.80f) * M) * Mat4::rotationY(actFace_ * kDeg2Rad) * Mat4::rotationX(-90.0f * kDeg2Rad));
     else if (begunFor_ > 0) { const int m = mine(me, actPose_); batch_.place(m, m, 0, at(actAt_, actFace_), still); }
-    else if (!first_ && !game_.on) { float none = 0; put([&](int q) { return mine(me, q); }, at_, face_, mySeat_ < 0 && pace_ > 0.12f, stride_, mySeat_ >= 0 ? (kind_ == Kind::School && mySeat_ < desks_ ? (asked_ >= 0 && menu_ ? citizenmesh::kHandUp : citizenmesh::kDesk) : citizenmesh::kSit) : citizenmesh::kStand, still, me.seed, citizenmesh::self(me.seed, me.sex), myStir_, none); }
+    else if (!first_ && !game_.on) { float none = 0; put([&](int q) { return mine(me, q); }, at_, face_, mySeat_ < 0 && pace_ > 0.12f, stride_, bowling_ && alleys_[2].phase == 0 ? citizenmesh::kWork : mySeat_ >= 0 ? (kind_ == Kind::School && mySeat_ < desks_ ? (asked_ >= 0 && menu_ ? citizenmesh::kHandUp : citizenmesh::kDesk) : citizenmesh::kSit) : citizenmesh::kStand, still, me.seed, citizenmesh::self(me.seed, me.sex), myStir_, none); }
     if (kind_ > Kind::Hospital) placeThings();
     batch_.upload();
     // Now and then something goes by outside.
@@ -414,6 +415,7 @@ void Indoors::look(Camera& camera) const {
     if (!first_) { // Over the shoulder, closer in when a wall or a shelf is behind.
         float back = 0.35f; const Vec3 side = rightOf(level); for (float s = 0.35f; s <= 1.9f; s += 0.05f) { const Vec3 q = head - ahead * s + side * (0.32f * std::min(1.0f, s)) + Vec3{0, 0.12f, 0}; const float base = kind_ == Kind::Home ? at_.y - (mySeat_ >= 0 ? 0.445f : 0.0f) : 0.0f; bool hit = std::fabs(q.x) > W_ * 0.5f - 0.14f || q.z < 0.14f || q.z > D_ - 0.14f || q.y - base > H_ - 0.14f || q.y - base < 0.15f; if (kind_ > Kind::Home && !flat_ && std::fabs(q.x) < 1.2f && (q.z > D_ - 2.35f) != (at_.z > D_ - 2.2f)) hit = true; for (const Block& b : blocks_) hit = hit || (q.y - base < b.tall + 0.12f && std::fabs(q.x - b.x) < b.hw + 0.12f && std::fabs(q.z - b.z) < b.hd + 0.12f); if (hit) break; back = s; }
         eye = head - ahead * back + side * (0.32f * std::min(1.0f, back)) + Vec3{0, 0.12f, 0}; }
+    if (bowling_) { camera.setFocus(bowlTo_ * M); camera.setDistance(16.0f); camera.ride(bowlEye_ * M, (bowlTo_ - bowlEye_).normalised(), {0, 1, 0}); return; }
     if (game_.on || (channel_ && mySeat_ >= 0 && mySeat_ == sofa_ && !menu_)) { const Vec3 f = facing(tellyFace_); eye = telly_ + f * (kind_ == Kind::Arcade ? 0.56f : game_.on ? 1.25f : 2.5f) + Vec3{0, kind_ == Kind::Arcade ? 0.01f : game_.on ? 0.02f : 0.25f, 0}; const Vec3 to = (telly_ - eye).normalised(); camera.setFocus(telly_ * M); camera.setDistance(16.0f); camera.ride(eye * M, to, {0, 1, 0}); return; }
     camera.setFocus(at_ * M); camera.setDistance(16.0f); camera.ride(eye * M, ahead, {0, 1, 0});
 }

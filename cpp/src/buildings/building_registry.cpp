@@ -356,7 +356,7 @@ void BuildingRegistry::rebuildChunk(const WorldGrid& grid, int chunkIndex) {
                 for (int x = 0; x <= sx; ++x)
                     highest = std::max(highest, grid.getCorner(inst.origin.x + x, inst.origin.z + z));
             if (highest > groundY + 0.012f)
-                builder_.drape(first, groundY, inst.def->id == "car_dealer" || inst.def->id == "car_park" ? 0.0f : 0.07f, [&](float x, float z) { return grid.sampleHeight(x, z) - groundY; });
+                builder_.drape(first, groundY, inst.def->id == "car_dealer" || inst.def->id == "drive_in" || inst.def->id == "car_park" ? 0.0f : 0.07f, [&](float x, float z) { return grid.sampleHeight(x, z) - groundY; });
         }
     }
 

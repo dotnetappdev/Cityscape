@@ -7,6 +7,7 @@
 // ---------------------------------------------------------------------------
 #pragma once
 
+#include "agents/bowling.h"
 #include "agents/player.h"
 
 #include <array>
@@ -18,7 +19,7 @@ namespace cityscape {
 
 class Indoors {
 public:
-    enum class Kind : uint8_t { Grocer = 0, Clothes, Books, Cafe, Hospital, School, Bank, Airport, Station, Church, Factory, Cinema, Gym, Arcade, Home, Flats, Office, Count };
+    enum class Kind : uint8_t { Grocer = 0, Clothes, Books, Cafe, Hospital, School, Bank, Airport, Station, Church, Factory, Cinema, Gym, Arcade, Bowling, Home, Flats, Office, Count };
     static constexpr int kShops = 4;
     enum class Exit : uint8_t { None = 0, Door, Work, Ambulance, Helicopter, Light, Airliner };
 
@@ -42,6 +43,13 @@ public:
     void look(Camera& camera) const;
     // The room and everybody in it; the ceiling is left out when shadows are cast from the lamps.
     void drawRoom(bool ceiling) const { if (kind_ == Kind::Home && !flat_) { if (ceiling || floor_ == 0) room_.draw(); if (ceiling || floor_ == 1) upper_.draw(); } else room_.draw(); if (ceiling) ceiling_.draw(); batch_.draw(); }
+    // How bright the lamps are, and what is on at the cinema, which has a light of its own.
+    float lamps() const { return dim_; }
+    bool  filming() const { return kind_ == Kind::Cinema; }
+    void  drawScreen() const { film_.draw(); }
+    static Color filmGlow(int film); Color screenLight() const { return kind_ == Kind::Cinema ? filmGlow(showing_) : Color{0, 0, 0, 1}; }
+    static constexpr int kFilms = 4; static const char* filmName(int i); static float filmLong();
+    void  wind(int film, float to) { showing_ = film; reel_ = to; }
     // What can be seen through the window.
     void drawStreet() const { if (aboard_) return; if (kind_ != Kind::Flats || floor_ == 0 || flat_) street_.draw(); if (floor_ == 0 || kind_ == Kind::Home) traffic_.draw(); }
     const Player::View& view() const { return view_; }
@@ -88,7 +96,7 @@ private:
     std::string standing(const Life& me) const;
     // Homes, flats and offices: more than one storey, and things to do in them.
     enum What { Leave = 1, Toilet, Basin, Shower, BedDo, Wardrobe, Telly, Fridge, Cooker, Phone, Lift, StairsUp, StairsDown, FlatDoor, Reception, Desk, Coffee, Claim,
-                Wee, Poo, Hands, Teeth, Shave, Night, Nap, Cuddle, Wear0, Wear1, Wear2, Wear3, Wear4, Wear5, Football, News, Film, Cartoon, Play, Off, Cook, Snack, Ask0, Ask1, Ask2, Chat, Flirt, Hug, Kiss, Dance, Together, Bye, Work_, Car_, Heli_, Class_, Teller = 60, OpenAcc, PayIn, TakeOut50, TakeOutAll, Borrow, Repay, Atm, CheckIn, Board, TrainDoor, Candle, Wed, FilmTicket, Popcorn, GymPass, Run, Weights, FlyLight, FlyAir, Kiosk, Bags, Cab0, Cab1, Cab2, Claw, Change, Enrol = 90, Lunch, Dinner, More, Answer0 = 100, Place0 = 110, Go0 = 200 };
+                Wee, Poo, Hands, Teeth, Shave, Night, Nap, Cuddle, Wear0, Wear1, Wear2, Wear3, Wear4, Wear5, Football, News, Film, Cartoon, Play, Off, Cook, Snack, Ask0, Ask1, Ask2, Chat, Flirt, Hug, Kiss, Dance, Together, Bye, Work_, Car_, Heli_, Class_, Teller = 60, OpenAcc, PayIn, TakeOut50, TakeOutAll, Borrow, Repay, Atm, CheckIn, Board, TrainDoor, Candle, Wed, FilmTicket, Popcorn, GymPass, Run, Weights, FlyLight, FlyAir, Kiosk, Bags, Cab0, Cab1, Cab2, Claw, Change, Enrol = 90, Lunch, Dinner, More, Answer0 = 100, Place0 = 110, Shoes = 150, Bowl, Throw_, Film0 = 160, Go0 = 200 };
     struct Thing { Vec3 at; int what; float reach; Vec3 stand; float face; int storey; };
     struct Storey { std::vector<Block> blocks; std::vector<uint8_t> open; };
     void  house(uint32_t seed);
@@ -121,6 +129,17 @@ private:
     void  tellyGame(const Player::Controls& c, Life& me, float dt);
     void  arcadeGame(const Player::Controls& c, Life& me, float dt);        // the three machines you can play
     void  drawGame();
+    // The bowling alley. Each lane goes round: waiting, the run up, the ball rolling, the pins settling, the sweep.
+    struct Alley { float x = 0, t = 0, skill = 0.5f; bowling::Rack rack; bowling::Ball ball; int phase = 0, before = 10, felled = 0, last = 0; std::vector<uint8_t> rolls; bool strike = false, spare = false, fresh = false, reset = false, told = true; };
+    void  layLanes(MeshBuilder& mb, MeshBuilder& top, Rng& rng);
+    void  runLanes(float dt);
+    void  throwBall(Alley& a, float from, float across, float speed);
+    void  startBowling(Life& me);
+    void  bowl(const Player::Controls& c, Life& me, float dt);
+    void  drawLanes();
+    // The cinema: a set built behind the screen, and what happens on it.
+    void  drawFilm(const Life& me);
+    int   prop(uint64_t key, const std::function<void(MeshBuilder&)>& build);
     void  playOn(int machine, Life& me);
     void  placeThings();
     int   thing(uint64_t key, const std::function<void(MeshBuilder&)>& build);
@@ -153,6 +172,8 @@ private:
     float liftOpen_ = 1, liftFor_ = -1, liftWhole_ = 1; float startZ_ = 1.0f; int liftTo_ = 0, liftPage_ = 0; bool liftHalf_ = false; int homeFlat_ = -1;
     struct { bool on = false; float ballX = 0, ballY = 0.2f, vx = 0.5f, vy = 0.7f, bat = 0; int score = 0, lives = 3, level = 1; std::array<uint8_t, 40> brick{}; int kind = 0; float ex = 0, ey = 0, dir = 1, shotX = 0, shotY = -9, foeX = 0, foeY = -9, t = 0; std::array<Vec2, 6> cars{}; } game_;
     std::array<Vec3, 3> screens_{}; std::array<int, 3> best_{};
+    std::array<Alley, 6> alleys_{}; bool bowling_ = false, charging_ = false; float stance_ = 0, aimAt_ = 0, charge_ = 0, rising_ = 0, strafe_ = 0; int bowlBest_ = 0; Vec3 bowlEye_{}, bowlTo_{};
+    ActorBatch film_; std::unordered_map<uint64_t, int> props_; int showing_ = 0; float reel_ = 0, dim_ = 1; bool seenIt_ = false;
     std::vector<Someone> friends_;
     std::vector<Line> lines__; Spot in_{}; std::string where_; int ticket_ = -1, trip_ = -1, pass_ = 0; float away_ = 0, wholeTrip_ = 1, trainAt_ = 0; bool checked_ = false, aboard_ = false, refill_ = false; Vec3 gate_{}, scan_{}; std::vector<Spot> kit_;
     int desks_ = 0, asked_ = -1, right_ = 0, step_ = 0, first__ = 0; bool class_ = true, joined_ = false, high_ = false, taught_ = false; float period_ = 60, wait_ = 0; Vec3 hatch_{}, cook_{}, board_{}; std::vector<Spot> teach_;

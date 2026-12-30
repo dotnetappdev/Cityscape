@@ -43,7 +43,7 @@ struct SoundScene {
 };
 
 enum class Sfx : uint8_t {
-    Click = 0, Error, Build, Road, Demolish, Plant, Cash, Fanfare, Bell, ShipHorn, TrainHorn, CarHorn, Thunder, Cheer, Applause, SchoolBell, Splash, Boom, Scream, Count
+    Click = 0, Error, Build, Road, Demolish, Plant, Cash, Fanfare, Bell, ShipHorn, TrainHorn, CarHorn, Thunder, Cheer, Applause, SchoolBell, Splash, Boom, Scream, Roll, Pins, Count
 };
 
 class Sound {

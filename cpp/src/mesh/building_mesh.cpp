@@ -1621,6 +1621,7 @@ void draw(MeshBuilder& mb, const BuildingDef& def, int32_t seed, const Vec3& foo
         return;
     }
     if (!def.like.empty()) { BuildingDef look = def; look.id = def.like; look.like.clear(); draw(mb, look, seed, foot); return; }
+    if (def.id == "drive_in") { highstreet::driveIn(mb, foot, seed); return; }
     if (def.id == "car_dealer") { highstreet::dealership(mb, foot, kFloor, seed); return; }
     if (def.id == "grow_space_spire" || def.id == "grow_space_garden") { tall(mb, foot, def, seed, rng); return; }
     if (agemesh::build(mb, def, foot, rng)) return;

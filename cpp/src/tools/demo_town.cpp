@@ -498,7 +498,7 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
                 }
         if (spot.valid() && registry.place(grid, *def, spot, turn, 3) >= 0) { ++report.buildings; std::printf("harbour  : dock at %d %d\n", spot.x, spot.z); }
     }
-    Rng street(seed ^ 0x51); if (age == 2 || age == 3) for (const char* id : {"car_dealer", "car_dealer", "bank", "cinema", "gym", "bank", "arcade"}) if (const BuildingDef* def = buildingdb::get(id))
+    Rng street(seed ^ 0x51); if (age == 2 || age == 3) for (const char* id : {"car_dealer", "car_dealer", "bank", "cinema", "gym", "bank", "arcade", "bowling", "multiplex"}) if (const BuildingDef* def = buildingdb::get(id))
         for (int attempt = 0; attempt < 4000; ++attempt) { const float a = street.range(0.0f, kTwoPi), d = street.range(3.0f, float(radius) * 0.8f); if (tryPlace(grid, registry, *def, {centre.x + int(std::cos(a) * d) - 1, centre.z + int(std::sin(a) * d) - 1}, street, report.buildings, report.rejected)) break; }
 
     if (age >= 3) report.buildings += buildAirport(grid, roads, registry, centre, radius);
@@ -508,6 +508,7 @@ TownReport buildTown(WorldGrid& grid, RoadNetwork& roads, BuildingRegistry& regi
     report.buildings += buildOutpost(grid, roads, registry, centre, radius, "air_base", 12, Shore::None);
     report.buildings += buildOutpost(grid, roads, registry, centre, radius, "army_base", 5, Shore::None);
     report.buildings += buildOutpost(grid, roads, registry, centre, radius, "amusement_park", 1, Shore::None);
+    if (age == 2 || age == 3) report.buildings += buildOutpost(grid, roads, registry, centre, radius, "drive_in", 1, Shore::None);
     report.buildings += buildOutpost(grid, roads, registry, centre, radius, "thrill_park", 1, Shore::None);
     report.buildings += buildOutpost(grid, roads, registry, centre, radius, "golf_course", 2, Shore::None);
     report.buildings += buildOutpost(grid, roads, registry, centre, radius, "driving_range", 2, Shore::None);
