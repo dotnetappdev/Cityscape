@@ -43,6 +43,7 @@
 #include "agents/rides.h"
 #include "agents/catastrophe.h"
 #include "buildings/mods.h"
+#include "mesh/mini_golf.h"
 #include "mesh/humans.h"
 #include "platform/gpu.h"
 #include "render/quality.h"
@@ -1486,7 +1487,8 @@ int main(int argc, char** argv) {
         // The grid's own light is redrawn a couple of times a second at most.
         {
             if (current - lightsAt > 0.5) {
-                gridLight.floodlit = [&](const BuildingInstance& b) { if (Funfair::holds(b)) return Funfair::open(city.hour) ? 0.7f : 0.0f; if (const Matches::Game* g = city.matches.at(b.id)) return g->on ? 1.0f : 0.0f; return MusicScene::seats(b) > 0 && city.music.playing ? 0.45f : 0.0f; };
+                gridLight.floodlit = [&](const BuildingInstance& b) { if (Funfair::holds(b)) return Funfair::open(city.hour) ? 0.7f : 0.0f; if (const Matches::Game* g = city.matches.at(b.id)) return g->on ? 1.0f : 0.0f; if (b.def->id == "mini_golf" || b.def->id == "driving_range") return (player.playingAt() >= 0 && &b == &registry.buildings()[size_t(player.playingAt())]) || city.hour > 14.0f || city.hour < 1.0f ? 1.0f : 0.0f; return MusicScene::seats(b) > 0 && city.music.playing ? 0.45f : 0.0f; };
+                gridLight.pools = [](const BuildingInstance& b, float x, float z) { return b.def->id == "mini_golf" ? minigolf::light(x, z) : b.def->id == "driving_range" ? 0.50f : 1.0f; };
                 gridLight.rebuild(*grid, roads, registry, sim.utilities());
                 lightsAt = current;
                 if (gQuality.blades > 0) {

@@ -61,13 +61,15 @@ void LightMap::rebuild(const WorldGrid& grid, const RoadNetwork& roads,
                 const bool edge = x == x0 || x == x1 - 1 || z == z0 || z == z1 - 1;
                 if (edge && buildings.at({x / kPerTile, z / kPerTile})) continue;
                 p[0] = on ? 255 : 0;
-                p[2] = work ? 255 : 0;
+                p[2] = work ? 255 : 0; if (b.def->id == "mini_golf") p[3] = uint8_t(std::clamp((b.worldCentre.y + 6.0f) / 40.0f * 255.0f + 0.5f, 0.0f, 255.0f));      // it stands up on a wall
             }
         if (const float flood = floodlit && b.hasPower ? floodlit(b) : 0.0f; flood > 0.0f)
             for (int z = std::max(0, z0 - 3); z < std::min(d, z1 + 3); ++z)
                 for (int x = std::max(0, x0 - 3); x < std::min(w, x1 + 3); ++x) {
-                    const int out = std::max({x0 - x, x - x1 + 1, z0 - z, z - z1 + 1, 0});
-                    uint8_t& g = px(x, z)[1]; g = std::max(g, uint8_t(flood * 255.0f * (1.0f - float(out) / 5.0f)));
+                    const int out = std::max({x0 - x, x - x1 + 1, z0 - z, z - z1 + 1, 0}); float here = flood * (1.0f - float(out) / 5.0f);
+                    // Brightest under the lamps themselves, where a venue says where those are.
+                    if (pools) { const float a = float(b.rotation) * kPi * 0.5f, wx = (float(x) + 0.5f) / kPerTile - b.worldCentre.x, wz = (float(z) + 0.5f) / kPerTile - b.worldCentre.z; here *= pools(b, wx * std::cos(a) - wz * std::sin(a), wx * std::sin(a) + wz * std::cos(a)); }
+                    uint8_t* p = px(x, z); p[1] = std::max(p[1], uint8_t(std::clamp(here, 0.0f, 1.0f) * 255.0f)); if (out == 0 && p[0] == 255) p[0] = 165;      // still counts as having power, and says the light is white
                 }
     }
 

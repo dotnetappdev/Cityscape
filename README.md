@@ -26,6 +26,7 @@ on your own graphics card.
 | ![Mini golf: the windmill](docs/images/mini-golf.jpg)<br>Mini golf: the windmill | ![Mini golf: the volcano](docs/images/mini-golf-volcano.jpg)<br>Mini golf: the volcano |
 | ![The whole course](docs/images/mini-golf-course.jpg)<br>The whole course | ![The end of a golf swing](docs/images/golf-finish.jpg)<br>The end of a golf swing |
 | ![The bowling alley from the street](docs/images/bowling-window.jpg)<br>The bowling alley from the street | ![The gym from the street](docs/images/gym-window.jpg)<br>The gym from the street |
+| ![Mini golf under the lights](docs/images/mini-golf-night.jpg)<br>Mini golf under the lights | ![The driving range at night](docs/images/driving-range-night.jpg)<br>The driving range at night |
 | ![Face to face in the evening](docs/images/people-evening.jpg)<br>Face to face in the evening | ![Some of the people](docs/images/people-faces.jpg)<br>Some of the people |
 | ![People at work, seen through the glass](docs/images/rooms-office.jpg)<br>People at work, seen through the glass | ![Flats at night](docs/images/rooms-night.jpg)<br>Flats at night |
 | ![A school at work](docs/images/rooms-school.jpg)<br>A school at work | ![Wards in the hospital](docs/images/rooms-ward.jpg)<br>Wards in the hospital |

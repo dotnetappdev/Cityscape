@@ -24,6 +24,8 @@ class LightMap {
 public:
     // How brightly somewhere is floodlit, 0 to 1. Asked of every building.
     std::function<float(const BuildingInstance&)> floodlit;
+    // How much of that reaches a place in the plot, in the building's own space.
+    std::function<float(const BuildingInstance&, float, float)> pools;
     static constexpr int kPerTile = 4;
 
     void rebuild(const WorldGrid& grid, const RoadNetwork& roads,

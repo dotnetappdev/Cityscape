@@ -58,6 +58,7 @@ public:
 
     bool on() const { return mode_ != Mode::Off; }
     Mode mode() const { return mode_; }
+    int  playingAt() const { return mode_ == Mode::Sport ? place_ : -1; }
     bool aiming() const { return mode_ == Mode::Sport && game_ != Game::Batting && game_ != Game::Rally; }   // hold, then let go
     bool choosing() const { return mode_ == Mode::Inside; }
     void enter(World w, const Vec3& near, uint32_t as = 0);

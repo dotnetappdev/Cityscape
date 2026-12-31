@@ -27,6 +27,7 @@ void  barrierMesh(MeshBuilder& mb);
 enum class Hit { None, Wall, Water, Cup };
 Hit   roll(const Hole& h, Vec3& ball, Vec3& vel, float clock, float dt);
 
+float light(float x, float z);             // how well lit a place on the course is after dark, 0 to 1
 void  build(MeshBuilder& mb, const Vec3& foot, Rng& rng);
 
 } // namespace cityscape::minigolf

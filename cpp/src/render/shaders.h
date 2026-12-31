@@ -1278,7 +1278,7 @@ void main() {
     grid.g *= 1.0 - smoothstep(0.45, 1.05, above);
     float supplied = step(0.5, grid.r);
     float lampOn = smoothstep(0.35, 0.7, dark);
-    vec3 lampGlow = vec3(1.0, 0.66, 0.34) * grid.g * lampOn * (0.30 + 0.70 * max(n.y, 0.0)) * open;
+    vec3 lampGlow = mix(vec3(1.0, 0.66, 0.34) * (0.30 + 0.70 * max(n.y, 0.0)), vec3(1.0, 0.93, 0.80) * (0.58 + 0.50 * max(n.y, 0.0)), 1.0 - smoothstep(0.06, 0.30, abs(grid.r - 0.647))) * grid.g * lampOn * open;      // street lamps are orange; floodlights are white, and come from all sides
     lit += albedo * (1.0 - metalness) * lampGlow * 1.5;
 
     // Emissive mask: alpha below 1 marks lamps and signs, which keep their
